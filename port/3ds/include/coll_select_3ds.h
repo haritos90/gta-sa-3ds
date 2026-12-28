@@ -9,19 +9,17 @@
 // - each use runs the full scan's own tests on the listed triangles
 // - a triangle left out fails those tests for every sphere served
 
-// Entries are kept in pairs, 128 of them.
-const int PORT_COLL_SELECT_SETS = 64;
+// Entries are kept in pairs, 64 of them, splitting hot tags from triangle pools.
+const int PORT_COLL_SELECT_SETS = 32;
 const int PORT_COLL_SELECT_WAYS = 2;
-#ifdef PLATFORM_3DS
-const int PORT_COLL_SELECT_TRIANGLES = 48;
-#else
-const int PORT_COLL_SELECT_TRIANGLES = 40;
-#endif
+const int PORT_COLL_SELECT_TRIANGLES = 32;
 const int PORT_COLL_SELECT_SECTIONS = 8;
 // Models with fewer triangles are always scanned.
 const int PORT_COLL_SELECT_MIN_TRIANGLES = 24;
 // Widening of the sphere in metres.
 const float PORT_COLL_SELECT_MARGIN = 1.0f;
+const float PORT_COLL_SELECT_SMALL_RADIUS = 1.2f;
+const float PORT_COLL_SELECT_SMALL_MARGIN = 0.5f;
 // More widening for the scan alone, far above the rounding of its tests.
 const float PORT_COLL_SELECT_SLACK = 0.02f;
 // Radii in metres past which the full scan is used.
@@ -46,7 +44,7 @@ enum PortCollSelectState {
     PORT_COLL_SELECT_FULL
 };
 
-struct PortCollSelectEntry {
+struct PortCollSelectTag {
     // The mover is a hint for the search and proves nothing.
     const void *mover;
     const void *model;
@@ -58,6 +56,9 @@ struct PortCollSelectEntry {
     unsigned char uses;
     unsigned char sections;
     unsigned char triangles;
+};
+
+struct PortCollSelectPool {
     unsigned short section[PORT_COLL_SELECT_SECTIONS];
     // End of each section's triangles in the list
     unsigned char end[PORT_COLL_SELECT_SECTIONS];
@@ -65,10 +66,21 @@ struct PortCollSelectEntry {
 };
 
 struct PortCollSelectTable {
-    PortCollSelectEntry entries[PORT_COLL_SELECT_SETS][PORT_COLL_SELECT_WAYS];
+    PortCollSelectTag tags[PORT_COLL_SELECT_SETS][PORT_COLL_SELECT_WAYS];
+    PortCollSelectPool pools[PORT_COLL_SELECT_SETS][PORT_COLL_SELECT_WAYS];
     // The way used last in each pair
     unsigned char recent[PORT_COLL_SELECT_SETS];
 };
+
+#if defined(PLATFORM_3DS) && !defined(PLATFORM_LINUX)
+typedef char PortCollSelectTagSizeCheck[sizeof(PortCollSelectTag) <= 40 ? 1 : -1];
+typedef char PortCollSelectTableSizeCheck[sizeof(PortCollSelectTable) <= 8192 ? 1 : -1];
+#endif
+
+inline float PortCollSelectMargin(float radius)
+{
+    return (radius <= PORT_COLL_SELECT_SMALL_RADIUS) ? PORT_COLL_SELECT_SMALL_MARGIN : PORT_COLL_SELECT_MARGIN;
+}
 
 inline int PortCollSelectSet(const void *mover, const void *model)
 {
@@ -77,77 +89,87 @@ inline int PortCollSelectSet(const void *mover, const void *model)
     return (int)(hash >> 16) & (PORT_COLL_SELECT_SETS - 1);
 }
 
-inline bool PortCollSelectHolds(const PortCollSelectEntry &entry, float x, float y, float z, float radius)
+inline bool PortCollSelectHolds(const PortCollSelectTag &tag, float x, float y, float z, float radius)
 {
-    const float spare = entry.reach - radius;
-    const float dx = x - entry.x, dy = y - entry.y, dz = z - entry.z;
+    const float spare = tag.reach - radius;
+    const float dx = x - tag.x, dy = y - tag.y, dz = z - tag.z;
     // A value that is not a number fails here.
     return radius >= 0.0f && spare >= 0.0f && dx * dx + dy * dy + dz * dz <= spare * spare;
 }
 
-// Finds what to do for a sphere, and the entry to do it with.
+// Finds what to do for a sphere, and the tag and pool to do it with.
 inline PortCollSelectUse PortCollSelectFind(PortCollSelectTable *table, const void *mover, const void *model,
                                             const void *planes, float x, float y, float z, float radius,
-                                            PortCollSelectEntry **found)
+                                            PortCollSelectTag **foundTag, PortCollSelectPool **foundPool)
 {
-    *found = NULL;
+    *foundTag = NULL;
+    *foundPool = NULL;
     if (!(radius >= 0.0f && radius <= PORT_COLL_SELECT_MAX_RADIUS))
         return PORT_COLL_SELECT_SCAN;
     const int set = PortCollSelectSet(mover, model);
-    PortCollSelectEntry *entry = NULL;
-    for (int way = 0; way < PORT_COLL_SELECT_WAYS && !entry; way++) {
-        PortCollSelectEntry *kept = &table->entries[set][way];
+    int matchedWay = -1;
+    for (int way = 0; way < PORT_COLL_SELECT_WAYS && matchedWay < 0; way++) {
+        PortCollSelectTag *kept = &table->tags[set][way];
         if (kept->mover == mover && kept->model == model && kept->planes == planes) {
-            entry = kept;
+            matchedWay = way;
             table->recent[set] = (unsigned char)way;
         }
     }
+    PortCollSelectTag *tag = NULL;
+    PortCollSelectPool *pool = NULL;
     bool fill = false;
-    if (!entry) {
+    if (matchedWay < 0) {
         const int way = table->recent[set] ? 0 : 1;
         table->recent[set] = (unsigned char)way;
-        entry = &table->entries[set][way];
-    } else if (PortCollSelectHolds(*entry, x, y, z, radius)) {
-        *found = entry;
-        if (entry->state == PORT_COLL_SELECT_FULL)
-            return PORT_COLL_SELECT_SCAN;
-        if (entry->state == PORT_COLL_SELECT_LISTED) {
-            if (entry->uses < 255)
-                entry->uses++;
-            return PORT_COLL_SELECT_REUSE;
-        }
-        fill = true;
+        tag = &table->tags[set][way];
+        pool = &table->pools[set][way];
     } else {
-        fill = entry->state == PORT_COLL_SELECT_LISTED && entry->uses >= PORT_COLL_SELECT_WORTH;
+        tag = &table->tags[set][matchedWay];
+        pool = &table->pools[set][matchedWay];
+        if (PortCollSelectHolds(*tag, x, y, z, radius)) {
+            *foundTag = tag;
+            *foundPool = pool;
+            if (tag->state == PORT_COLL_SELECT_FULL)
+                return PORT_COLL_SELECT_SCAN;
+            if (tag->state == PORT_COLL_SELECT_LISTED) {
+                if (tag->uses < 255)
+                    tag->uses++;
+                return PORT_COLL_SELECT_REUSE;
+            }
+            fill = true;
+        } else {
+            fill = tag->state == PORT_COLL_SELECT_LISTED && tag->uses >= PORT_COLL_SELECT_WORTH;
+        }
     }
-    *found = entry;
-    entry->mover = mover;
-    entry->model = model;
-    entry->planes = planes;
-    entry->x = x;
-    entry->y = y;
-    entry->z = z;
-    entry->reach = radius + PORT_COLL_SELECT_MARGIN;
-    entry->state = fill ? PORT_COLL_SELECT_LISTED : PORT_COLL_SELECT_SEEN;
-    entry->uses = 0;
-    entry->sections = 0;
-    entry->triangles = 0;
+    *foundTag = tag;
+    *foundPool = pool;
+    tag->mover = mover;
+    tag->model = model;
+    tag->planes = planes;
+    tag->x = x;
+    tag->y = y;
+    tag->z = z;
+    tag->reach = radius + PortCollSelectMargin(radius);
+    tag->state = fill ? PORT_COLL_SELECT_LISTED : PORT_COLL_SELECT_SEEN;
+    tag->uses = 0;
+    tag->sections = 0;
+    tag->triangles = 0;
     return fill ? PORT_COLL_SELECT_FILL : PORT_COLL_SELECT_SCAN;
 }
 
 // Adds a triangle of the scan; false when the list cannot hold it, which ends the list.
-inline bool PortCollSelectAdd(PortCollSelectEntry *entry, int section, int triangle)
+inline bool PortCollSelectAdd(PortCollSelectTag *tag, PortCollSelectPool *pool, int section, int triangle)
 {
-    const bool open = entry->sections && entry->section[entry->sections - 1] == section;
-    if (entry->triangles >= PORT_COLL_SELECT_TRIANGLES || triangle > 0xffff || section > 0xffff ||
-        (!open && entry->sections >= PORT_COLL_SELECT_SECTIONS)) {
-        entry->state = PORT_COLL_SELECT_FULL;
+    const bool open = tag->sections && pool->section[tag->sections - 1] == section;
+    if (tag->triangles >= PORT_COLL_SELECT_TRIANGLES || triangle > 0xffff || section > 0xffff ||
+        (!open && tag->sections >= PORT_COLL_SELECT_SECTIONS)) {
+        tag->state = PORT_COLL_SELECT_FULL;
         return false;
     }
     if (!open)
-        entry->section[entry->sections++] = (unsigned short)section;
-    entry->triangle[entry->triangles++] = (unsigned short)triangle;
-    entry->end[entry->sections - 1] = entry->triangles;
+        pool->section[tag->sections++] = (unsigned short)section;
+    pool->triangle[tag->triangles++] = (unsigned short)triangle;
+    pool->end[tag->sections - 1] = tag->triangles;
     return true;
 }
 
@@ -156,15 +178,18 @@ inline void PortCollSelectForget(PortCollSelectTable *table, const void *model)
 {
     for (int set = 0; set < PORT_COLL_SELECT_SETS; set++)
         for (int way = 0; way < PORT_COLL_SELECT_WAYS; way++)
-            if (table->entries[set][way].model == model)
-                table->entries[set][way].model = NULL;
+            if (table->tags[set][way].model == model)
+                table->tags[set][way].model = NULL;
 }
 
 #ifdef GTASA_3DS_COLL_SELECT
 void PortCollSelectModelChanged(const void *model);
+void PortCollSelectModelPlanesAdded(const void *model);
 #define PORT_COLL_SELECT_CHANGED(model) PortCollSelectModelChanged(model)
+#define PORT_COLL_SELECT_PLANES_ADDED(model) PortCollSelectModelPlanesAdded(model)
 #else
 #define PORT_COLL_SELECT_CHANGED(model)
+#define PORT_COLL_SELECT_PLANES_ADDED(model)
 #endif
 
 #ifdef GTASA_3DS_COLL_SELECT_CHECK

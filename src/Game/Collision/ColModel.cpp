@@ -276,7 +276,7 @@ CCollisionData &CCollisionData::Copy(const CCollisionData &cCol)
 void CCollisionData::CalculateTrianglePlanes()
 {
 #ifdef PLATFORM_3DS
-    PORT_COLL_SELECT_CHANGED(this);
+    PORT_COLL_SELECT_PLANES_ADDED(this);
 #endif
     // room for the link pointer after the planes (SetLinkPtr)
     m_pTrianglePlaneArray = (CColTrianglePlane *)CMemoryMgr::Malloc(

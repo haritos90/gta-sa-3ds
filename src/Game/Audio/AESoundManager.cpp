@@ -321,6 +321,10 @@ void CAESound::StopSoundAndForget()
 
 void CAESound::SetPosition(CVector position)
 {
+#ifdef PLATFORM_3DS
+    if (m_FramePositionLastUpdated == CTimer::m_FrameCounter && m_Position == position)
+        return;
+#endif
     CVector PositionRelativeToCamera;  // unused: libGTASA's DWARF declares it here, with no location
 
     // A fix of PC's own frame-rate dependence (#4923, GTA_FIXES: docs/decompiling.md). The Doppler shift
@@ -575,9 +579,14 @@ void CAESound::CalculateVolume()
     else
     {
 #ifdef PLATFORM_3DS
-        CAEAudioEnvironment::GetPositionRelativeToCamera(&RelativePosition, GetpPosition());
-        m_CachedRelPos = RelativePosition;
-        m_CachedRelPosFrame = CTimer::m_FrameCounter;
+        if (m_CachedRelPosFrame == CTimer::m_FrameCounter)
+            RelativePosition = m_CachedRelPos;
+        else
+        {
+            CAEAudioEnvironment::GetPositionRelativeToCamera(&RelativePosition, GetpPosition());
+            m_CachedRelPos = RelativePosition;
+            m_CachedRelPosFrame = CTimer::m_FrameCounter;
+        }
         Distance = RelativePosition.Magnitude();
         NormalisedDistance = Distance / GetRollOffFactor();
         m_ListenerVolume = GetEmittedVolume() + CAEAudioEnvironment::GetDistanceAttenuation(NormalisedDistance) +
@@ -880,9 +889,14 @@ void CAESoundManager::Service()
             int bit = FirstSetSoundBit(bits);
             remainingMask = (bit < 31) ? (~0u << (bit + 1)) : 0u;
             i = (Int16)((w << 5) + bit);
-            if (m_VirtuallyPlayingSoundList[i].GetCurrentlyInUse())
+            CAESound &sound = m_VirtuallyPlayingSoundList[i];
+            if (sound.GetCurrentlyInUse()
+#ifdef PLATFORM_3DS
+                && (sound.GetLifespanTiedToPhysicalEntity() || sound.GetRequestUpdates())
+#endif
+            )
             {
-                m_VirtuallyPlayingSoundList[i].UpdateParameters(m_VirtuallyPlayingSoundList[i].GetPlayTime());
+                sound.UpdateParameters(sound.GetPlayTime());
             }
         }
     }

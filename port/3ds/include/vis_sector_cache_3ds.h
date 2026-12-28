@@ -6,8 +6,8 @@
 #include <stdint.h>
 #include <string.h>
 
-// Per-sector hot/cold static visibility caches for buildings, dummies, and LODs.
-// Hot screening fields pack into one 32-byte cache line to avoid cold metadata reads.
+// Per-sector split hot/cold static visibility caches for buildings, dummies, and LODs.
+// Distance screening fields pack two entries per 32-byte L1 cache line to stay cache-resident.
 
 static const uint16_t PORT_VIS_FLAG_TUNNEL = 1u << 0;
 static const uint16_t PORT_VIS_FLAG_TUNNEL_TRANS = 1u << 1;
@@ -24,17 +24,21 @@ static const uint16_t PORT_VIS_FLAG_TIME_SIMPLE = 1u << 11;
 
 static const uint8_t PORT_VIS_AREA_ALL = 13;
 
-// One 32-byte ARM11 cache line holding distance and frustum screening coordinates.
-struct PortVisHot {
+// First 16-byte hot half holding LOD anchor and base draw distance.
+struct PortVisHotDist {
     float lodX;
     float lodY;
     float lodZ;
     float baseLodDist;
+} __attribute__((aligned(16)));
+
+// Second 16-byte hot half holding bounding sphere, touched only on range hits.
+struct PortVisHotSphere {
     float cx;
     float cy;
     float cz;
     float r;
-} __attribute__((aligned(32)));
+} __attribute__((aligned(16)));
 
 // Cold per-entry pointers and packed visibility flags, area code, and time window.
 struct PortVisMeta {
@@ -55,20 +59,31 @@ struct PortVisMeta {
     inline uint8_t TimeOff() const { return (uint8_t)((packed >> 26) & 0x3Fu); }
 };
 
-typedef char PortVisHotSizeCheck[sizeof(PortVisHot) == 32 ? 1 : -1] __attribute__((unused));
+typedef char PortVisHotDistSizeCheck[sizeof(PortVisHotDist) == 16 ? 1 : -1] __attribute__((unused));
+typedef char PortVisHotSphereSizeCheck[sizeof(PortVisHotSphere) == 16 ? 1 : -1] __attribute__((unused));
 
 struct PortVisSectorSlot {
     uint16_t offset;
     uint16_t count;
     uint16_t normalCount;
     uint16_t pad;
-    float cx;
-    float cy;
-    float cz;
-    float r;
-    float lodR;
+    float minX;
+    float minY;
+    float minZ;
+    float maxX;
+    float maxY;
+    float maxZ;
+    float lodMinX;
+    float lodMinY;
+    float lodMinZ;
+    float lodMaxX;
+    float lodMaxY;
+    float lodMaxZ;
     float maxLodDist;
-};
+    float maxEntryR;
+} __attribute__((aligned(32)));
+
+typedef char PortVisSectorSlotSizeCheck[sizeof(PortVisSectorSlot) == 64 ? 1 : -1] __attribute__((unused));
 
 struct PortVisHashBucket {
     uint16_t key;
@@ -79,75 +94,81 @@ static const uint16_t PORT_VIS_HASH_FREE = 0xFFFFu;
 static const uint16_t PORT_VIS_SLOT_INVALID = 0xFFFFu;
 static const uint16_t PORT_VIS_SLOT_EMPTY = 0xFFFEu;
 
-// Computes a bounding sphere and max LOD distance over the normal partition [0..normalCount).
-static inline void PortVisComputeNormalBounds(PortVisSectorSlot &slot, const PortVisHot *hot)
+// Computes tight sphere AABB, LOD anchor AABB, max radius, and max LOD over [0..normalCount).
+static inline void PortVisComputeNormalBounds(PortVisSectorSlot &slot, const PortVisHotDist *hotDist,
+                                              const PortVisHotSphere *hotSphere)
 {
     const uint16_t n = slot.normalCount;
     if (n == 0) {
-        slot.cx = 0.0f;
-        slot.cy = 0.0f;
-        slot.cz = 0.0f;
-        slot.r = 0.0f;
-        slot.lodR = 0.0f;
+        slot.minX = slot.minY = slot.minZ = 0.0f;
+        slot.maxX = slot.maxY = slot.maxZ = 0.0f;
+        slot.lodMinX = slot.lodMinY = slot.lodMinZ = 0.0f;
+        slot.lodMaxX = slot.lodMaxY = slot.lodMaxZ = 0.0f;
         slot.maxLodDist = 0.0f;
+        slot.maxEntryR = 0.0f;
         return;
     }
 
-    float minX = hot[0].cx, maxX = hot[0].cx;
-    float minY = hot[0].cy, maxY = hot[0].cy;
-    float minZ = hot[0].cz, maxZ = hot[0].cz;
-    float maxLod = hot[0].baseLodDist;
+    float minX = hotSphere[0].cx - hotSphere[0].r;
+    float maxX = hotSphere[0].cx + hotSphere[0].r;
+    float minY = hotSphere[0].cy - hotSphere[0].r;
+    float maxY = hotSphere[0].cy + hotSphere[0].r;
+    float minZ = hotSphere[0].cz - hotSphere[0].r;
+    float maxZ = hotSphere[0].cz + hotSphere[0].r;
+    float maxEntryR = hotSphere[0].r;
+
+    float lodMinX = hotDist[0].lodX, lodMaxX = hotDist[0].lodX;
+    float lodMinY = hotDist[0].lodY, lodMaxY = hotDist[0].lodY;
+    float lodMinZ = hotDist[0].lodZ, lodMaxZ = hotDist[0].lodZ;
+    float maxLod = hotDist[0].baseLodDist;
+
     for (uint16_t i = 1; i < n; i++) {
-        if (hot[i].cx < minX)
-            minX = hot[i].cx;
-        if (hot[i].cx > maxX)
-            maxX = hot[i].cx;
-        if (hot[i].cy < minY)
-            minY = hot[i].cy;
-        if (hot[i].cy > maxY)
-            maxY = hot[i].cy;
-        if (hot[i].cz < minZ)
-            minZ = hot[i].cz;
-        if (hot[i].cz > maxZ)
-            maxZ = hot[i].cz;
-        if (hot[i].baseLodDist > maxLod)
-            maxLod = hot[i].baseLodDist;
+        const float r = hotSphere[i].r;
+        const float sx0 = hotSphere[i].cx - r;
+        const float sx1 = hotSphere[i].cx + r;
+        const float sy0 = hotSphere[i].cy - r;
+        const float sy1 = hotSphere[i].cy + r;
+        const float sz0 = hotSphere[i].cz - r;
+        const float sz1 = hotSphere[i].cz + r;
+        if (sx0 < minX) minX = sx0;
+        if (sx1 > maxX) maxX = sx1;
+        if (sy0 < minY) minY = sy0;
+        if (sy1 > maxY) maxY = sy1;
+        if (sz0 < minZ) minZ = sz0;
+        if (sz1 > maxZ) maxZ = sz1;
+        if (r > maxEntryR) maxEntryR = r;
+
+        if (hotDist[i].lodX < lodMinX) lodMinX = hotDist[i].lodX;
+        if (hotDist[i].lodX > lodMaxX) lodMaxX = hotDist[i].lodX;
+        if (hotDist[i].lodY < lodMinY) lodMinY = hotDist[i].lodY;
+        if (hotDist[i].lodY > lodMaxY) lodMaxY = hotDist[i].lodY;
+        if (hotDist[i].lodZ < lodMinZ) lodMinZ = hotDist[i].lodZ;
+        if (hotDist[i].lodZ > lodMaxZ) lodMaxZ = hotDist[i].lodZ;
+        if (hotDist[i].baseLodDist > maxLod) maxLod = hotDist[i].baseLodDist;
     }
 
-    const float cx = (minX + maxX) * 0.5f;
-    const float cy = (minY + maxY) * 0.5f;
-    const float cz = (minZ + maxZ) * 0.5f;
-    float maxR = 0.0f;
-    float maxLodR = 0.0f;
-    for (uint16_t i = 0; i < n; i++) {
-        const float dx = hot[i].cx - cx;
-        const float dy = hot[i].cy - cy;
-        const float dz = hot[i].cz - cz;
-        const float reach = sqrtf(dx * dx + dy * dy + dz * dz) + hot[i].r;
-        if (reach > maxR)
-            maxR = reach;
-
-        const float ldx = hot[i].lodX - cx;
-        const float ldy = hot[i].lodY - cy;
-        const float ldz = hot[i].lodZ - cz;
-        const float lodDistSq = ldx * ldx + ldy * ldy + ldz * ldz;
-        if (lodDistSq > maxLodR)
-            maxLodR = lodDistSq;
-    }
-
-    slot.cx = cx;
-    slot.cy = cy;
-    slot.cz = cz;
-    slot.r = maxR + 1e-3f;
-    slot.lodR = sqrtf(maxLodR) + 1e-3f;
+    slot.minX = minX;
+    slot.minY = minY;
+    slot.minZ = minZ;
+    slot.maxX = maxX;
+    slot.maxY = maxY;
+    slot.maxZ = maxZ;
+    slot.lodMinX = lodMinX;
+    slot.lodMinY = lodMinY;
+    slot.lodMinZ = lodMinZ;
+    slot.lodMaxX = lodMaxX;
+    slot.lodMaxY = lodMaxY;
+    slot.lodMaxZ = lodMaxZ;
     slot.maxLodDist = maxLod;
+    slot.maxEntryR = maxEntryR;
 }
 
 template <int SectorCount, int HashCap, int MaxSlots, int EntryCap>
 struct PortVisSectorArena {
     PortVisHashBucket hash[HashCap];
     PortVisSectorSlot slots[MaxSlots];
-    PortVisHot hot[EntryCap];
+    PortVisHotDist hotDist[EntryCap];
+    PortVisHotSphere hotSphere[EntryCap];
     PortVisMeta meta[EntryCap];
     uint8_t origIdx[EntryCap];
     uint16_t slotCount;
@@ -229,8 +250,8 @@ struct PortVisSectorArena {
         }
     }
 
-    bool Lookup(int sectorIndex, const PortVisSectorSlot *&outSlot, const PortVisHot *&outHot,
-                const PortVisMeta *&outMeta, const uint8_t *&outOrigIdx) const
+    bool Lookup(int sectorIndex, const PortVisSectorSlot *&outSlot, const PortVisHotDist *&outHotDist,
+                const PortVisHotSphere *&outHotSphere, const PortVisMeta *&outMeta, const uint8_t *&outOrigIdx) const
     {
         if (!initialized || sectorIndex < 0 || sectorIndex >= SectorCount)
             return false;
@@ -244,13 +265,15 @@ struct PortVisSectorArena {
                 const uint16_t slot = hash[pos].slot;
                 if (slot == PORT_VIS_SLOT_EMPTY) {
                     outSlot = NULL;
-                    outHot = NULL;
+                    outHotDist = NULL;
+                    outHotSphere = NULL;
                     outMeta = NULL;
                     outOrigIdx = NULL;
                     return true;
                 }
                 outSlot = &slots[slot];
-                outHot = &hot[slots[slot].offset];
+                outHotDist = &hotDist[slots[slot].offset];
+                outHotSphere = &hotSphere[slots[slot].offset];
                 outMeta = &meta[slots[slot].offset];
                 outOrigIdx = &origIdx[slots[slot].offset];
                 return true;
@@ -261,12 +284,13 @@ struct PortVisSectorArena {
     }
 
     // Reserves contiguous hot and cold storage for one sector, resetting on arena or hash overflow.
-    bool BeginFill(int sectorIndex, uint16_t needed, uint16_t &outSlotIndex, PortVisHot *&outHot, PortVisMeta *&outMeta,
-                   uint8_t *&outOrigIdx)
+    bool BeginFill(int sectorIndex, uint16_t needed, uint16_t &outSlotIndex, PortVisHotDist *&outHotDist,
+                   PortVisHotSphere *&outHotSphere, PortVisMeta *&outMeta, uint8_t *&outOrigIdx)
     {
         EnsureInit();
         outSlotIndex = PORT_VIS_SLOT_INVALID;
-        outHot = NULL;
+        outHotDist = NULL;
+        outHotSphere = NULL;
         outMeta = NULL;
         outOrigIdx = NULL;
         if (sectorIndex < 0 || sectorIndex >= SectorCount)
@@ -290,7 +314,8 @@ struct PortVisSectorArena {
         slots[slot].pad = 0;
         InsertHash(sectorIndex, slot);
         outSlotIndex = slot;
-        outHot = &hot[offset];
+        outHotDist = &hotDist[offset];
+        outHotSphere = &hotSphere[offset];
         outMeta = &meta[offset];
         outOrigIdx = &origIdx[offset];
         return true;
@@ -302,26 +327,87 @@ struct PortVisSectorArena {
             return;
         PortVisSectorSlot &slot = slots[slotIndex];
         slot.normalCount = normalCount;
-        PortVisComputeNormalBounds(slot, &hot[slot.offset]);
+        PortVisComputeNormalBounds(slot, &hotDist[slot.offset], &hotSphere[slot.offset]);
     }
 };
 
-// L1-resident direct-mapped exact-pointer dedup table for multi-sector entities.
+// Exact 512-slot linear-probe dedup table with sparse clear and scan-code overflow fallback.
 struct PortVisSeenSet {
-    static const unsigned SIZE = 256;
+    static const unsigned SIZE = 512;
+    static const unsigned MAX_EXACT = 384;
+    static const unsigned SPARSE_CLEAR_LIMIT = 192;
     const void *entries[SIZE];
+    uint16_t usedSlots[SPARSE_CLEAR_LIMIT];
+    uint16_t count;
+    bool overflowed;
 
     static inline unsigned SlotIndex(const void *entity)
     {
         unsigned long addr = (unsigned long)entity;
-        return (unsigned)(((addr >> 3) * 2654435761u) >> 24) & (SIZE - 1);
+        return (unsigned)(((addr >> 3) * 2654435761u) >> 23) & (SIZE - 1);
     }
 
-    inline void Clear() { memset(entries, 0, sizeof(entries)); }
+    inline void Clear()
+    {
+        if (count <= SPARSE_CLEAR_LIMIT && !overflowed) {
+            for (uint16_t i = 0; i < count; i++)
+                entries[usedSlots[i]] = NULL;
+        } else {
+            memset(entries, 0, sizeof(entries));
+        }
+        count = 0;
+        overflowed = false;
+    }
 
-    inline bool Contains(const void *entity) const { return entries[SlotIndex(entity)] == entity; }
+    inline bool Contains(const void *entity) const
+    {
+        if (overflowed || entity == NULL)
+            return false;
+        unsigned pos = SlotIndex(entity);
+        for (unsigned step = 0; step < SIZE; step++) {
+            const void *cur = entries[pos];
+            if (cur == NULL)
+                return false;
+            if (cur == entity)
+                return true;
+            pos = (pos + 1u) & (SIZE - 1);
+        }
+        return false;
+    }
 
-    inline void Insert(const void *entity) { entries[SlotIndex(entity)] = entity; }
+    // Returns false when already seen; sets outNeedScanCodeFallback when capacity overflows.
+    inline bool TryInsert(const void *entity, bool &outNeedScanCodeFallback)
+    {
+        if (overflowed) {
+            outNeedScanCodeFallback = true;
+            return true;
+        }
+        unsigned pos = SlotIndex(entity);
+        for (unsigned step = 0; step < SIZE; step++) {
+            const void *cur = entries[pos];
+            if (cur == entity) {
+                outNeedScanCodeFallback = false;
+                return false;
+            }
+            if (cur == NULL) {
+                if (count >= MAX_EXACT) {
+                    overflowed = true;
+                    outNeedScanCodeFallback = true;
+                    return true;
+                }
+                entries[pos] = entity;
+                if (count < SPARSE_CLEAR_LIMIT)
+                    usedSlots[count] = (uint16_t)pos;
+                count++;
+                outNeedScanCodeFallback = false;
+                return true;
+            }
+            pos = (pos + 1u) & (SIZE - 1);
+        }
+        overflowed = true;
+        outNeedScanCodeFallback = true;
+        return true;
+    }
 };
 
 // Tracks active parent LODs in a 128-byte bloom plus 128-byte LOD-sector mask without saturation.
@@ -335,6 +421,8 @@ struct PortLodRenderedBloom {
         uint8_t maxX;
         uint8_t minY;
         uint8_t maxY;
+        uint8_t isNormalLod;
+        uint8_t pad[3];
     };
 
     uint32_t bits[WORDS];
@@ -378,7 +466,7 @@ struct PortLodRenderedBloom {
     }
 
     void OnAdd(const void *lod, int oldRendered, int newRendered, int minX = 0, int maxX = 29, int minY = 0,
-               int maxY = 29)
+               int maxY = 29, bool isNormalLod = false)
     {
         if (oldRendered <= 0 && newRendered > 0) {
             activeCount++;
@@ -401,6 +489,8 @@ struct PortLodRenderedBloom {
                     dst.maxX = (uint8_t)maxX;
                     dst.minY = (uint8_t)minY;
                     dst.maxY = (uint8_t)maxY;
+                    dst.isNormalLod = isNormalLod ? 1u : 0u;
+                    dst.pad[0] = dst.pad[1] = dst.pad[2] = 0;
                 } else {
                     overflowed = true;
                 }
@@ -450,6 +540,20 @@ struct PortLodRenderedBloom {
         return (bits[bit >> 5] & (1u << (bit & 31))) != 0;
     }
 
+    // Confirms exact membership after a bloom bit hit to eliminate false-positive fallbacks.
+    inline bool ContainsExact(const void *lod) const
+    {
+        if (activeCount <= 0)
+            return false;
+        if (overflowed)
+            return true;
+        for (int i = 0; i < trackedCount; i++) {
+            if (active[i].lod == lod)
+                return true;
+        }
+        return false;
+    }
+
     inline bool SectorMayHaveRendered(int blockX, int blockY) const
     {
         if (activeCount <= 0)
@@ -458,6 +562,175 @@ struct PortLodRenderedBloom {
             return true;
         const unsigned idx = (unsigned)(blockY * 30 + blockX);
         return (sectorBits[idx >> 5] & (1u << (idx & 31))) != 0;
+    }
+};
+
+static const uint8_t PORT_FRUSTUM_MASK_LEFT = 1u << 0;
+static const uint8_t PORT_FRUSTUM_MASK_RIGHT = 1u << 1;
+static const uint8_t PORT_FRUSTUM_MASK_BOTTOM = 1u << 2;
+static const uint8_t PORT_FRUSTUM_MASK_TOP = 1u << 3;
+static const uint8_t PORT_FRUSTUM_MASK_NEAR = 1u << 4;
+static const uint8_t PORT_FRUSTUM_MASK_FAR = 1u << 5;
+static const uint8_t PORT_FRUSTUM_MASK_H = PORT_FRUSTUM_MASK_LEFT | PORT_FRUSTUM_MASK_RIGHT;
+static const uint8_t PORT_FRUSTUM_MASK_V = PORT_FRUSTUM_MASK_BOTTOM | PORT_FRUSTUM_MASK_TOP;
+static const uint8_t PORT_FRUSTUM_MASK_ALL = 0x3Fu;
+
+enum PortVisFrustumClass {
+    PORT_VIS_FRUSTUM_OUTSIDE,
+    PORT_VIS_FRUSTUM_STRADDLED,
+    PORT_VIS_FRUSTUM_ALL_INSIDE
+};
+
+// Camera-space and world-space frustum snapshot supporting masked sphere and AABB tests.
+struct PortFrustumSnapshot {
+    float rx, ux, ax, px;
+    float ry, uy, ay, py;
+    float rz, uz, az, pz;
+    float nearZ, farZ;
+    float cosH, negSinH;
+    float cosV, negSinV;
+    float hMargin, vMargin;
+    float wnX[4], wnY[4], wnZ[4];
+    float wOff[4];
+
+    inline void LoadRaw(float r00, float r01, float r02, float r03, float r10, float r11, float r12, float r13, float r20,
+                        float r21, float r22, float r23, float nearPlane, float farPlane, float leftCos, float leftNegSin,
+                        float topCos, float topNegSin, const float worldNX[4], const float worldNY[4],
+                        const float worldNZ[4], const float worldOffsets[4])
+    {
+        rx = r00;
+        ux = r01;
+        ax = r02;
+        px = r03;
+        ry = r10;
+        uy = r11;
+        ay = r12;
+        py = r13;
+        rz = r20;
+        uz = r21;
+        az = r22;
+        pz = r23;
+        nearZ = nearPlane;
+        farZ = farPlane;
+        cosH = leftCos;
+        negSinH = leftNegSin;
+        cosV = topCos;
+        negSinV = topNegSin;
+        const float hLen = sqrtf(cosH * cosH + negSinH * negSinH);
+        const float vLen = sqrtf(cosV * cosV + negSinV * negSinV);
+        hMargin = (hLen < 1.0f) ? (1.0f - hLen) : 0.0f;
+        vMargin = (vLen < 1.0f) ? (1.0f - vLen) : 0.0f;
+        for (int i = 0; i < 4; i++) {
+            wnX[i] = worldNX[i];
+            wnY[i] = worldNY[i];
+            wnZ[i] = worldNZ[i];
+            wOff[i] = worldOffsets[i];
+        }
+    }
+
+    inline bool Test(float cx, float cy, float cz, float r) const
+    {
+        const float y = cx * ry + cy * uy + cz * ay + py;
+        if (y + r < nearZ)
+            return false;
+        if (y - r > farZ)
+            return false;
+        const float x = cx * rx + cy * ux + cz * ax + px;
+        if (fabsf(x) * cosH + y * negSinH > r)
+            return false;
+        const float z = cx * rz + cy * uz + cz * az + pz;
+        if (fabsf(z) * cosV + y * negSinV > r)
+            return false;
+        return true;
+    }
+
+    inline bool TestMasked(float cx, float cy, float cz, float r, uint8_t mask) const
+    {
+        if (mask == 0u)
+            return true;
+        const float y = cx * ry + cy * uy + cz * ay + py;
+        if ((mask & PORT_FRUSTUM_MASK_NEAR) && y + r < nearZ)
+            return false;
+        if ((mask & PORT_FRUSTUM_MASK_FAR) && y - r > farZ)
+            return false;
+        if (mask & PORT_FRUSTUM_MASK_H) {
+            const float x = cx * rx + cy * ux + cz * ax + px;
+            if (fabsf(x) * cosH + y * negSinH > r)
+                return false;
+        }
+        if (mask & PORT_FRUSTUM_MASK_V) {
+            const float z = cx * rz + cy * uz + cz * az + pz;
+            if (fabsf(z) * cosV + y * negSinV > r)
+                return false;
+        }
+        return true;
+    }
+
+    // Classifies an enclosing world AABB using n-vertex/p-vertex tests against all six planes.
+    inline PortVisFrustumClass TestAABB(float minX, float minY, float minZ, float maxX, float maxY, float maxZ,
+                                        float maxEntryR, uint8_t &outMask) const
+    {
+        uint8_t mask = 0u;
+        const float dMin = ((ry >= 0.0f) ? ry * minX : ry * maxX) + ((uy >= 0.0f) ? uy * minY : uy * maxY) +
+                           ((ay >= 0.0f) ? ay * minZ : ay * maxZ) + py;
+        const float dMax = ((ry >= 0.0f) ? ry * maxX : ry * minX) + ((uy >= 0.0f) ? uy * maxY : uy * minY) +
+                           ((ay >= 0.0f) ? ay * maxZ : ay * minZ) + py;
+        const float depthEps = 1e-3f * (1.0f + fabsf(py));
+        if (dMax + depthEps < nearZ) {
+            outMask = 0u;
+            return PORT_VIS_FRUSTUM_OUTSIDE;
+        }
+        if (dMin - depthEps < nearZ)
+            mask |= PORT_FRUSTUM_MASK_NEAR;
+        if (dMin - depthEps > farZ) {
+            outMask = 0u;
+            return PORT_VIS_FRUSTUM_OUTSIDE;
+        }
+        if (dMax + depthEps > farZ)
+            mask |= PORT_FRUSTUM_MASK_FAR;
+
+        for (int i = 0; i < 4; i++) {
+            const float nx = wnX[i];
+            const float ny = wnY[i];
+            const float nz = wnZ[i];
+            const float off = wOff[i];
+            const float nvx = (nx >= 0.0f) ? minX : maxX;
+            const float nvy = (ny >= 0.0f) ? minY : maxY;
+            const float nvz = (nz >= 0.0f) ? minZ : maxZ;
+            const float pvx = (nx >= 0.0f) ? maxX : minX;
+            const float pvy = (ny >= 0.0f) ? maxY : minY;
+            const float pvz = (nz >= 0.0f) ? maxZ : minZ;
+            const float eps = 1e-4f * (1.0f + fabsf(off));
+            const float nonUnitMargin = ((i < 2) ? hMargin : vMargin) * maxEntryR;
+            const float dN = nx * nvx + ny * nvy + nz * nvz - off;
+            if (dN > eps + nonUnitMargin) {
+                outMask = 0u;
+                return PORT_VIS_FRUSTUM_OUTSIDE;
+            }
+            const float dP = nx * pvx + ny * pvy + nz * pvz - off;
+            if (dP > -eps)
+                mask |= (uint8_t)(1u << i);
+        }
+
+        outMask = mask;
+        return (mask == 0u) ? PORT_VIS_FRUSTUM_ALL_INSIDE : PORT_VIS_FRUSTUM_STRADDLED;
+    }
+};
+
+// Two-frame stationary gate preventing static-view cache writes while the camera moves.
+template <typename Key>
+struct PortStaticCaptureGate {
+    Key prevKey;
+    bool prevValid;
+
+    inline void Reset() { prevValid = false; }
+
+    inline bool ShouldCapture(const Key &nowKey)
+    {
+        const bool match = prevValid && memcmp(&prevKey, &nowKey, sizeof(Key)) == 0;
+        prevKey = nowKey;
+        prevValid = true;
+        return match;
     }
 };
 
@@ -512,9 +785,13 @@ static inline bool PortVisIsNormalLod(uint16_t flags, uint8_t areaCode)
 static inline bool PortVisNormalPartitionOutOfRange(const PortVisSectorSlot &slot, const PortVisFrameParams &p,
                                                     bool bLodNormal)
 {
+    if (slot.normalCount == 0)
+        return true;
+    if (p.lodDistMult < 0.0f || (bLodNormal && p.lowLodDistScale < 0.0f))
+        return false;
     float maxLod = slot.maxLodDist * p.lodDistMult;
     if (maxLod > p.farClip) {
-        const float cap = p.farClip + slot.r;
+        const float cap = p.farClip + slot.maxEntryR;
         if (maxLod > cap)
             maxLod = cap;
     }
@@ -523,28 +800,39 @@ static inline bool PortVisNormalPartitionOutOfRange(const PortVisSectorSlot &slo
     const float maxDist = maxLod + p.streamMargin;
     if (maxDist <= 0.0f)
         return true;
-    const float limit = maxDist + 0.01f + slot.lodR;
-    const float dx = slot.cx - p.camX;
-    const float dy = slot.cy - p.camY;
-    const float dz = slot.cz - p.camZ;
+    const float limit = maxDist + 0.01f;
+    float dx = 0.0f, dy = 0.0f, dz = 0.0f;
+    if (p.camX < slot.lodMinX)
+        dx = slot.lodMinX - p.camX;
+    else if (p.camX > slot.lodMaxX)
+        dx = p.camX - slot.lodMaxX;
+    if (p.camY < slot.lodMinY)
+        dy = slot.lodMinY - p.camY;
+    else if (p.camY > slot.lodMaxY)
+        dy = p.camY - slot.lodMaxY;
+    if (p.camZ < slot.lodMinZ)
+        dz = slot.lodMinZ - p.camZ;
+    else if (p.camZ > slot.lodMaxZ)
+        dz = p.camZ - slot.lodMaxZ;
     return (dx * dx + dy * dy + dz * dz) >= limit * limit;
 }
 
-// Hot screening for normal near/dummy entries using only the 32-byte PortVisHot line.
+// Hot screening for normal near/dummy entries loading sphere half only on range hits.
 template <typename FrustumPred>
-static inline PortVisFastResult PortVisScreenNearHot(const PortVisHot &h, const PortVisFrameParams &p,
-                                                     const FrustumPred &frustum, float &outLodDist, float &outDistSq)
+static inline PortVisFastResult PortVisScreenNearHot(const PortVisHotDist &hd, const PortVisHotSphere &hs,
+                                                     const PortVisFrameParams &p, const FrustumPred &frustum,
+                                                     float &outLodDist, float &outDistSq)
 {
-    float lodDist = h.baseLodDist * p.lodDistMult;
+    float lodDist = hd.baseLodDist * p.lodDistMult;
     if (lodDist > p.farClip) {
-        const float cap = p.farClip + h.r;
+        const float cap = p.farClip + hs.r;
         if (lodDist > cap)
             lodDist = cap;
     }
 
-    const float dx = h.lodX - p.camX;
-    const float dy = h.lodY - p.camY;
-    const float dz = h.lodZ - p.camZ;
+    const float dx = hd.lodX - p.camX;
+    const float dy = hd.lodY - p.camY;
+    const float dz = hd.lodZ - p.camZ;
     const float distSq = dx * dx + dy * dy + dz * dz;
     const float maxDist = lodDist + p.streamMargin;
     const float limit = maxDist + 0.01f;
@@ -554,28 +842,54 @@ static inline PortVisFastResult PortVisScreenNearHot(const PortVisHot &h, const 
     outLodDist = lodDist;
     outDistSq = distSq;
 
-    if (frustum(h.cx, h.cy, h.cz, h.r))
+    if (frustum(hs.cx, hs.cy, hs.cz, hs.r))
         return PORT_VIS_FAST_PASS_ON_SCREEN;
     return PORT_VIS_FAST_REJECT_FRUSTUM;
 }
 
-// Hot screening for normal top-level LOD entries using only the 32-byte PortVisHot line.
-template <typename FrustumPred>
-static inline PortVisFastResult PortVisScreenLodHot(const PortVisHot &h, const PortVisFrameParams &p,
-                                                    bool bPrioritySector, const FrustumPred &frustum, float &outLodDist,
-                                                    float &outDistSq)
+// Hot screening for normal near/dummy entries when the sector AABB is wholly inside frustum.
+static inline PortVisFastResult PortVisScreenNearHotInside(const PortVisHotDist &hd, const PortVisHotSphere &hs,
+                                                           const PortVisFrameParams &p, float &outLodDist,
+                                                           float &outDistSq)
 {
-    float lodDist = h.baseLodDist * p.lodDistMult;
+    float lodDist = hd.baseLodDist * p.lodDistMult;
     if (lodDist > p.farClip) {
-        const float cap = p.farClip + h.r;
+        const float cap = p.farClip + hs.r;
+        if (lodDist > cap)
+            lodDist = cap;
+    }
+
+    const float dx = hd.lodX - p.camX;
+    const float dy = hd.lodY - p.camY;
+    const float dz = hd.lodZ - p.camZ;
+    const float distSq = dx * dx + dy * dy + dz * dz;
+    const float maxDist = lodDist + p.streamMargin;
+    const float limit = maxDist + 0.01f;
+    if (maxDist <= 0.0f || distSq >= limit * limit)
+        return PORT_VIS_FAST_REJECT_DIST;
+
+    outLodDist = lodDist;
+    outDistSq = distSq;
+    return PORT_VIS_FAST_PASS_ON_SCREEN;
+}
+
+// Hot screening for normal top-level LOD entries loading sphere half only on range hits.
+template <typename FrustumPred>
+static inline PortVisFastResult PortVisScreenLodHot(const PortVisHotDist &hd, const PortVisHotSphere &hs,
+                                                    const PortVisFrameParams &p, bool bPrioritySector,
+                                                    const FrustumPred &frustum, float &outLodDist, float &outDistSq)
+{
+    float lodDist = hd.baseLodDist * p.lodDistMult;
+    if (lodDist > p.farClip) {
+        const float cap = p.farClip + hs.r;
         if (lodDist > cap)
             lodDist = cap;
     }
     lodDist *= p.lowLodDistScale;
 
-    const float dx = h.lodX - p.camX;
-    const float dy = h.lodY - p.camY;
-    const float dz = h.lodZ - p.camZ;
+    const float dx = hd.lodX - p.camX;
+    const float dy = hd.lodY - p.camY;
+    const float dz = hd.lodZ - p.camZ;
     const float distSq = dx * dx + dy * dy + dz * dz;
     const float maxDist = lodDist + p.streamMargin;
     const float limit = maxDist + 0.01f;
@@ -585,18 +899,45 @@ static inline PortVisFastResult PortVisScreenLodHot(const PortVisHot &h, const P
     outLodDist = lodDist;
     outDistSq = distSq;
 
-    if (frustum(h.cx, h.cy, h.cz, h.r))
+    if (frustum(hs.cx, hs.cy, hs.cz, hs.r))
         return PORT_VIS_FAST_PASS_ON_SCREEN;
     if (bPrioritySector && !p.streamingDisabled)
         return PORT_VIS_FAST_OFFSCREEN_PRIORITY;
     return PORT_VIS_FAST_REJECT_FRUSTUM;
 }
 
+// Hot screening for normal top-level LOD entries when the sector AABB is wholly inside frustum.
+static inline PortVisFastResult PortVisScreenLodHotInside(const PortVisHotDist &hd, const PortVisHotSphere &hs,
+                                                          const PortVisFrameParams &p, float &outLodDist,
+                                                          float &outDistSq)
+{
+    float lodDist = hd.baseLodDist * p.lodDistMult;
+    if (lodDist > p.farClip) {
+        const float cap = p.farClip + hs.r;
+        if (lodDist > cap)
+            lodDist = cap;
+    }
+    lodDist *= p.lowLodDistScale;
+
+    const float dx = hd.lodX - p.camX;
+    const float dy = hd.lodY - p.camY;
+    const float dz = hd.lodZ - p.camZ;
+    const float distSq = dx * dx + dy * dy + dz * dz;
+    const float maxDist = lodDist + p.streamMargin;
+    const float limit = maxDist + 0.01f;
+    if (maxDist <= 0.0f || distSq >= limit * limit)
+        return PORT_VIS_FAST_REJECT_DIST;
+
+    outLodDist = lodDist;
+    outDistSq = distSq;
+    return PORT_VIS_FAST_PASS_ON_SCREEN;
+}
+
 // Evaluates immutable area, tunnel, time, distance, and frustum filters for non-normal near/dummy entries.
 template <typename FrustumPred>
-static inline PortVisFastResult PortVisScreenNearEntry(const PortVisHot &h, const PortVisMeta &m,
-                                                       const PortVisFrameParams &p, const FrustumPred &frustum,
-                                                       float &outLodDist, float &outDistSq)
+static inline PortVisFastResult PortVisScreenNearEntry(const PortVisHotDist &hd, const PortVisHotSphere &hs,
+                                                       const PortVisMeta &m, const PortVisFrameParams &p,
+                                                       const FrustumPred &frustum, float &outLodDist, float &outDistSq)
 {
     const uint16_t flags = m.Flags();
     if (flags & PORT_VIS_FLAG_SPECIAL)
@@ -620,18 +961,18 @@ static inline PortVisFastResult PortVisScreenNearEntry(const PortVisHot &h, cons
             return PORT_VIS_FAST_REJECT_AREA_TUNNEL;
     }
 
-    float lodDist = h.baseLodDist * p.lodDistMult;
+    float lodDist = hd.baseLodDist * p.lodDistMult;
     if (lodDist > p.farClip) {
-        const float cap = p.farClip + h.r;
+        const float cap = p.farClip + hs.r;
         if (lodDist > cap)
             lodDist = cap;
     }
     if (!(flags & PORT_VIS_FLAG_HAS_LOD) && (flags & PORT_VIS_FLAG_BIG_BUILDING))
         lodDist *= p.lowLodDistScale;
 
-    const float dx = h.lodX - p.camX;
-    const float dy = h.lodY - p.camY;
-    const float dz = h.lodZ - p.camZ;
+    const float dx = hd.lodX - p.camX;
+    const float dy = hd.lodY - p.camY;
+    const float dz = hd.lodZ - p.camZ;
     const float distSq = dx * dx + dy * dy + dz * dz;
     const float maxDist = lodDist + p.streamMargin;
     const float limit = maxDist + 0.01f;
@@ -641,7 +982,7 @@ static inline PortVisFastResult PortVisScreenNearEntry(const PortVisHot &h, cons
     outLodDist = lodDist;
     outDistSq = distSq;
 
-    if (frustum(h.cx, h.cy, h.cz, h.r))
+    if (frustum(hs.cx, hs.cy, hs.cz, hs.r))
         return PORT_VIS_FAST_PASS_ON_SCREEN;
 
     // Off-screen multi-LOD children may still register unloaded parents, and prerender effects within 30 m stay active.
@@ -659,10 +1000,10 @@ static inline PortVisFastResult PortVisScreenNearEntry(const PortVisHot &h, cons
 }
 
 template <typename FrustumPred>
-static inline PortVisFastResult PortVisScreenLodEntry(const PortVisHot &h, const PortVisMeta &m,
-                                                      const PortVisFrameParams &p, const PortLodRenderedBloom &lodBloom,
-                                                      bool bPrioritySector, const FrustumPred &frustum,
-                                                      float &outLodDist, float &outDistSq)
+static inline PortVisFastResult PortVisScreenLodEntry(const PortVisHotDist &hd, const PortVisHotSphere &hs,
+                                                      const PortVisMeta &m, const PortVisFrameParams &p,
+                                                      const PortLodRenderedBloom &lodBloom, bool bPrioritySector,
+                                                      const FrustumPred &frustum, float &outLodDist, float &outDistSq)
 {
     const uint16_t flags = m.Flags();
     const uint8_t areaCode = m.AreaCode();
@@ -680,7 +1021,8 @@ static inline PortVisFastResult PortVisScreenLodEntry(const PortVisHot &h, const
             return PORT_VIS_FAST_TIME_OUT_OF_RANGE;
     }
 
-    if ((flags & PORT_VIS_FLAG_HAS_LOD_CHILDREN) && lodBloom.MayHaveRendered(m.entity))
+    if ((flags & PORT_VIS_FLAG_HAS_LOD_CHILDREN) && lodBloom.MayHaveRendered(m.entity) &&
+        lodBloom.ContainsExact(m.entity))
         return PORT_VIS_FAST_FALLBACK;
 
     if (!(flags & PORT_VIS_FLAG_TUNNEL_TRANS)) {
@@ -690,18 +1032,18 @@ static inline PortVisFastResult PortVisScreenLodEntry(const PortVisHot &h, const
             return PORT_VIS_FAST_REJECT_AREA_TUNNEL;
     }
 
-    float lodDist = h.baseLodDist * p.lodDistMult;
+    float lodDist = hd.baseLodDist * p.lodDistMult;
     if (lodDist > p.farClip) {
-        const float cap = p.farClip + h.r;
+        const float cap = p.farClip + hs.r;
         if (lodDist > cap)
             lodDist = cap;
     }
     if (!(flags & PORT_VIS_FLAG_HAS_LOD) && (flags & PORT_VIS_FLAG_BIG_BUILDING))
         lodDist *= p.lowLodDistScale;
 
-    const float dx = h.lodX - p.camX;
-    const float dy = h.lodY - p.camY;
-    const float dz = h.lodZ - p.camZ;
+    const float dx = hd.lodX - p.camX;
+    const float dy = hd.lodY - p.camY;
+    const float dz = hd.lodZ - p.camZ;
     const float distSq = dx * dx + dy * dy + dz * dz;
     const float maxDist = lodDist + p.streamMargin;
     const float limit = maxDist + 0.01f;
@@ -711,7 +1053,7 @@ static inline PortVisFastResult PortVisScreenLodEntry(const PortVisHot &h, const
     outLodDist = lodDist;
     outDistSq = distSq;
 
-    if (frustum(h.cx, h.cy, h.cz, h.r))
+    if (frustum(hs.cx, hs.cy, hs.cz, hs.r))
         return PORT_VIS_FAST_PASS_ON_SCREEN;
 
     // Priority sectors stream unloaded off-screen LODs, and multi-LOD children may update parent state.

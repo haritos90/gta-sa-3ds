@@ -463,6 +463,19 @@ void CAESmoothFadeThread::SetBufferVolume(IDirectSoundBuffer *oalSource, float v
     UnlockFadeRequests();
 }
 
+#ifdef PLATFORM_3DS
+// Skip fade lock on main-thread static buffers when no fade requests are active.
+void CAESmoothFadeThread::PortSetStaticBufferVolume(IDirectSoundBuffer *oalSource, float volume)
+{
+    if (m_bSmoothFadesDisabled || LoadFadeCount(&sActiveFadeCount) == 0)
+    {
+        oalSource->SetVolume((LONG)(volume * 100.0f));
+        return;
+    }
+    SetBufferVolume(oalSource, volume);
+}
+#endif
+
 bool CAESmoothFadeThread::ServiceLocked()
 {
     float currentVol;

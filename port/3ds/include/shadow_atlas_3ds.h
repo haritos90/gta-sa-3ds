@@ -5,12 +5,18 @@
 #include <stdint.h>
 
 enum {
-    // Shared silhouette atlas (128x128 RGB565 + D16 = 64 KiB VRAM).
+    // Old 3DS shared silhouette atlas (128x128 RGB565 + D16 = 64 KiB VRAM).
     PORT_SHADOW_ATLAS_SIL_RES = 7,
     PORT_SHADOW_ATLAS_SIL_SIZE = 1 << PORT_SHADOW_ATLAS_SIL_RES,
-    // Shared soft-filtered shadow atlas (64x64 RGB565 = 8 KiB VRAM).
+    // Old 3DS shared soft-filtered shadow atlas (64x64 RGB565 = 8 KiB VRAM).
     PORT_SHADOW_ATLAS_SOFT_RES = 6,
     PORT_SHADOW_ATLAS_SOFT_SIZE = 1 << PORT_SHADOW_ATLAS_SOFT_RES,
+    // New 3DS shared silhouette atlas (256x256 RGB565 + D16 = 256 KiB VRAM).
+    PORT_SHADOW_ATLAS_NEW_SIL_RES = 8,
+    PORT_SHADOW_ATLAS_NEW_SIL_SIZE = 1 << PORT_SHADOW_ATLAS_NEW_SIL_RES,
+    // New 3DS shared soft-filtered shadow atlas (128x128 RGB565 = 32 KiB VRAM).
+    PORT_SHADOW_ATLAS_NEW_SOFT_RES = 7,
+    PORT_SHADOW_ATLAS_NEW_SOFT_SIZE = 1 << PORT_SHADOW_ATLAS_NEW_SOFT_RES,
     // Slot 0 holds CJ (with mounted bike); slots 1..5 hold nearby vehicles and peds.
     PORT_SHADOW_ATLAS_MAX_SLOTS = 6,
     // Stereo mode caps extra dynamic casters while preserving mono generation.
@@ -41,10 +47,30 @@ struct PortShadowAtlasCandidate {
     bool alreadyActive;
 };
 
-// Return the quadtree tile rectangle for a shadow atlas slot (0..5).
-static inline PortShadowAtlasTile PortShadowAtlasGetTile(int slot)
+static inline int PortShadowAtlasSilRes(bool newModel)
 {
-    static const PortShadowAtlasTile tiles[PORT_SHADOW_ATLAS_MAX_SLOTS] = {
+    return newModel ? PORT_SHADOW_ATLAS_NEW_SIL_RES : PORT_SHADOW_ATLAS_SIL_RES;
+}
+
+static inline int PortShadowAtlasSoftRes(bool newModel)
+{
+    return newModel ? PORT_SHADOW_ATLAS_NEW_SOFT_RES : PORT_SHADOW_ATLAS_SOFT_RES;
+}
+
+static inline int PortShadowAtlasSilSize(bool newModel)
+{
+    return 1 << PortShadowAtlasSilRes(newModel);
+}
+
+static inline int PortShadowAtlasSoftSize(bool newModel)
+{
+    return 1 << PortShadowAtlasSoftRes(newModel);
+}
+
+// Return the quadtree tile rectangle for a shadow atlas slot (0..5) scaled by hardware model.
+static inline PortShadowAtlasTile PortShadowAtlasGetTileForModel(int slot, bool newModel)
+{
+    static const PortShadowAtlasTile baseTiles[PORT_SHADOW_ATLAS_MAX_SLOTS] = {
         {0, 0, 64, 0, 0, 32},
         {64, 0, 64, 32, 0, 32},
         {0, 64, 64, 0, 32, 32},
@@ -52,16 +78,31 @@ static inline PortShadowAtlasTile PortShadowAtlasGetTile(int slot)
         {96, 64, 32, 48, 32, 16},
         {64, 96, 32, 32, 48, 16},
     };
-    if (slot < 0 || slot >= PORT_SHADOW_ATLAS_MAX_SLOTS)
-        return tiles[0];
-    return tiles[slot];
+    const int idx = (slot < 0 || slot >= PORT_SHADOW_ATLAS_MAX_SLOTS) ? 0 : slot;
+    PortShadowAtlasTile tile = baseTiles[idx];
+    if (newModel) {
+        tile.silX *= 2;
+        tile.silY *= 2;
+        tile.silSize *= 2;
+        tile.softX *= 2;
+        tile.softY *= 2;
+        tile.softSize *= 2;
+    }
+    return tile;
+}
+
+// Return the Old 3DS base quadtree tile rectangle for a shadow atlas slot (0..5).
+static inline PortShadowAtlasTile PortShadowAtlasGetTile(int slot)
+{
+    return PortShadowAtlasGetTileForModel(slot, false);
 }
 
 // Return half-texel-inset UV bounds so bilinear sampling stays inside each tile's black border.
-static inline void PortShadowAtlasTileUvRect(int slot, bool soft, float *u0, float *v0, float *u1, float *v1)
+static inline void PortShadowAtlasTileUvRectForModel(int slot, bool soft, bool newModel, float *u0, float *v0,
+                                                     float *u1, float *v1)
 {
-    const PortShadowAtlasTile tile = PortShadowAtlasGetTile(slot);
-    const float atlasSize = (float)(soft ? PORT_SHADOW_ATLAS_SOFT_SIZE : PORT_SHADOW_ATLAS_SIL_SIZE);
+    const PortShadowAtlasTile tile = PortShadowAtlasGetTileForModel(slot, newModel);
+    const float atlasSize = (float)(soft ? PortShadowAtlasSoftSize(newModel) : PortShadowAtlasSilSize(newModel));
     const float x = (float)(soft ? tile.softX : tile.silX);
     const float y = (float)(soft ? tile.softY : tile.silY);
     const float size = (float)(soft ? tile.softSize : tile.silSize);
@@ -70,6 +111,11 @@ static inline void PortShadowAtlasTileUvRect(int slot, bool soft, float *u0, flo
     *v0 = (y + 0.5f) * invSize;
     *u1 = (x + size - 0.5f) * invSize;
     *v1 = (y + size - 0.5f) * invSize;
+}
+
+static inline void PortShadowAtlasTileUvRect(int slot, bool soft, float *u0, float *v0, float *u1, float *v1)
+{
+    PortShadowAtlasTileUvRectForModel(slot, soft, false, u0, v0, u1, v1);
 }
 
 // Clamp local [0, 1] shadow UVs and remap them into an atlas tile rectangle.

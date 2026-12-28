@@ -112,6 +112,30 @@ void Deterministic()
     PortSkinQueueSleep(&q, 1);
     CHECK(q.work[1].event.signaled == 0);
 
+    // Batch publish wakes all active workers exactly once for multiple queued jobs.
+    PortSkinQueue qBatch;
+    PortSkinQueueInit(&qBatch);
+    int s0 = PortSkinQueueReserve(&qBatch);
+    int s1 = PortSkinQueueReserve(&qBatch);
+    int s2 = PortSkinQueueReserve(&qBatch);
+    int batch[3] = {s0, s1, s2};
+    signals = 0;
+    PortSkinQueueSetActiveWorkers(&qBatch, 1);
+    PortSkinQueuePublishBatch(&qBatch, batch, 3);
+    CHECK(signals == 1);
+    CHECK(qBatch.work[0].event.signaled == 1 && qBatch.work[1].event.signaled == 0);
+    CHECK(qBatch.state[s0] == PORT_SKIN_JOB_QUEUED && qBatch.state[s1] == PORT_SKIN_JOB_QUEUED &&
+          qBatch.state[s2] == PORT_SKIN_JOB_QUEUED);
+    PortSkinQueueSleep(&qBatch, 0);
+    CHECK(qBatch.work[0].event.signaled == 0);
+    PortSkinQueueSetActiveWorkers(&qBatch, PORT_SKIN_WORKERS);
+    signals = 0;
+    PortSkinQueueWake(&qBatch);
+    CHECK(signals == PORT_SKIN_WORKERS);
+    CHECK(qBatch.work[0].event.signaled == 1 && qBatch.work[1].event.signaled == 1);
+    PortSkinQueueSleep(&qBatch, 0);
+    PortSkinQueueSleep(&qBatch, 1);
+
     // The worker takes the lowest queued slot
     CHECK(PortSkinQueueTake(&q) == 0);
     CHECK(q.state[0] == PORT_SKIN_JOB_RUNNING);

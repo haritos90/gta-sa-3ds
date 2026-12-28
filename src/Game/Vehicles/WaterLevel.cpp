@@ -30,6 +30,7 @@
 #include "fx_fill_3ds.h"
 #include "ped_split_3ds.h"
 #include "render_hooks_3ds.h"
+#include "vfx_settings_3ds.h"
 #include "water_tuning_3ds.h"
 #include <math.h>
 #endif
@@ -61,6 +62,7 @@ static Int32 s_numVisibleWaterTris = 0;
 #ifdef PLATFORM_3DS
 static int16_t s_sectorWaterCeiling[NUM_SECTORS_Y][NUM_SECTORS_X];
 static bool s_sectorWaterReady = false;
+static uint32 s_sectorWaterGen = 1u;
 static bool s_hasVisibleWaterThisFrame = false;
 static bool s_countingWaterSurface = false;
 static bool s_renderedWaterSurfaceThisFrame = false;
@@ -100,6 +102,24 @@ bool CWaterLevel::PortIsDryForPed(const CVector &pos, bool inWater, bool forceFu
         return false;
     return PortPedIsDryForBuoyancy(pos.x, pos.y, pos.z, CWeather::Wavyness, inWater, forceFullCheck, hasSwimTask,
                                    s_sectorWaterCeiling[sy][sx]);
+}
+
+bool CWaterLevel::PortGetDryCeilingForPed(const CVector &pos, int16_t *outCeilZ, uint32 *outGen)
+{
+    if (!s_sectorWaterReady || !outCeilZ || !outGen)
+        return false;
+    if (!(pos.x >= -WORLD_HALF_SIZE && pos.x < WORLD_HALF_SIZE && pos.y >= -WORLD_HALF_SIZE && pos.y < WORLD_HALF_SIZE))
+        return false;
+    int32 sx = SECTOR_FROM_COORD(pos.x);
+    int32 sy = SECTOR_FROM_COORD(pos.y);
+    if (sx < 0 || sx >= NUM_SECTORS_X || sy < 0 || sy >= NUM_SECTORS_Y)
+        return false;
+    const int16_t ceilZ = s_sectorWaterCeiling[sy][sx];
+    if (ceilZ == PORT_PED_WATER_UNBOUNDED)
+        return false;
+    *outCeilZ = ceilZ;
+    *outGen = s_sectorWaterGen;
+    return true;
 }
 #endif
 bool CWaterLevel::m_bWaterFog = true;
@@ -524,6 +544,9 @@ void CWaterLevel::FillQuadsAndTrianglesList()
         PortMarkWaterSectorRange((float)v1.m_X, (float)v2.m_X, minY, maxY,
                                  PortPedComputeWaterCeiling(maxZ, maxBig, maxSmall));
     }
+    s_sectorWaterGen++;
+    if (!s_sectorWaterGen)
+        s_sectorWaterGen = 1u;
     s_sectorWaterReady = true;
 #endif
 }
@@ -649,6 +672,9 @@ void CWaterLevel::Shutdown()
     s_numVisibleWaterQuads = 0;
     s_numVisibleWaterTris = 0;
 #ifdef PLATFORM_3DS
+    s_sectorWaterGen++;
+    if (!s_sectorWaterGen)
+        s_sectorWaterGen = 1u;
     s_sectorWaterReady = false;
     s_hasVisibleWaterThisFrame = false;
     s_countingWaterSurface = false;
@@ -1593,9 +1619,18 @@ void CWaterLevel::RenderWater()
     TextureShiftHighLightU += CMaths::Sin(Arg) * TEXTURE_SCALE_HIGHLIGHT;
     TextureShiftHighLightV += CMaths::Cos(Arg) * TEXTURE_SCALE_HIGHLIGHT;
 
+#ifdef PLATFORM_3DS
+    const float sunDirZ = CTimeCycle::m_VectorToSun[CTimeCycle::m_CurrentStoredValue].z;
+    const bool newModelWater = !PortVfxGetOldModelLimits();
+    Port3dsWaterModulateVertexColor(CTimeCycle::GetWaterRed(), CTimeCycle::GetWaterGreen(), CTimeCycle::GetWaterBlue(),
+                                    (float)CTimeCycle::GetSkyTopRed(), (float)CTimeCycle::GetSkyTopGreen(),
+                                    (float)CTimeCycle::GetSkyTopBlue(), sunDirZ, newModelWater, &WaterColor.red,
+                                    &WaterColor.green, &WaterColor.blue);
+#else
     WaterColor.red = CTimeCycle::GetWaterRed();
     WaterColor.green = CTimeCycle::GetWaterGreen();
     WaterColor.blue = CTimeCycle::GetWaterBlue();
+#endif
 
     WaterColorDebug = WaterColor;
 
@@ -1620,7 +1655,15 @@ void CWaterLevel::RenderWater()
 #ifdef PLATFORM_3DS
     s_renderedWaterSurfaceThisFrame = false;
     s_countingWaterSurface = true;
-    PortRenderBeginWaterDualLayer(gpWaterTex, WATER_SECOND_TEXTURE_SCALE, TextureShiftSecondU, TextureShiftSecondV);
+    const uint32_t waterSparkle =
+        newModelWater
+            ? Port3dsWaterSparkleColor((float)CTimeCycle::GetSunCoreRed(), (float)CTimeCycle::GetSunCoreGreen(),
+                                       (float)CTimeCycle::GetSunCoreBlue(), (float)CTimeCycle::GetSkyTopRed(),
+                                       (float)CTimeCycle::GetSkyTopGreen(), (float)CTimeCycle::GetSkyTopBlue(),
+                                       sunDirZ)
+            : 0u;
+    PortRenderBeginWaterDualLayer(gpWaterTex, WATER_SECOND_TEXTURE_SCALE, TextureShiftSecondU, TextureShiftSecondV,
+                                  waterSparkle);
 #endif
 
     for (Int32 i = 0; i < s_numVisibleWaterTris; i++)

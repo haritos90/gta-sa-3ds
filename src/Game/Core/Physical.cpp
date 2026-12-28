@@ -55,20 +55,26 @@
 uint32 gPortCollisionUnsafeEpoch = 0;
 
 // Per-sector compact cache of collidable static building world AABBs.
-static PortCollSectorArena<NUM_SECTORS_X * NUM_SECTORS_Y, 192, 2048> gPortBuildingCollCache;
+static PortCollSectorArena<NUM_SECTORS_X * NUM_SECTORS_Y, 256, 2560> gPortBuildingCollCache;
 
 // Grounded walking-NPC cached static-ground triangle side table indexed by ped pool slot.
 struct PortPedGroundCacheEntry
 {
     CPed *ped;
     CEntity *groundBldg;
-    uint32 cacheEpoch;
+    const CColTrianglePlane *planesPtr;
+    const CollisionVector *vertsPtr;
+    uint32 resetEpoch;
     uint32 colEpoch;
     CVector anchorPos;
     float safeRadiusSqr;
     uint16 triIdx;
     uint16 modelIdx;
+    uint16 sectorEpochs[4];
+    uint8 sectorBuckets[4];
+    uint8 numSectors;
     uint8 reuseFrames;
+    uint8 failCooldown;
 };
 static PortPedGroundCacheEntry s_pedGroundCache[NUM_PEDS];
 
@@ -95,7 +101,21 @@ void CPhysical::PortInvalidatePedGroundCache(CPed *pPed)
         return;
     int32 slot = PortPedGroundSlot(pPed);
     if (slot >= 0 && s_pedGroundCache[slot].ped == pPed)
+    {
         s_pedGroundCache[slot].groundBldg = NULL;
+        s_pedGroundCache[slot].failCooldown = 0;
+    }
+}
+
+static inline bool PortEntitySkipsBuildings(const CPhysical *pThis)
+{
+    return !pThis->m_nPhysicalFlags.bSkipLineCol &&
+           (pThis->m_pNOCollisionVehicle == NULL || !pThis->m_pNOCollisionVehicle->GetIsTypeBuilding()) &&
+           ((pThis->m_nPhysicalFlags.bInfiniteMass &&
+             (!pThis->GetIsTypeVehicle() || ((const CVehicle *)pThis)->GetVehicleType() == VEHICLE_TYPE_TRAIN)) ||
+            (pThis->m_pAttachToEntity && pThis->m_pAttachToEntity->GetIsPhysical() &&
+             ((const CPhysical *)pThis->m_pAttachToEntity)->m_nPhysicalFlags.bInfiniteMass) ||
+            (pThis->m_nPhysicalFlags.bPoolBallPhysics && !pThis->m_nPhysicalFlags.bDoGravity));
 }
 
 void CPhysical::PortInvalidateBuildingCollSector(int32 x, int32 y)
@@ -487,6 +507,8 @@ void CPhysical::RemoveAndAdd()
     if (nLeft == nRight && nBottom == nTop && pOldInfoNode && pOldInfoNode->GetNextPtr() == NULL)
     {
         CRepeatSector &rsector = CWorld::GetRepeatSector(nLeft, nBottom);
+        if (pOldInfoNode->GetRepeatSectorPtr() == &rsector)
+            return;
         switch (m_info.nType)
         {
         case ENTITY_TYPE_VEHICLE:
@@ -4063,13 +4085,7 @@ bool CPhysical::ProcessCollisionSectorList(Int32 x, Int32 y)
     if (bSkipBuildings)
         count = 3;
     // Skip the building list when entity flags cause every building test to skip.
-    else if (bFast && !m_nPhysicalFlags.bSkipLineCol &&
-             (pNoColVeh == NULL || !pNoColVeh->GetIsTypeBuilding()) &&
-             ((m_nPhysicalFlags.bInfiniteMass &&
-               (!GetIsTypeVehicle() || ((CVehicle *)this)->GetVehicleType() == VEHICLE_TYPE_TRAIN)) ||
-              (m_pAttachToEntity && m_pAttachToEntity->GetIsPhysical() &&
-               ((CPhysical *)m_pAttachToEntity)->m_nPhysicalFlags.bInfiniteMass) ||
-              (m_nPhysicalFlags.bPoolBallPhysics && !m_nPhysicalFlags.bDoGravity)))
+    else if (bFast && PortEntitySkipsBuildings(this))
     {
 #ifdef GTASA_3DS_COLL_CHECK
         CPtrNode *pChk = sector.GetOverlapBuildingPtrList().GetHeadPtr();
@@ -5256,80 +5272,103 @@ bool CPhysical::CheckCollision()
         }
 
         // Fast path for grounded walking NPCs: test only the cached floor triangle and dynamic lists.
+        bool bSkipGroundRecord = false;
         if (pPedCache)
         {
             PortPedGroundCacheEntry &gc = s_pedGroundCache[pedSlot];
-            if (gc.ped == pPedCache && gc.groundBldg != NULL && gc.groundBldg == pPedCache->m_pEntityStandingOn &&
-                gc.groundBldg->GetIsTypeBuilding() && gc.groundBldg->GetUsesCollision() &&
-                gc.groundBldg->GetModelIndex() == gc.modelIdx && gc.cacheEpoch == gPortBuildingCollCache.epoch &&
-                gc.colEpoch == gPortCollModelChangeEpoch && gc.reuseFrames < 10 &&
-                m_pNOCollisionVehicle != gc.groundBldg)
+            if (gc.ped == pPedCache && gc.failCooldown > 0)
             {
-                const CVector &pos = pPedCache->GetPosition();
-                const float dx = pos.x - gc.anchorPos.x;
-                const float dy = pos.y - gc.anchorPos.y;
-                const float dz = pos.z - gc.anchorPos.z;
-                if (dx * dx + dy * dy < gc.safeRadiusSqr && CMaths::Abs(dz) < 0.18f)
+                gc.failCooldown--;
+                gc.groundBldg = NULL;
+                bSkipGroundRecord = true;
+            }
+            else if (gc.ped == pPedCache && gc.groundBldg != NULL && gc.groundBldg == pPedCache->m_pEntityStandingOn &&
+                     gc.groundBldg->GetIsTypeBuilding() && gc.groundBldg->GetUsesCollision() &&
+                     gc.groundBldg->GetModelIndex() == gc.modelIdx &&
+                     gc.resetEpoch == gPortBuildingCollCache.resetEpoch &&
+                     gc.colEpoch == gPortCollModelChangeEpoch && gc.reuseFrames < 30 &&
+                     m_pNOCollisionVehicle != gc.groundBldg)
+            {
+                bool bSectorsOk = (gc.numSectors > 0);
+                for (uint8 s = 0; s < gc.numSectors; s++)
                 {
-                    CColPoint legColPt;
-                    float legRatio = 1.0f;
-                    const float legEndZ = -1.0f - 0.15f * CTimer::GetTimeStep();
-                    if (CCollision::PortProcessPedCachedGroundTri(pPedCache->GetMatrix(), legEndZ,
-                                                                  gc.groundBldg->GetMatrix(),
-                                                                  gc.groundBldg->GetColModel(), gc.triIdx, legColPt,
-                                                                  legRatio) &&
-                        legRatio < 1.0f && legColPt.GetNormal().z > 0.85f)
+                    if (gPortBuildingCollCache.sectorEpoch[gc.sectorBuckets[s]] != gc.sectorEpochs[s])
                     {
-                        const float fOldZ = pos.z;
-                        const float fNewZ = legColPt.GetPosition().z + 1.0f;
-                        pPedCache->SetCollisionProcessed(true);
-                        pPedCache->m_lightingFromCollision =
-                            CColTriangle::CalculateLighting(legColPt.GetLightingB(), 0.5f);
-                        pPedCache->m_nPedFlags.bTryingToReachDryLand = false;
-                        pPedCache->m_nPedFlags.bOnBoat = false;
-                        pPedCache->GetMatrix().GetTranslate().z = fNewZ;
-                        pPedCache->m_LastMaterialToHaveBeenStandingOn = legColPt.GetSurfaceTypeB();
-                        pPedCache->m_vecGroundNormal = legColPt.GetNormal();
-                        if (g_surfaceInfos.IsSteepSlope(pPedCache->m_LastMaterialToHaveBeenStandingOn))
-                            pPedCache->m_nPedFlags.bHitSteepSlope = true;
-                        pPedCache->m_vecMoveSpeed.z = 0.0f;
-                        pPedCache->SetIsStanding(true);
-                        centre.z += (fNewZ - fOldZ);
-                        gc.reuseFrames++;
-
-                        bool bDynHit = false;
-                        if (nLeft == nRight && nBottom == nTop)
-                            bDynHit = PortProcessCollisionSectorList(nLeft, nBottom, centre, radius, false, true);
-                        else
+                        bSectorsOk = false;
+                        break;
+                    }
+                }
+                CCollisionData *pColData = bSectorsOk ? gc.groundBldg->GetColModel().GetCollisionData() : NULL;
+                if (bSectorsOk && pColData != NULL && pColData->m_pTrianglePlaneArray == gc.planesPtr &&
+                    pColData->m_pTriCompressedVectorArray == gc.vertsPtr)
+                {
+                    const CVector &pos = pPedCache->GetPosition();
+                    const float dx = pos.x - gc.anchorPos.x;
+                    const float dy = pos.y - gc.anchorPos.y;
+                    const float dz = pos.z - gc.anchorPos.z;
+                    if (dx * dx + dy * dy < gc.safeRadiusSqr && CMaths::Abs(dz) < 0.18f)
+                    {
+                        CColPoint legColPt;
+                        float legRatio = 1.0f;
+                        const float legEndZ = -1.0f - 0.15f * CTimer::GetTimeStep();
+                        if (CCollision::PortProcessPedCachedGroundTri(pPedCache->GetMatrix(), legEndZ,
+                                                                      gc.groundBldg->GetMatrix(),
+                                                                      gc.groundBldg->GetColModel(), gc.triIdx, legColPt,
+                                                                      legRatio) &&
+                            legRatio < 1.0f && legColPt.GetNormal().z > 0.85f)
                         {
-                            CVector vecOldPos = GetPosition();
-                            for (int32 y = nBottom; y <= nTop && !bDynHit; y++)
+                            const float fOldZ = pos.z;
+                            const float fNewZ = legColPt.GetPosition().z + 1.0f;
+                            pPedCache->SetCollisionProcessed(true);
+                            pPedCache->m_lightingFromCollision =
+                                CColTriangle::CalculateLighting(legColPt.GetLightingB(), 0.5f);
+                            pPedCache->m_nPedFlags.bTryingToReachDryLand = false;
+                            pPedCache->m_nPedFlags.bOnBoat = false;
+                            pPedCache->GetMatrix().GetTranslate().z = fNewZ;
+                            pPedCache->m_LastMaterialToHaveBeenStandingOn = legColPt.GetSurfaceTypeB();
+                            pPedCache->m_vecGroundNormal = legColPt.GetNormal();
+                            if (g_surfaceInfos.IsSteepSlope(pPedCache->m_LastMaterialToHaveBeenStandingOn))
+                                pPedCache->m_nPedFlags.bHitSteepSlope = true;
+                            pPedCache->m_vecMoveSpeed.z = 0.0f;
+                            pPedCache->SetIsStanding(true);
+                            centre.z += (fNewZ - fOldZ);
+                            gc.reuseFrames++;
+
+                            bool bDynHit = false;
+                            if (nLeft == nRight && nBottom == nTop)
+                                bDynHit = PortProcessCollisionSectorList(nLeft, nBottom, centre, radius, false, true);
+                            else
                             {
-                                for (int32 x = nLeft; x <= nRight; x++)
+                                CVector vecOldPos = GetPosition();
+                                for (int32 y = nBottom; y <= nTop && !bDynHit; y++)
                                 {
-                                    const CVector &vecCurPos = GetPosition();
-                                    if (vecCurPos.x != vecOldPos.x || vecCurPos.y != vecOldPos.y ||
-                                        vecCurPos.z != vecOldPos.z)
+                                    for (int32 x = nLeft; x <= nRight; x++)
                                     {
-                                        GetBoundCentre(centre);
-                                        vecOldPos = vecCurPos;
-                                    }
-                                    if (PortProcessCollisionSectorList(x, y, centre, radius, true, true))
-                                    {
-                                        bDynHit = true;
-                                        break;
+                                        const CVector &vecCurPos = GetPosition();
+                                        if (vecCurPos.x != vecOldPos.x || vecCurPos.y != vecOldPos.y ||
+                                            vecCurPos.z != vecOldPos.z)
+                                        {
+                                            GetBoundCentre(centre);
+                                            vecOldPos = vecCurPos;
+                                        }
+                                        if (PortProcessCollisionSectorList(x, y, centre, radius, true, true))
+                                        {
+                                            bDynHit = true;
+                                            break;
+                                        }
                                     }
                                 }
                             }
+                            if (bDynHit || pPedCache->m_pEntityStandingOn != gc.groundBldg ||
+                                pPedCache->m_pGroundPhysical != NULL)
+                                gc.groundBldg = NULL;
+                            return bDynHit;
                         }
-                        if (bDynHit || pPedCache->m_pEntityStandingOn != gc.groundBldg ||
-                            pPedCache->m_pGroundPhysical != NULL)
-                            gc.groundBldg = NULL;
-                        return bDynHit;
                     }
                 }
             }
-            gc.groundBldg = NULL;
+            if (!bSkipGroundRecord)
+                gc.groundBldg = NULL;
         }
 
         PortPedGroundCaptureState cap;
@@ -5370,29 +5409,39 @@ bool CPhysical::CheckCollision()
         }
         s_pPedGroundCapture = pPrevCap;
 
-        // Record a cached floor triangle when the ped stands cleanly with wide obstacle clearance.
-        if (pPedCache && !bResult && !cap.hitBody && cap.winBldg != NULL && cap.winTriIdx >= 0 &&
+        // Record a cached floor triangle when the ped stands cleanly with shrunk-radius clearance.
+        if (pPedCache && !bSkipGroundRecord && !bResult && !cap.hitBody && cap.winBldg != NULL && cap.winTriIdx >= 0 &&
             pPedCache->GetIsStanding() && pPedCache->m_pEntityStandingOn == cap.winBldg &&
             pPedCache->m_pGroundPhysical == NULL && pPedCache->m_vecGroundNormal.z > 0.85f &&
             cap.winBldg->GetIsTypeBuilding())
         {
-            const float margin = 0.45f;
+            float safeMargin = 0.50f;
+            const float minMargin = 0.16f;
             const CVector &anchor = pPedCache->GetPosition();
-            const float boxMinX = anchor.x - (0.35f + margin + 0.07f);
-            const float boxMaxX = anchor.x + (0.35f + margin + 0.07f);
-            const float boxMinY = anchor.y - (0.35f + margin + 0.07f);
-            const float boxMaxY = anchor.y + (0.35f + margin + 0.07f);
+            const float maxPad = 0.35f + safeMargin + 0.07f;
+            const float boxMinX = anchor.x - maxPad;
+            const float boxMaxX = anchor.x + maxPad;
+            const float boxMinY = anchor.y - maxPad;
+            const float boxMaxY = anchor.y + maxPad;
             const float boxMinZ = anchor.z - 1.25f;
             const float boxMaxZ = anchor.z + 1.20f;
             const int32 cLeft = SECTOR_FROM_COORD(boxMinX);
             const int32 cBottom = SECTOR_FROM_COORD(boxMinY);
             const int32 cRight = SECTOR_FROM_COORD(boxMaxX);
             const int32 cTop = SECTOR_FROM_COORD(boxMaxY);
+            uint8 sectorBuckets[4];
+            uint16 sectorEpochs[4];
+            uint8 numSectors = 0;
             bool bOtherClear = true;
             for (int32 sy = cBottom; sy <= cTop && bOtherClear; sy++)
             {
                 for (int32 sx = cLeft; sx <= cRight && bOtherClear; sx++)
                 {
+                    if (numSectors >= 4)
+                    {
+                        bOtherClear = false;
+                        break;
+                    }
                     const PortCollBuildingEntry *pEntries = NULL;
                     uint16_t nEntries = 0;
                     CPtrList &bldgList = CWorld::GetSector(sx, sy).GetOverlapBuildingPtrList();
@@ -5401,6 +5450,11 @@ bool CPhysical::CheckCollision()
                         bOtherClear = false;
                         break;
                     }
+                    const int sectorIdx = sy * NUM_SECTORS_X + sx;
+                    const uint8 bucket = (uint8)(sectorIdx & (PORT_COLL_SECTOR_EPOCH_BUCKETS - 1));
+                    sectorBuckets[numSectors] = bucket;
+                    sectorEpochs[numSectors] = gPortBuildingCollCache.sectorEpoch[bucket];
+                    numSectors++;
                     for (uint16_t k = 0; k < nEntries; k++)
                     {
                         if (pEntries[k].entity == cap.winBldg)
@@ -5411,27 +5465,70 @@ bool CPhysical::CheckCollision()
                             if ((pEntries[k].flags & PORT_COLL_BLDG_MAY_BE_EMPTY) &&
                                 ((CEntity *)pEntries[k].entity)->GetColModel().GetCollisionData() == NULL)
                                 continue;
-                            bOtherClear = false;
-                            break;
+                            float dx = 0.0f;
+                            if (anchor.x < pEntries[k].minX)
+                                dx = pEntries[k].minX - anchor.x;
+                            else if (anchor.x > pEntries[k].maxX)
+                                dx = anchor.x - pEntries[k].maxX;
+                            float dy = 0.0f;
+                            if (anchor.y < pEntries[k].minY)
+                                dy = pEntries[k].minY - anchor.y;
+                            else if (anchor.y > pEntries[k].maxY)
+                                dy = anchor.y - pEntries[k].maxY;
+                            const float distXY = (dx > dy) ? dx : dy;
+                            const float allowed = distXY - 0.42f - 0.001f;
+                            if (allowed < minMargin)
+                            {
+                                bOtherClear = false;
+                                break;
+                            }
+                            if (allowed < safeMargin)
+                                safeMargin = allowed;
                         }
                     }
                 }
             }
-            if (bOtherClear &&
-                CCollision::PortCheckPedGroundClearance(pPedCache->GetMatrix(), cap.winBldg->GetMatrix(),
-                                                        cap.winBldg->GetColModel(), (uint16)cap.winTriIdx,
-                                                        cap.winGroundZ, margin))
+            PortPedGroundCacheEntry &gc = s_pedGroundCache[pedSlot];
+            CColModel &winColModel = cap.winBldg->GetColModel();
+            if (bOtherClear && numSectors > 0 &&
+                CCollision::PortCheckPedGroundClearance(pPedCache->GetMatrix(), cap.winBldg->GetMatrix(), winColModel,
+                                                        (uint16)cap.winTriIdx, cap.winGroundZ, safeMargin, minMargin))
             {
-                PortPedGroundCacheEntry &gc = s_pedGroundCache[pedSlot];
+                CCollisionData *pWinColData = winColModel.GetCollisionData();
+                if (pWinColData != NULL && pWinColData->m_pTrianglePlaneArray != NULL &&
+                    pWinColData->m_pTriCompressedVectorArray != NULL)
+                {
+                    gc.ped = pPedCache;
+                    gc.groundBldg = cap.winBldg;
+                    gc.planesPtr = pWinColData->m_pTrianglePlaneArray;
+                    gc.vertsPtr = pWinColData->m_pTriCompressedVectorArray;
+                    gc.resetEpoch = gPortBuildingCollCache.resetEpoch;
+                    gc.colEpoch = gPortCollModelChangeEpoch;
+                    gc.anchorPos = anchor;
+                    gc.safeRadiusSqr = safeMargin * safeMargin;
+                    gc.triIdx = (uint16)cap.winTriIdx;
+                    gc.modelIdx = (uint16)cap.winBldg->GetModelIndex();
+                    gc.numSectors = numSectors;
+                    for (uint8 s = 0; s < numSectors; s++)
+                    {
+                        gc.sectorBuckets[s] = sectorBuckets[s];
+                        gc.sectorEpochs[s] = sectorEpochs[s];
+                    }
+                    gc.reuseFrames = 0;
+                    gc.failCooldown = 0;
+                }
+                else
+                {
+                    gc.ped = pPedCache;
+                    gc.groundBldg = NULL;
+                    gc.failCooldown = 4;
+                }
+            }
+            else
+            {
                 gc.ped = pPedCache;
-                gc.groundBldg = cap.winBldg;
-                gc.cacheEpoch = gPortBuildingCollCache.epoch;
-                gc.colEpoch = gPortCollModelChangeEpoch;
-                gc.anchorPos = anchor;
-                gc.safeRadiusSqr = margin * margin;
-                gc.triIdx = (uint16)cap.winTriIdx;
-                gc.modelIdx = (uint16)cap.winBldg->GetModelIndex();
-                gc.reuseFrames = 0;
+                gc.groundBldg = NULL;
+                gc.failCooldown = 4;
             }
         }
         return bResult;
@@ -5832,6 +5929,123 @@ void CPhysical::ProcessCollision()
             goto ShiftDone;
         }
     }
+
+#ifdef PLATFORM_3DS
+    // Skip substepped object checks when no collidable entity overlaps the swept sphere.
+    if (PORT_COLL_AB_ON() && nNumChecks > 1 && !bDoPreCheckAtFullSpeed && GetIsTypeObject() &&
+        !m_nPhysicalFlags.bForceHitReturnFalse && !m_nPhysicalFlags.bPoolBallPhysics && m_pNOCollisionVehicle == NULL)
+    {
+        bool bDoorMayBounce = false;
+        const bool bIsDoor = m_nPhysicalFlags.bDoorPhysics;
+        if (bIsDoor && ((CObject *)this)->m_fOriginalAngle > -1000.0f)
+        {
+            if (((CObject *)this)->m_nObjectFlags.bWasDoorLocked)
+                bDoorMayBounce = true;
+            else
+            {
+                const float fOrig = ((CObject *)this)->m_fOriginalAngle;
+                float fCur = GetHeading();
+                if (fCur > fOrig + PI)
+                    fCur -= 2.0f * PI;
+                else if (fCur < fOrig - PI)
+                    fCur += 2.0f * PI;
+                const float fAfter = fCur + m_vecTurnSpeed.z * fTimeOld;
+                if ((m_vecTurnSpeed.z > 0.0f && fAfter > fOrig + 1.88495576f) ||
+                    (m_vecTurnSpeed.z < 0.0f && fAfter < fOrig - 1.88495576f))
+                    bDoorMayBounce = true;
+            }
+        }
+        if (!bDoorMayBounce)
+        {
+            CVector c0;
+            float r0;
+            PortFetchBoundSphere(c0, r0);
+            const CVector &boundOff = CModelInfo::GetBoundingBox(m_nModelIndex).GetBoundOffset();
+            const bool bHasComPivot = !bIsDoor && !m_nPhysicalFlags.bHangingPhysics;
+            CVector cMid;
+            float sweptR;
+            if (PortComputeSweptSphere(c0.x, c0.y, c0.z, r0, m_vecMoveSpeed.x * fTimeOld, m_vecMoveSpeed.y * fTimeOld,
+                                       m_vecMoveSpeed.z * fTimeOld, bIsDoor, m_vecTurnSpeed.x * fTimeOld,
+                                       m_vecTurnSpeed.y * fTimeOld, m_vecTurnSpeed.z * fTimeOld, boundOff.x,
+                                       boundOff.y, boundOff.z, m_vecCOM.x, m_vecCOM.y, m_vecCOM.z, bHasComPivot,
+                                       cMid.x, cMid.y, cMid.z, sweptR))
+            {
+                const int32 sLeft = SECTOR_FROM_COORD(cMid.x - sweptR);
+                const int32 sBottom = SECTOR_FROM_COORD(cMid.y - sweptR);
+                const int32 sRight = SECTOR_FROM_COORD(cMid.x + sweptR);
+                const int32 sTop = SECTOR_FROM_COORD(cMid.y + sweptR);
+                if (sLeft >= 0 && sBottom >= 0 && sRight < NUM_SECTORS_X && sTop < NUM_SECTORS_Y &&
+                    (sRight - sLeft) <= 2 && (sTop - sBottom) <= 2)
+                {
+                    const bool bSkipBldgs = PortEntitySkipsBuildings(this);
+                    bool bOverlap = false;
+                    for (int32 sy = sBottom; sy <= sTop && !bOverlap; sy++)
+                    {
+                        for (int32 sx = sLeft; sx <= sRight && !bOverlap; sx++)
+                        {
+                            if (!bSkipBldgs)
+                            {
+                                const PortCollBuildingEntry *pBuildEntries = NULL;
+                                uint16_t nBuildEntries = 0;
+                                CPtrList &bldgList = CWorld::GetSector(sx, sy).GetOverlapBuildingPtrList();
+                                if (!PortGetBuildingCollSector(sx, sy, bldgList, pBuildEntries, nBuildEntries))
+                                {
+                                    bOverlap = true;
+                                    break;
+                                }
+                                for (uint16_t k = 0; k < nBuildEntries; k++)
+                                {
+                                    if (PortCollAabbIntersectsSphere(pBuildEntries[k], cMid.x, cMid.y, cMid.z, sweptR))
+                                    {
+                                        if ((pBuildEntries[k].flags & PORT_COLL_BLDG_MAY_BE_EMPTY) &&
+                                            ((CEntity *)pBuildEntries[k].entity)->GetColModel().GetCollisionData() ==
+                                                NULL)
+                                            continue;
+                                        bOverlap = true;
+                                        break;
+                                    }
+                                }
+                                if (bOverlap)
+                                    break;
+                            }
+                            CRepeatSector &rsector = CWorld::GetRepeatSector(sx, sy);
+                            for (int32 listKind = 0; listKind < 3 && !bOverlap; listKind++)
+                            {
+                                CPtrList &dynList = (listKind == 0)   ? (CPtrList &)rsector.GetOverlapVehiclePtrList()
+                                                    : (listKind == 1) ? (CPtrList &)rsector.GetOverlapObjectPtrList()
+                                                                      : (CPtrList &)rsector.GetOverlapPedPtrList();
+                                for (CPtrNode *pNode = dynList.GetHeadPtr(); pNode; pNode = pNode->GetNextPtr())
+                                {
+                                    CEntity *pEntity = (CEntity *)pNode->GetPtr();
+                                    if (pEntity == this || !pEntity->GetUsesCollision())
+                                        continue;
+                                    if (pEntity->PortGetIsTouchingPhysical(cMid, sweptR))
+                                    {
+                                        bOverlap = true;
+                                        break;
+                                    }
+                                    if (((CPhysical *)pEntity)->m_pNOCollisionVehicle == this &&
+                                        ((CPhysical *)pEntity)->m_pAttachToEntity != this)
+                                        ((CPhysical *)pEntity)->m_pNOCollisionVehicle = NULL;
+                                }
+                            }
+                        }
+                    }
+                    if (!bOverlap)
+                    {
+                        SetCollisionProcessed(false);
+                        ApplySpeed();
+                        if (m_vecTurnSpeed.x != 0.0f || m_vecTurnSpeed.y != 0.0f || m_vecTurnSpeed.z != 0.0f)
+                            GetMatrix().Reorthogonalise();
+                        m_nPhysicalFlags.bHalfSpeedCollision = false;
+                        m_nPhysicalFlags.bSkipLineCol = false;
+                        goto ShiftDone;
+                    }
+                }
+            }
+        }
+    }
+#endif
 
     for (uint16 i = 1; i < nNumChecks; i++)
     {

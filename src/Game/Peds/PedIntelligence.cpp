@@ -469,6 +469,8 @@ void CEntityScanner::ScanForEntitiesInRange(const int iScanType, const CPed &ped
     bool bIsPlayer = FindPlayerPed() == &ped;
 
     const float fRadius = ped.GetPedIntelligence()->GetSenseRange();
+    const float fRadiusSqr = fRadius * fRadius;
+    float fMaxAcceptedDistSqr = fRadiusSqr;
     const CVector &vCentre = ped.GetPosition();
 
     int iNoOfEntities = 0;
@@ -526,7 +528,7 @@ void CEntityScanner::ScanForEntitiesInRange(const int iScanType, const CPed &ped
                     }
 
                     float fDistSqr = (pEntity->GetPosition() - vCentre).MagnitudeSqr();
-                    if (fDistSqr < fRadius * fRadius)
+                    if (fDistSqr < fMaxAcceptedDistSqr)
                     {
                         for (int nTestDist = 0; nTestDist < MAX_NUM_ENTITIES; nTestDist++)
                         {
@@ -535,6 +537,8 @@ void CEntityScanner::ScanForEntitiesInRange(const int iScanType, const CPed &ped
                                 m_entities[nTestDist] = pEntity;
                                 fDistanceSqr[nTestDist] = fDistSqr;
                                 iNoOfEntities++;
+                                if (iNoOfEntities == MAX_NUM_ENTITIES)
+                                    fMaxAcceptedDistSqr = fDistanceSqr[MAX_NUM_ENTITIES - 1];
                                 break;
                             }
                             else if (fDistSqr < fDistanceSqr[nTestDist])
@@ -551,6 +555,8 @@ void CEntityScanner::ScanForEntitiesInRange(const int iScanType, const CPed &ped
 
                                 if (iNoOfEntities < MAX_NUM_ENTITIES)
                                     iNoOfEntities++;
+                                if (iNoOfEntities == MAX_NUM_ENTITIES)
+                                    fMaxAcceptedDistSqr = fDistanceSqr[MAX_NUM_ENTITIES - 1];
                                 break;
                             }
                         }
@@ -1354,6 +1360,14 @@ void CObjectPotentialCollisionScanner::ScanForObjectPotentialCollisionEvents(con
     {
         m_timer.Set(CTimer::GetTimeInMilliseconds(), ms_iPeriod);
 
+#ifdef PLATFORM_3DS
+        const bool bUseSkip = PortPedSkipEnabled();
+        const bool bCheckSkip = PortPedSkipCheck();
+        if (ped.IsPlayer())
+            return;
+        if (bUseSkip && !bCheckSkip && ((ped.m_pMyVehicle && ped.m_nPedFlags.bInVehicle) || !ped.IsAlive()))
+            return;
+#endif
         const int iMoveState = ped.GetPedIntelligence()->GetMoveStateFromGoToTask();
 
         if (!ped.IsPlayer() && iMoveState != PEDMOVE_STILL)
@@ -1362,55 +1376,126 @@ void CObjectPotentialCollisionScanner::ScanForObjectPotentialCollisionEvents(con
             if (pTaskActiveSimplest && CTask::IsGoToTask(pTaskActiveSimplest))
             {
 #ifdef PLATFORM_3DS
-                const bool bUseSkip = PortPedSkipEnabled();
-                const bool bCheckSkip = PortPedSkipCheck();
-                bool bNoObjects = false;
-                if (bUseSkip)
+                CObject *pObject = NULL;
+                if (bUseSkip && !bCheckSkip)
                 {
-                    if ((ped.m_pMyVehicle && ped.m_nPedFlags.bInVehicle) || !ped.IsAlive())
+                    const float fRadius = ped.GetPedIntelligence()->GetSenseRange();
+                    const float fRadiusSqr = fRadius * fRadius;
+                    const CVector &vCentre = ped.GetPosition();
+                    const int iLeft = MAX((int32)CMaths::Floor(WORLD_TO_SECTOR(vCentre.x - fRadius)), 0);
+                    const int iBottom = MAX((int32)CMaths::Floor(WORLD_TO_SECTOR(vCentre.y - fRadius)), 0);
+                    const int iRight =
+                        MIN((int32)CMaths::Floor(WORLD_TO_SECTOR(vCentre.x + fRadius)), NUM_SECTORS_X - 1);
+                    const int iTop =
+                        MIN((int32)CMaths::Floor(WORLD_TO_SECTOR(vCentre.y + fRadius)), NUM_SECTORS_Y - 1);
+                    bool bAdvanced = false;
+                    uint16 scanCode = 0;
+                    float fBestDistSqr = fRadiusSqr;
+                    for (int y = iBottom; y <= iTop; y++)
                     {
-                        bNoObjects = true;
-                    }
-                    else
-                    {
-                        const float fRadius = ped.GetPedIntelligence()->GetSenseRange();
-                        const CVector &vCentre = ped.GetPosition();
-                        const int iLeft = MAX((int32)CMaths::Floor(WORLD_TO_SECTOR(vCentre.x - fRadius)), 0);
-                        const int iBottom = MAX((int32)CMaths::Floor(WORLD_TO_SECTOR(vCentre.y - fRadius)), 0);
-                        const int iRight =
-                            MIN((int32)CMaths::Floor(WORLD_TO_SECTOR(vCentre.x + fRadius)), NUM_SECTORS_X - 1);
-                        const int iTop =
-                            MIN((int32)CMaths::Floor(WORLD_TO_SECTOR(vCentre.y + fRadius)), NUM_SECTORS_Y - 1);
-                        bNoObjects = true;
-                        for (int y = iBottom; y <= iTop && bNoObjects; y++)
+                        for (int x = iLeft; x <= iRight; x++)
                         {
-                            for (int x = iLeft; x <= iRight; x++)
+                            CPtrNode *pNode = CWorld::GetRepeatSector(x, y).GetOverlapObjectPtrList().GetHeadPtr();
+                            if (!pNode)
+                                continue;
+                            if (!bAdvanced)
                             {
-                                if (CWorld::GetRepeatSector(x, y).GetOverlapObjectPtrList().GetHeadPtr())
+                                CWorld::AdvanceCurrentScanCode();
+                                scanCode = CWorld::GetCurrentScanCode();
+                                ((CPed &)ped).SetScanCode(scanCode);
+                                bAdvanced = true;
+                            }
+                            while (pNode)
+                            {
+                                CEntity *pEntity = (CEntity *)pNode->GetPtr();
+                                pNode = pNode->GetNextPtr();
+                                if (pEntity->GetScanCode() != scanCode)
                                 {
-                                    bNoObjects = false;
-                                    break;
+                                    pEntity->SetScanCode(scanCode);
+                                    const float fDistSqr = (pEntity->GetPosition() - vCentre).MagnitudeSqr();
+                                    if (fDistSqr < fBestDistSqr)
+                                    {
+                                        fBestDistSqr = fDistSqr;
+                                        pObject = (CObject *)pEntity;
+                                    }
                                 }
                             }
                         }
                     }
+                    PORT_PED_SKIP_COUNT(PORT_PED_SKIP_OBJ_COLL, pObject == NULL);
                 }
-                PORT_PED_SKIP_COUNT(PORT_PED_SKIP_OBJ_COLL, bNoObjects);
-                if (bNoObjects && !bCheckSkip)
-                    return;
+                else
+                {
+                    CObjectScanner objectScanner;
+                    objectScanner.ScanForObjectsInRange(ped);
+                    pObject = objectScanner.GetClosestObjectInRange();
+#ifdef GTASA_3DS_PED_SKIP_RUNTIME
+                    if (bCheckSkip)
+                    {
+                        CObject *pSinglePass = NULL;
+                        if (!((ped.m_pMyVehicle && ped.m_nPedFlags.bInVehicle) || !ped.IsAlive()))
+                        {
+                            const float fRadius = ped.GetPedIntelligence()->GetSenseRange();
+                            const float fRadiusSqr = fRadius * fRadius;
+                            const CVector &vCentre = ped.GetPosition();
+                            const int iLeft = MAX((int32)CMaths::Floor(WORLD_TO_SECTOR(vCentre.x - fRadius)), 0);
+                            const int iBottom = MAX((int32)CMaths::Floor(WORLD_TO_SECTOR(vCentre.y - fRadius)), 0);
+                            const int iRight =
+                                MIN((int32)CMaths::Floor(WORLD_TO_SECTOR(vCentre.x + fRadius)), NUM_SECTORS_X - 1);
+                            const int iTop =
+                                MIN((int32)CMaths::Floor(WORLD_TO_SECTOR(vCentre.y + fRadius)), NUM_SECTORS_Y - 1);
+                            bool bAdvanced = false;
+                            uint16 scanCode = 0;
+                            float fBestDistSqr = fRadiusSqr;
+                            for (int y = iBottom; y <= iTop; y++)
+                            {
+                                for (int x = iLeft; x <= iRight; x++)
+                                {
+                                    CPtrNode *pNode =
+                                        CWorld::GetRepeatSector(x, y).GetOverlapObjectPtrList().GetHeadPtr();
+                                    if (!pNode)
+                                        continue;
+                                    if (!bAdvanced)
+                                    {
+                                        CWorld::AdvanceCurrentScanCode();
+                                        scanCode = CWorld::GetCurrentScanCode();
+                                        ((CPed &)ped).SetScanCode(scanCode);
+                                        bAdvanced = true;
+                                    }
+                                    while (pNode)
+                                    {
+                                        CEntity *pEntity = (CEntity *)pNode->GetPtr();
+                                        pNode = pNode->GetNextPtr();
+                                        if (pEntity->GetScanCode() != scanCode)
+                                        {
+                                            pEntity->SetScanCode(scanCode);
+                                            const float fDistSqr = (pEntity->GetPosition() - vCentre).MagnitudeSqr();
+                                            if (fDistSqr < fBestDistSqr)
+                                            {
+                                                fBestDistSqr = fDistSqr;
+                                                pSinglePass = (CObject *)pEntity;
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        PORT_PED_SKIP_COUNT(PORT_PED_SKIP_OBJ_COLL, pSinglePass == NULL);
+                        if (pSinglePass != pObject)
+                        {
+                            char detail[96];
+                            snprintf(detail, sizeof(detail), "single=%p stock=%p pos=%.1f,%.1f", (void *)pSinglePass,
+                                     (void *)pObject, ped.GetPosition().x, ped.GetPosition().y);
+                            PortPedSkipMismatch(PORT_PED_SKIP_OBJ_COLL, detail);
+                        }
+                    }
 #endif
+                }
+#else
                 CObjectScanner objectScanner;
                 objectScanner.ScanForObjectsInRange(ped);
 
                 CObject *pObject = objectScanner.GetClosestObjectInRange();
-#if defined(PLATFORM_3DS) && defined(GTASA_3DS_PED_SKIP_RUNTIME)
-                if (bCheckSkip && bNoObjects && pObject != NULL)
-                {
-                    char detail[96];
-                    snprintf(detail, sizeof(detail), "obj=%p pos=%.1f,%.1f", (void *)pObject, ped.GetPosition().x,
-                             ped.GetPosition().y);
-                    PortPedSkipMismatch(PORT_PED_SKIP_OBJ_COLL, detail);
-                }
 #endif
                 CEntity *entity = pObject;  // unused: libGTASA's DWARF declares it here, with no location
 

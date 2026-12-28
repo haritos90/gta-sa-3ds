@@ -23,6 +23,7 @@ void PortSkinQueueInit(PortSkinQueue *queue)
     for (int i = 0; i < PORT_SKIN_QUEUE_JOBS; i++)
         queue->state[i] = PORT_SKIN_JOB_FREE;
     queue->used = 0;
+    queue->activeWorkers = PORT_SKIN_WORKERS;
     for (int w = 0; w < PORT_SKIN_WORKERS; w++)
         LightEvent_Init(&queue->work[w].event, RESET_ONESHOT);
     LightEvent_Init(&queue->done, RESET_ONESHOT);
@@ -42,11 +43,32 @@ int PortSkinQueueReserve(PortSkinQueue *queue)
 
 void PortSkinQueuePublish(PortSkinQueue *queue, int job)
 {
-    // Job data before state, and state visible before waking workers
+    // Job data before state, and state visible before waking active workers
     __sync_synchronize();
     queue->state[job] = PORT_SKIN_JOB_QUEUED;
     __sync_synchronize();
     PortSkinQueueWake(queue);
+}
+
+void PortSkinQueuePublishBatch(PortSkinQueue *queue, const int *jobs, int count)
+{
+    if (!jobs || count <= 0)
+        return;
+    // All job payloads before states, and states visible before waking active workers once
+    __sync_synchronize();
+    for (int i = 0; i < count; i++)
+        queue->state[jobs[i]] = PORT_SKIN_JOB_QUEUED;
+    __sync_synchronize();
+    PortSkinQueueWake(queue);
+}
+
+void PortSkinQueueSetActiveWorkers(PortSkinQueue *queue, int count)
+{
+    if (count < 0)
+        count = 0;
+    else if (count > PORT_SKIN_WORKERS)
+        count = PORT_SKIN_WORKERS;
+    queue->activeWorkers = count;
 }
 
 void PortSkinQueueWakeWorker(PortSkinQueue *queue, int worker)
@@ -57,7 +79,12 @@ void PortSkinQueueWakeWorker(PortSkinQueue *queue, int worker)
 
 void PortSkinQueueWake(PortSkinQueue *queue)
 {
-    for (int w = 0; w < PORT_SKIN_WORKERS; w++)
+    int count = queue->activeWorkers;
+    if (count < 0)
+        count = 0;
+    else if (count > PORT_SKIN_WORKERS)
+        count = PORT_SKIN_WORKERS;
+    for (int w = 0; w < count; w++)
         LightEvent_Signal(&queue->work[w].event);
 }
 

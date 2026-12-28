@@ -358,6 +358,7 @@ public:
     static bool ContinueTxdParts(int32 ch, int32 slot);
     static void RequestModelWithHint(int32 index, int32 flags, int32 hint);
     static void RequestModelInView(int32 index, float metres);
+    static void PortRequestModelInViewWithStatus(int32 index, float distSq, bool &outLoaded);
     // Return the streaming channel currently reading this resource, or -1 if none.
     static int32 ChannelOf(int32 index);
     // Return true while the streaming channel holds an unconverted read.

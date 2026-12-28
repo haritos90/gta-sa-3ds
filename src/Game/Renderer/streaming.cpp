@@ -1004,6 +1004,28 @@ void CStreaming::RequestModelInView(int32 index, float metres)
     RequestModelWithHint(index, 0, newHint);
 }
 
+// Reads status once and skips sqrtf on throttled refreshes of loaded models.
+void CStreaming::PortRequestModelInViewWithStatus(int32 index, float distSq, bool &outLoaded)
+{
+    const int32 status = ms_aInfoForModel[index].GetStatus();
+    if (status == STRINFO_LOADED)
+    {
+        outLoaded = true;
+        if (((CTimer::m_FrameCounter + (uint32)index) & 15u) != 0u)
+            return;
+        RequestModelWithHint(index, 0, MetresHint(CMaths::Sqrt(distSq)));
+        return;
+    }
+    outLoaded = false;
+    const int32 newHint = MetresHint(CMaths::Sqrt(distSq));
+    if ((status == STRINFO_LOADREQUESTED || status == STRINFO_LOADING || status == STRINFO_LOADING_LARGEFILE) &&
+        gRequestHintOf[index] <= newHint && PortStreamPurgeDeferredCount(&gPurgeState) == 0u)
+    {
+        return;
+    }
+    RequestModelWithHint(index, 0, newHint);
+}
+
 // Per-frame conversion budget, always converting at least one resource per frame:
 // - Budget uses remaining time until the frame slot minus post-conversion work and safety margin.
 static const uint32 STREAM_BUDGET_MARGIN_US = 2000;

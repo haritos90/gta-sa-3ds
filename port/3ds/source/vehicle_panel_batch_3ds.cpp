@@ -134,9 +134,11 @@ struct ActivePanelBatch {
     bool alphaOnly;
     RpAtomic *panelAtomics[PORT_VEH_BATCH_MAX_PANELS_PER_CLUMP];
     RwUInt16 numPanels;
+    const RpAtomic *lastAtomic;
+    int lastPanelIdx;
 };
 
-ActivePanelBatch activePanelBatch = {true, NULL, 0u, false, NULL, NULL, NULL, 0u, 0u, false, false, {NULL}, 0};
+ActivePanelBatch activePanelBatch = {true, NULL, 0u, false, NULL, NULL, NULL, 0u, 0u, false, false, {NULL}, 0, NULL, -1};
 PortVehicleBatchStats panelBatchStats;
 
 // Two-way set-associative O(1) cache keyed by clump pointer and list endpoints.
@@ -263,16 +265,25 @@ void ClearActivePanelBatch()
     activePanelBatch.deferAlpha = false;
     activePanelBatch.alphaOnly = false;
     activePanelBatch.numPanels = 0;
+    activePanelBatch.lastAtomic = NULL;
+    activePanelBatch.lastPanelIdx = -1;
 }
 
 int FindActivePanelIndex(const RpAtomic *atomic)
 {
     if (!activePanelBatch.active || !atomic)
         return -1;
+    if (activePanelBatch.lastAtomic == atomic)
+        return activePanelBatch.lastPanelIdx;
     for (RwUInt16 i = 0; i < activePanelBatch.numPanels; i++) {
-        if (activePanelBatch.panelAtomics[i] == atomic)
+        if (activePanelBatch.panelAtomics[i] == atomic) {
+            activePanelBatch.lastAtomic = atomic;
+            activePanelBatch.lastPanelIdx = (int)i;
             return (int)i;
+        }
     }
+    activePanelBatch.lastAtomic = atomic;
+    activePanelBatch.lastPanelIdx = -1;
     return -1;
 }
 
@@ -1812,32 +1823,64 @@ bool RenderPanelBatchMesh(const GeometryInstance *instance, const PanelBatch *ba
                                false);
     }
 
-    RwUInt16 *tmpIndices = (RwUInt16 *)PortRenderTransientAlloc((size_t)totalIndices * sizeof(RwUInt16));
-    if (tmpIndices) {
-        RwUInt32 dstOff = 0;
-        for (RwUInt16 r = 0; r < bucket.numRuns; r++) {
-            const PanelBatchRun &run = batch->runs[bucket.firstRun + r];
-            if ((activeBucketMask & run.panelBit) == 0u || run.indexCount == 0)
-                continue;
-            memcpy(tmpIndices + dstOff, instance->indices + run.firstIndex, (size_t)run.indexCount * sizeof(RwUInt16));
-            dstOff += run.indexCount;
-        }
-        return SubmitMeshRange(mesh, instance, source, tmpIndices, 0, totalIndices, false, prelit, textured, modulate,
-                               unlitBuilding, unlitNotPrelit, render, counted, false, false);
-    }
+    if (!PrepareMeshRange(mesh, instance, source, instance->indices + firstIndex,
+                          instance->indicesPhysAddr ? instance->indicesPhysAddr + firstIndex * sizeof(RwUInt16) : 0,
+                          totalIndices, true, textured, modulate, unlitBuilding, unlitNotPrelit, counted))
+        return false;
 
+    PortWorldBatchDraw slices[32];
+    int sliceCount = 0;
     bool anyDrawn = false;
+    bool haveSlice = false;
+    RwUInt32 sliceFirst = 0;
+    RwUInt32 sliceLen = 0;
     for (RwUInt16 r = 0; r < bucket.numRuns; r++) {
         const PanelBatchRun &run = batch->runs[bucket.firstRun + r];
         if ((activeBucketMask & run.panelBit) == 0u || run.indexCount == 0)
             continue;
-        const u32 runPhys =
-            instance->indicesPhysAddr ? instance->indicesPhysAddr + run.firstIndex * sizeof(RwUInt16) : 0;
-        anyDrawn = SubmitMeshRange(mesh, instance, source, instance->indices + run.firstIndex, runPhys, run.indexCount,
-                                   true, prelit, textured, modulate, unlitBuilding, unlitNotPrelit, render,
-                                   counted || anyDrawn, false, false) ||
-                   anyDrawn;
+        if (haveSlice && run.firstIndex == sliceFirst + sliceLen) {
+            sliceLen += run.indexCount;
+            continue;
+        }
+        if (haveSlice) {
+            PortWorldBatchDraw &dst = slices[sliceCount];
+            dst.indices = instance->indices + sliceFirst;
+            dst.indexPhysAddr =
+                instance->indicesPhysAddr ? instance->indicesPhysAddr + sliceFirst * sizeof(RwUInt16) : 0;
+            dst.numVertices = (counted || anyDrawn || sliceCount > 0) ? 0u : instance->numVertices;
+            dst.numIndices = sliceLen;
+            dst.primitive = mesh.primitive;
+            dst.texture = mesh.texture;
+            dst.color = mesh.color;
+            dst.surfaceAmbient = mesh.surfaceAmbient;
+            dst.surfaceDiffuse = mesh.surfaceDiffuse;
+            dst.vertexAlpha = mesh.vertexAlpha;
+            sliceCount++;
+            if (sliceCount == 32) {
+                anyDrawn = PortRenderDrawWorldBatch(mesh, slices, sliceCount) || anyDrawn;
+                sliceCount = 0;
+            }
+        }
+        sliceFirst = run.firstIndex;
+        sliceLen = run.indexCount;
+        haveSlice = true;
     }
+    if (haveSlice) {
+        PortWorldBatchDraw &dst = slices[sliceCount];
+        dst.indices = instance->indices + sliceFirst;
+        dst.indexPhysAddr = instance->indicesPhysAddr ? instance->indicesPhysAddr + sliceFirst * sizeof(RwUInt16) : 0;
+        dst.numVertices = (counted || anyDrawn || sliceCount > 0) ? 0u : instance->numVertices;
+        dst.numIndices = sliceLen;
+        dst.primitive = mesh.primitive;
+        dst.texture = mesh.texture;
+        dst.color = mesh.color;
+        dst.surfaceAmbient = mesh.surfaceAmbient;
+        dst.surfaceDiffuse = mesh.surfaceDiffuse;
+        dst.vertexAlpha = mesh.vertexAlpha;
+        sliceCount++;
+    }
+    if (sliceCount > 0)
+        anyDrawn = PortRenderDrawWorldBatch(mesh, slices, sliceCount) || anyDrawn;
     return anyDrawn;
 }
 

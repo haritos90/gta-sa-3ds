@@ -502,17 +502,18 @@ void TestTrucks()
 // One mover's small steps, for which the shortened path keeps lists of triangles
 void TestMoving()
 {
-    static Shape grounds[3], movers[4];
+    static Shape grounds[4], movers[4];
     MakeGround(grounds[0], 8, 6.0f, 0.4f, 0);
     MakeGround(grounds[1], 16, 4.0f, 0.8f, 32);
     MakeGround(grounds[2], 12, 9.0f, 2.0f, 12);
+    MakeGround(grounds[3], 20, 1.5f, 0.4f, 20);
     MakeTruck(movers[0], 1.0f, 12, false);
     MakeTruck(movers[1], 1.0f, 8, true);
     MakeCar(movers[2], 10, true, true);
     MakeCar(movers[3], 14, false, false);
-    for (int i = 0; i < 300; i++)
+    for (int i = 0; i < 400; i++)
     {
-        Shape &ground = grounds[i % 3];
+        Shape &ground = grounds[i % 4];
         Shape &mover = movers[RandomInt(0, 3)];
         ground.matrix.SetRotate(0.0f, 0.0f, Random(-3.1f, 3.1f));
         ground.matrix.GetTranslate() = RandomVector(CVector(3000.0f, 3000.0f, 60.0f));

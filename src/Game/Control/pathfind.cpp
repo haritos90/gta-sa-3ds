@@ -1241,6 +1241,22 @@ void CPathFind::FindNodeClosestInRegion(CNodeAddress *pNodeFound, UInt16 Region,
         float maxManhattan = closestDist * (1.0f / PF_CLOSEST_NODE_DIST_SCALE);
         CPathNode *const pRegionNodes = pNodes[Region];
         const float invCoorsScale = 1.0f / PF_COORS_SCALE;
+        const float scaledX = SearchCoors.x * PF_COORS_SCALE;
+        const float scaledY = SearchCoors.y * PF_COORS_SCALE;
+        const bool bValidXY =
+            (SearchCoors.x >= -4096.0f && SearchCoors.x <= 4096.0f && SearchCoors.y >= -4096.0f &&
+             SearchCoors.y <= 4096.0f);
+        bool bUseIntPrune = (bValidXY && maxManhattan >= 0.0f && maxManhattan < 4096.0f);
+        int32 qX = 0;
+        int32 qY = 0;
+        int32 maxIntXY = 0;
+        if (bUseIntPrune)
+        {
+            qX = (int32)floorf(scaledX + 0.5f);
+            qY = (int32)floorf(scaledY + 0.5f);
+            // Round query coordinates to nearest integer so +1 slack covers quantization and rounding.
+            maxIntXY = (int32)ceilf(maxManhattan * PF_COORS_SCALE) + 2;
+        }
 
         for (Node = StartNode; Node < EndNode; Node++)
         {
@@ -1249,6 +1265,19 @@ void CPathFind::FindNodeClosestInRegion(CNodeAddress *pNodeFound, UInt16 Region,
             if ((!bIgnoreSwitchedOff || !pNode->SwitchedOff) && (!bIgnoreAlreadyFound || !pNode->AlreadyFound) &&
                 bBoatNodes == pNode->WaterNode)
             {
+                if (bUseIntPrune)
+                {
+                    int32 idx = (int32)pNode->CoorsX - qX;
+                    if (idx < 0)
+                        idx = -idx;
+                    if (idx >= maxIntXY)
+                        continue;
+                    int32 idy = (int32)pNode->CoorsY - qY;
+                    if (idy < 0)
+                        idy = -idy;
+                    if (idx + idy >= maxIntXY)
+                        continue;
+                }
                 const float dx = CMaths::Abs(pNode->CoorsX * invCoorsScale - SearchCoors.x);
                 if (dx >= maxManhattan)
                     continue;
@@ -1269,6 +1298,8 @@ void CPathFind::FindNodeClosestInRegion(CNodeAddress *pNodeFound, UInt16 Region,
                     {
                         closestDist = TotalDist;
                         maxManhattan = closestDist * (1.0f / PF_CLOSEST_NODE_DIST_SCALE);
+                        if (bUseIntPrune)
+                            maxIntXY = (int32)ceilf(maxManhattan * PF_COORS_SCALE) + 2;
                         pNodeFound->Set(Region, Node);
                     }
                 }

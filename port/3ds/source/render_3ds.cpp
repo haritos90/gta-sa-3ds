@@ -17,6 +17,7 @@
 #include "fx_fill_3ds.h"
 #include "im2d_prim_3ds.h"
 #include "paths_3ds.h"
+#include "ped_shading_3ds.h"
 #include "pipeline_3ds.h"
 #include "render_stage_3ds.h"
 #include "skin_3ds.h"
@@ -232,7 +233,6 @@ struct PedLightCache {
     u32 colorRgb;
     float surfaceAmbient;
     float surfaceDiffuse;
-    RwUInt32 rimColor;
 };
 
 struct SkinUniformCache {
@@ -301,8 +301,6 @@ struct DebugDraw {
 
 C3D_LightEnv pedLightEnv;
 C3D_Light pedLights[PED_MAX_LIGHTS];
-C3D_LightLut pedLutSpec;
-C3D_LightLut pedLutFresnel;
 C3D_LightLutDA pedLutDistAttn[PED_MAX_LOCAL_LIGHTS];
 float pedLocalScale[PED_MAX_LOCAL_LIGHTS];
 PedLightCache pedLightCache;
@@ -368,8 +366,12 @@ DebugDraw debugDraws[DEBUG_DRAWS];
 PortWorldLights debugLights;
 
 C3D_AttrInfo directComponentLayouts[PORT_WORLD_LAYOUT_COUNT];
+u32 kLayoutPerm[PORT_WORLD_LAYOUT_COUNT];
+u32 kLayoutCfg[PORT_WORLD_LAYOUT_COUNT];
+u32 kLayoutStride[PORT_WORLD_LAYOUT_COUNT];
 C3D_AttrInfo im2dAttrInfo;
 u32 directFixedNormal[3];
+bool skinCachePopulated;
 ShaderProgram directGpuProgram = PROGRAM_WORLD;
 ShaderProgram directC3dProgram = PROGRAM_WORLD;
 bool directProgramSwitched = false;
@@ -460,6 +462,7 @@ void EmitDirectProgramSwitch(RenderContext &c, const shaderProgram_s *prog, cons
         c.direct.boolsPending = true;
     }
     EmitDirectAttrInfo(c, attr);
+    c.direct.fixedNormalValid = false;
     if (c.main)
         directProgramSwitched = true;
 }
@@ -478,6 +481,7 @@ void EnterDirectProgram(RenderContext &c, ShaderProgram program)
         return;
     C3Di_UpdateContext();
     c.direct.componentsValid = false;
+    c.direct.fixedNormalValid = false;
     c.direct.bufferValid = false;
     PortGpuOpen(c.writer);
     c.direct.active = true;
@@ -1102,6 +1106,7 @@ void InvalidateSkinCache()
     skinCache.bonePaletteValid = false;
     skinCache.boneRowsPtr = NULL;
     skinCache.boneGen = 0u;
+    skinCachePopulated = false;
 }
 
 // Invalidate cached world uniform state without clearing active skin shader caches
@@ -1140,18 +1145,10 @@ void InvalidateUniformCache(RenderContext &c)
         InvalidateSkinCache();
 }
 
-// Helper LUT and light-environment functions for PICA200 per-fragment ped lighting
+// Helper functions for matte PICA200 per-fragment pedestrian lighting
 float Clamp01(float value)
 {
-    return value < 0.0f ? 0.0f : (value > 1.0f ? 1.0f : value);
-}
-
-float PedFresnelLut(float nv, float strength)
-{
-    float oneMinus = 1.0f - nv;
-    if (oneMinus < 0.0f)
-        oneMinus = 0.0f;
-    return oneMinus * oneMinus * oneMinus * strength;
+    return PortPedClamp01(value);
 }
 
 float PedLinearDistAttn(float dist, float, float)
@@ -1160,31 +1157,38 @@ float PedLinearDistAttn(float dist, float, float)
     return attn > 0.0f ? attn : 0.0f;
 }
 
-void UpdatePedLightEnv(const RenderContext &c, RwRGBA color, RwReal surfaceAmbient, RwReal surfaceDiffuse,
-                       RwUInt32 &rimColorOut)
+void UpdatePedLightEnv(const RenderContext &c, RwRGBA color, RwReal surfaceAmbient, RwReal surfaceDiffuse)
 {
     const PortWorldLights &lights = c.currentLights;
-    float matR = BYTE_TO_FLOAT[color.red];
-    float matG = BYTE_TO_FLOAT[color.green];
-    float matB = BYTE_TO_FLOAT[color.blue];
+    float matRgb[3] = {BYTE_TO_FLOAT[color.red], BYTE_TO_FLOAT[color.green], BYTE_TO_FLOAT[color.blue]};
+    float ambientRgb[3] = {lights.ambient.red, lights.ambient.green, lights.ambient.blue};
+    const int totalDirs = lights.directionals < PORT_MAX_DIRECTIONALS ? lights.directionals : PORT_MAX_DIRECTIONALS;
+    const bool validSun = lights.hasSunDir && lights.sunIndex >= 0 && lights.sunIndex < totalDirs;
+    float sunRgb[3] = {0.0f, 0.0f, 0.0f};
+    if (validSun) {
+        sunRgb[0] = lights.color[lights.sunIndex].red;
+        sunRgb[1] = lights.color[lights.sunIndex].green;
+        sunRgb[2] = lights.color[lights.sunIndex].blue;
+    }
+    float emission[3];
+    PortPedComputeEmission(ambientRgb, surfaceAmbient, matRgb, validSun, sunRgb, emission);
 
     C3D_Material mat;
     memset(&mat, 0, sizeof(mat));
-    // citro3d C3D_Material arrays store BGR ([0]=B, [1]=G, [2]=R)
-    mat.emission[0] = Clamp01(lights.ambient.blue * surfaceAmbient * matB);
-    mat.emission[1] = Clamp01(lights.ambient.green * surfaceAmbient * matG);
-    mat.emission[2] = Clamp01(lights.ambient.red * surfaceAmbient * matR);
-    mat.diffuse[0] = matB;
-    mat.diffuse[1] = matG;
-    mat.diffuse[2] = matR;
-    mat.specular0[0] = 0.16f * matB;
-    mat.specular0[1] = 0.16f * matG;
-    mat.specular0[2] = 0.16f * matR;
+    // citro3d C3D_Material arrays store BGR ([0]=B, [1]=G, [2]=R); keep specular0 zero for matte cloth and skin.
+    mat.emission[0] = emission[2];
+    mat.emission[1] = emission[1];
+    mat.emission[2] = emission[0];
+    mat.diffuse[0] = matRgb[2];
+    mat.diffuse[1] = matRgb[1];
+    mat.diffuse[2] = matRgb[0];
     C3D_LightEnvMaterial(&pedLightEnv, &mat);
     C3D_LightEnvAmbient(&pedLightEnv, 0.0f, 0.0f, 0.0f);
 
     const int maxDirs = PED_MAX_LIGHTS - PED_MAX_LOCAL_LIGHTS;
-    int dirCount = lights.directionals < maxDirs ? lights.directionals : maxDirs;
+    int dirCount = totalDirs < maxDirs ? totalDirs : maxDirs;
+    if (dirCount < 0)
+        dirCount = 0;
     for (int i = 0; i < maxDirs; i++) {
         if (i >= dirCount) {
             C3D_LightEnable(&pedLights[i], false);
@@ -1202,10 +1206,12 @@ void UpdatePedLightEnv(const RenderContext &c, RwRGBA color, RwReal surfaceAmbie
         float db = Clamp01(lights.color[i].blue * surfaceDiffuse);
         C3D_LightAmbient(&pedLights[i], 0.0f, 0.0f, 0.0f);
         C3D_LightDiffuse(&pedLights[i], dr, dg, db);
-        C3D_LightSpecular0(&pedLights[i], dr, dg, db);
+        C3D_LightSpecular0(&pedLights[i], 0.0f, 0.0f, 0.0f);
     }
 
     int localCount = lights.locals < PED_MAX_LOCAL_LIGHTS ? lights.locals : PED_MAX_LOCAL_LIGHTS;
+    if (localCount < 0)
+        localCount = 0;
     for (int i = 0; i < PED_MAX_LOCAL_LIGHTS; i++) {
         int slot = maxDirs + i;
         if (i >= localCount) {
@@ -1232,48 +1238,31 @@ void UpdatePedLightEnv(const RenderContext &c, RwRGBA color, RwReal surfaceAmbie
         float lb = Clamp01(loc.color[2] * surfaceDiffuse);
         C3D_LightAmbient(&pedLights[slot], 0.0f, 0.0f, 0.0f);
         C3D_LightDiffuse(&pedLights[slot], lr, lg, lb);
-        C3D_LightSpecular0(&pedLights[slot], lr * 0.5f, lg * 0.5f, lb * 0.5f);
+        C3D_LightSpecular0(&pedLights[slot], 0.0f, 0.0f, 0.0f);
     }
-
-    // Read rim sky tint from the last directional light because dynamic lights prepend ahead of sun.
-    const int totalDirs = lights.directionals < PORT_MAX_DIRECTIONALS ? lights.directionals : PORT_MAX_DIRECTIONALS;
-    const int sunIdx = totalDirs - 1;
-    float sunR = sunIdx >= 0 ? lights.color[sunIdx].red : 0.0f;
-    float sunG = sunIdx >= 0 ? lights.color[sunIdx].green : 0.0f;
-    float sunB = sunIdx >= 0 ? lights.color[sunIdx].blue : 0.0f;
-    float rimR = Clamp01((lights.ambient.red * 0.65f + sunR * 0.35f) * matR);
-    float rimG = Clamp01((lights.ambient.green * 0.65f + sunG * 0.35f) * matG);
-    float rimB = Clamp01((lights.ambient.blue * 0.65f + sunB * 0.35f) * matB);
-    u32 rByte = (u32)(rimR * 255.0f + 0.5f);
-    u32 gByte = (u32)(rimG * 255.0f + 0.5f);
-    u32 bByte = (u32)(rimB * 255.0f + 0.5f);
-    rimColorOut = 0xff000000u | rByte | (gByte << 8) | (bByte << 16);
 }
 
 // Update and bind ped light environment only when lighting or material inputs changed
-void BindPedLightEnv(RenderContext &c, RwRGBA color, RwReal surfaceAmbient, RwReal surfaceDiffuse,
-                     RwUInt32 &rimColorOut)
+void BindPedLightEnv(RenderContext &c, RwRGBA color, RwReal surfaceAmbient, RwReal surfaceDiffuse)
 {
     u32 colorRgb = (u32)color.red | ((u32)color.green << 8) | ((u32)color.blue << 16);
     if (pedLightCache.valid && pedLightCache.viewSerial == c.viewSerial &&
         pedLightCache.lightsSerial == c.currentLightsSerial && pedLightCache.colorRgb == colorRgb &&
         memcmp(&pedLightCache.surfaceAmbient, &surfaceAmbient, sizeof(surfaceAmbient)) == 0 &&
         memcmp(&pedLightCache.surfaceDiffuse, &surfaceDiffuse, sizeof(surfaceDiffuse)) == 0) {
-        rimColorOut = pedLightCache.rimColor;
         if (!c.pedLightBound) {
             C3D_LightEnvBind(&pedLightEnv);
             c.pedLightBound = true;
         }
         return;
     }
-    UpdatePedLightEnv(c, color, surfaceAmbient, surfaceDiffuse, rimColorOut);
+    UpdatePedLightEnv(c, color, surfaceAmbient, surfaceDiffuse);
     pedLightCache.valid = true;
     pedLightCache.viewSerial = c.viewSerial;
     pedLightCache.lightsSerial = c.currentLightsSerial;
     pedLightCache.colorRgb = colorRgb;
     pedLightCache.surfaceAmbient = surfaceAmbient;
     pedLightCache.surfaceDiffuse = surfaceDiffuse;
-    pedLightCache.rimColor = rimColorOut;
     C3D_LightEnvBind(&pedLightEnv);
     c.pedLightBound = true;
 }
@@ -1342,17 +1331,16 @@ void WriteDirectComponents(RenderContext &c, int layout)
         layout = PORT_WORLD_LAYOUT_FLOAT_5;
     const C3D_AttrInfo &attr = directComponentLayouts[layout];
     EmitWrites(c, GPUREG_ATTRIBBUFFERS_FORMAT_LOW, true, attr.flags, 2);
-    if (PortWorldLayoutFour(layout)) {
+    if (PortWorldLayoutFour(layout) && !c.direct.fixedNormalValid) {
         Emit(c, GPUREG_FIXEDATTRIB_INDEX, 0xF, 1);
         EmitWrites(c, GPUREG_FIXEDATTRIB_DATA0, true, directFixedNormal, 3);
+        c.direct.fixedNormalValid = true;
     }
-    u32 buffer[2];
-    u32 stride;
-    PortWorldLayoutBuffer(layout, &buffer[0], &buffer[1], &stride, NULL);
+    const u32 buffer[2] = {kLayoutPerm[layout], kLayoutCfg[layout]};
     EmitWrites(c, GPUREG_ATTRIBBUFFER0_CONFIG1, true, buffer, 2);
     c.direct.layout = layout;
     c.direct.componentsValid = true;
-    c.direct.bufferStride = stride;
+    c.direct.bufferStride = kLayoutStride[layout];
 }
 
 int WorldUniform(const char *name)
@@ -1566,24 +1554,16 @@ void ApplyCombiner(RenderContext &c, bool fog, bool world, bool opaqueTex = fals
         PortCountersChange(PORT_CHANGE_COMBINER);
 }
 
-// Configure TEV stages for PICA200 per-fragment ped lighting, specular, and Fresnel rim
-void ApplyPedCombiner(RenderContext &c, bool fog, bool opaqueTex, RwUInt32 rimColor)
+// Configure TEV stages for matte PICA200 per-fragment ped diffuse lighting and fog.
+void ApplyPedCombiner(RenderContext &c, bool fog, bool opaqueTex)
 {
     RwUInt32 fogColor = fog ? c.state.fogColor : 0;
     if (c.native.pedCombinerValid && c.native.pedCombinerFog == fog && c.native.pedCombinerFogColor == fogColor &&
         c.native.pedCombinerOpaqueTex == opaqueTex) {
-        if (c.native.pedRimColor == rimColor)
-            return;
-        C3D_TexEnv stage3 = c.direct.stage[3];
-        C3D_TexEnvColor(&stage3, rimColor);
-        SetStage(c, 3, stage3);
-        c.native.pedRimColor = rimColor;
-        if (c.main)
-            PortCountersChange(PORT_CHANGE_COMBINER);
         return;
     }
     C3D_TexEnv stages[6];
-    // Stage 0: fragment diffuse+ambient plus prelit; alpha from material/texture
+    // Stage 0: fragment diffuse+ambient plus zeroed vertex color; alpha from material/texture.
     C3D_TexEnv *env = &stages[0];
     C3D_TexEnvInit(env);
     C3D_TexEnvSrc(env, C3D_RGB, GPU_FRAGMENT_PRIMARY_COLOR, GPU_PRIMARY_COLOR, GPU_PRIMARY_COLOR);
@@ -1595,25 +1575,13 @@ void ApplyPedCombiner(RenderContext &c, bool fog, bool opaqueTex, RwUInt32 rimCo
         C3D_TexEnvSrc(env, C3D_Alpha, GPU_TEXTURE0, GPU_PRIMARY_COLOR, GPU_PRIMARY_COLOR);
         C3D_TexEnvFunc(env, C3D_Alpha, GPU_MODULATE);
     }
-    // Stage 1: modulate diffuse texture
+    // Stage 1: modulate diffuse albedo texture by smooth per-pixel light.
     env = &stages[1];
     C3D_TexEnvInit(env);
     C3D_TexEnvSrc(env, C3D_RGB, GPU_TEXTURE0, GPU_PREVIOUS, GPU_PREVIOUS);
     C3D_TexEnvFunc(env, C3D_RGB, GPU_MODULATE);
-    // Stage 2: add per-fragment specular highlight
+    // Stage 2: linear fog.
     env = &stages[2];
-    C3D_TexEnvInit(env);
-    C3D_TexEnvSrc(env, C3D_RGB, GPU_PREVIOUS, GPU_FRAGMENT_SECONDARY_COLOR, GPU_PREVIOUS);
-    C3D_TexEnvFunc(env, C3D_RGB, GPU_ADD);
-    // Stage 3: add Schlick Fresnel rim tinted by scene light
-    env = &stages[3];
-    C3D_TexEnvInit(env);
-    C3D_TexEnvSrc(env, C3D_RGB, GPU_CONSTANT, GPU_FRAGMENT_SECONDARY_COLOR, GPU_PREVIOUS);
-    C3D_TexEnvOpRgb(env, GPU_TEVOP_RGB_SRC_COLOR, GPU_TEVOP_RGB_SRC_ALPHA, GPU_TEVOP_RGB_SRC_COLOR);
-    C3D_TexEnvFunc(env, C3D_RGB, GPU_MULTIPLY_ADD);
-    C3D_TexEnvColor(env, rimColor);
-    // Stage 4: linear fog
-    env = &stages[4];
     C3D_TexEnvInit(env);
     if (fog) {
         C3D_TexEnvSrc(env, C3D_RGB, GPU_CONSTANT, GPU_PREVIOUS, GPU_TEXTURE1);
@@ -1621,7 +1589,8 @@ void ApplyPedCombiner(RenderContext &c, bool fog, bool opaqueTex, RwUInt32 rimCo
         C3D_TexEnvFunc(env, C3D_RGB, GPU_INTERPOLATE);
         C3D_TexEnvColor(env, CombinerColor(fogColor));
     }
-    C3D_TexEnvInit(&stages[5]);
+    for (int unit = 3; unit < 6; unit++)
+        C3D_TexEnvInit(&stages[unit]);
     for (int unit = 0; unit < 6; unit++)
         SetStage(c, unit, stages[unit]);
     c.passStages = false;
@@ -1631,7 +1600,6 @@ void ApplyPedCombiner(RenderContext &c, bool fog, bool opaqueTex, RwUInt32 rimCo
     c.native.pedCombinerFog = fog;
     c.native.pedCombinerFogColor = fogColor;
     c.native.pedCombinerOpaqueTex = opaqueTex;
-    c.native.pedRimColor = rimColor;
     if (c.main)
         PortCountersChange(PORT_CHANGE_COMBINER);
 }
@@ -1661,10 +1629,10 @@ void ApplyCull(RenderContext &c, GPU_CULLMODE mode)
         PortCountersChange(PORT_CHANGE_CULL);
 }
 
-void ApplyResolvedRenderState(RenderContext &c, const ResolvedTexture &texture, bool world, bool fog,
-                              GPU_CULLMODE cull, bool blendPass, bool applyCombiner = true)
+inline __attribute__((always_inline)) void ApplyStateBesideTexture(RenderContext &c, const ResolvedTexture &texture,
+                                                                   bool world, bool fog, GPU_CULLMODE cull,
+                                                                   bool blendPass, bool applyCombiner)
 {
-    ApplyTexture(c, texture);
     if (applyCombiner)
         ApplyCombiner(c, fog, world, texture.opaqueTex, texture.alphaOnly);
     ApplyCull(c, cull);
@@ -1753,6 +1721,13 @@ void ApplyResolvedRenderState(RenderContext &c, const ResolvedTexture &texture, 
         }
         c.stateDirty &= (u8)~STATE_DIRTY_STENCIL;
     }
+}
+
+void ApplyResolvedRenderState(RenderContext &c, const ResolvedTexture &texture, bool world, bool fog,
+                              GPU_CULLMODE cull, bool blendPass, bool applyCombiner = true)
+{
+    ApplyTexture(c, texture);
+    ApplyStateBesideTexture(c, texture, world, fog, cull, blendPass, applyCombiner);
 }
 
 void ApplyRenderState(RenderContext &c, const DrawTexture &texture, bool world, bool applyCombiner = true)
@@ -2267,41 +2242,105 @@ inline bool CanUseWorldMvp(const RenderContext &c, bool grass, bool pedFrag, boo
 
 void UploadMvpMatrix(RenderContext &c)
 {
-    const C3D_Mtx &p = c.view.projection[0];
-    const C3D_FVec *mv = c.objectModelView;
     C3D_FVec rows[4];
-    // Sparse 12-mul fast path for standard tilted top-screen perspective projection.
-    if (p.r[0].x == 0.0f && p.r[0].z == 0.0f && p.r[0].w == 0.0f && p.r[1].y == 0.0f && p.r[1].z == 0.0f &&
-        p.r[1].w == 0.0f && p.r[2].x == 0.0f && p.r[2].y == 0.0f) {
-        const float p0y = p.r[0].y;
-        const float p1x = p.r[1].x;
-        const float p2z = p.r[2].z;
-        const float p2w = p.r[2].w;
-        rows[0].x = p0y * mv[1].x;
-        rows[0].y = p0y * mv[1].y;
-        rows[0].z = p0y * mv[1].z;
-        rows[0].w = p0y * mv[1].w;
-        rows[1].x = p1x * mv[0].x;
-        rows[1].y = p1x * mv[0].y;
-        rows[1].z = p1x * mv[0].z;
-        rows[1].w = p1x * mv[0].w;
-        rows[2].x = p2z * mv[2].x;
-        rows[2].y = p2z * mv[2].y;
-        rows[2].z = p2z * mv[2].z;
-        rows[2].w = p2z * mv[2].w + p2w;
-    } else {
-        for (int i = 0; i < 3; i++) {
-            const float px = p.r[i].x;
-            const float py = p.r[i].y;
-            const float pz = p.r[i].z;
-            rows[i].x = px * mv[0].x + py * mv[1].x + pz * mv[2].x;
-            rows[i].y = px * mv[0].y + py * mv[1].y + pz * mv[2].y;
-            rows[i].z = px * mv[0].z + py * mv[1].z + pz * mv[2].z;
-            rows[i].w = px * mv[0].w + py * mv[1].w + pz * mv[2].w + p.r[i].w;
+    if (c.view.viewProjValid && !c.objectModelViewValid) {
+        const float (*m)[3] = c.objectModel;
+        float effT[3];
+        if (c.objectUnpacked) {
+            effT[0] = c.objectTranslation[0];
+            effT[1] = c.objectTranslation[1];
+            effT[2] = c.objectTranslation[2];
+        } else {
+            effT[0] = c.objectTranslation[0] + m[0][0] * c.objectPosOffset[0] + m[1][0] * c.objectPosOffset[1] +
+                      m[2][0] * c.objectPosOffset[2];
+            effT[1] = c.objectTranslation[1] + m[0][1] * c.objectPosOffset[0] + m[1][1] * c.objectPosOffset[1] +
+                      m[2][1] * c.objectPosOffset[2];
+            effT[2] = c.objectTranslation[2] + m[0][2] * c.objectPosOffset[0] + m[1][2] * c.objectPosOffset[1] +
+                      m[2][2] * c.objectPosOffset[2];
         }
+        const float *vp0 = c.view.viewProj[0];
+        const float *vp1 = c.view.viewProj[1];
+        const float *r2 = c.view.rotation[2];
+        if (c.objectUnpacked && c.objectIdentity) {
+            rows[0].x = vp0[0];
+            rows[0].y = vp0[1];
+            rows[0].z = vp0[2];
+            rows[1].x = vp1[0];
+            rows[1].y = vp1[1];
+            rows[1].z = vp1[2];
+            rows[3].x = r2[0];
+            rows[3].y = r2[1];
+            rows[3].z = r2[2];
+        } else if (c.objectUnpacked) {
+            rows[0].x = vp0[0] * m[0][0] + vp0[1] * m[0][1] + vp0[2] * m[0][2];
+            rows[0].y = vp0[0] * m[1][0] + vp0[1] * m[1][1] + vp0[2] * m[1][2];
+            rows[0].z = vp0[0] * m[2][0] + vp0[1] * m[2][1] + vp0[2] * m[2][2];
+            rows[1].x = vp1[0] * m[0][0] + vp1[1] * m[0][1] + vp1[2] * m[0][2];
+            rows[1].y = vp1[0] * m[1][0] + vp1[1] * m[1][1] + vp1[2] * m[1][2];
+            rows[1].z = vp1[0] * m[2][0] + vp1[1] * m[2][1] + vp1[2] * m[2][2];
+            rows[3].x = r2[0] * m[0][0] + r2[1] * m[0][1] + r2[2] * m[0][2];
+            rows[3].y = r2[0] * m[1][0] + r2[1] * m[1][1] + r2[2] * m[1][2];
+            rows[3].z = r2[0] * m[2][0] + r2[1] * m[2][1] + r2[2] * m[2][2];
+        } else {
+            const float sx = c.objectPosScale[0];
+            const float sy = c.objectPosScale[1];
+            const float sz = c.objectPosScale[2];
+            rows[0].x = (vp0[0] * m[0][0] + vp0[1] * m[0][1] + vp0[2] * m[0][2]) * sx;
+            rows[0].y = (vp0[0] * m[1][0] + vp0[1] * m[1][1] + vp0[2] * m[1][2]) * sy;
+            rows[0].z = (vp0[0] * m[2][0] + vp0[1] * m[2][1] + vp0[2] * m[2][2]) * sz;
+            rows[1].x = (vp1[0] * m[0][0] + vp1[1] * m[0][1] + vp1[2] * m[0][2]) * sx;
+            rows[1].y = (vp1[0] * m[1][0] + vp1[1] * m[1][1] + vp1[2] * m[1][2]) * sy;
+            rows[1].z = (vp1[0] * m[2][0] + vp1[1] * m[2][1] + vp1[2] * m[2][2]) * sz;
+            rows[3].x = (r2[0] * m[0][0] + r2[1] * m[0][1] + r2[2] * m[0][2]) * sx;
+            rows[3].y = (r2[0] * m[1][0] + r2[1] * m[1][1] + r2[2] * m[1][2]) * sy;
+            rows[3].z = (r2[0] * m[2][0] + r2[1] * m[2][1] + r2[2] * m[2][2]) * sz;
+        }
+        rows[0].w = vp0[0] * effT[0] + vp0[1] * effT[1] + vp0[2] * effT[2];
+        rows[1].w = vp1[0] * effT[0] + vp1[1] * effT[1] + vp1[2] * effT[2];
+        rows[3].w = r2[0] * effT[0] + r2[1] * effT[1] + r2[2] * effT[2];
+        const float p2z = c.view.projection[0].r[2].z;
+        const float p2w = c.view.projection[0].r[2].w;
+        rows[2].x = p2z * rows[3].x;
+        rows[2].y = p2z * rows[3].y;
+        rows[2].z = p2z * rows[3].z;
+        rows[2].w = p2z * rows[3].w + p2w;
+    } else {
+        EnsureObjectModelView(c);
+        const C3D_Mtx &p = c.view.projection[0];
+        const C3D_FVec *mv = c.objectModelView;
+        // Sparse 12-mul fast path for standard tilted top-screen perspective projection.
+        if (p.r[0].x == 0.0f && p.r[0].z == 0.0f && p.r[0].w == 0.0f && p.r[1].y == 0.0f && p.r[1].z == 0.0f &&
+            p.r[1].w == 0.0f && p.r[2].x == 0.0f && p.r[2].y == 0.0f) {
+            const float p0y = p.r[0].y;
+            const float p1x = p.r[1].x;
+            const float p2z = p.r[2].z;
+            const float p2w = p.r[2].w;
+            rows[0].x = p0y * mv[1].x;
+            rows[0].y = p0y * mv[1].y;
+            rows[0].z = p0y * mv[1].z;
+            rows[0].w = p0y * mv[1].w;
+            rows[1].x = p1x * mv[0].x;
+            rows[1].y = p1x * mv[0].y;
+            rows[1].z = p1x * mv[0].z;
+            rows[1].w = p1x * mv[0].w;
+            rows[2].x = p2z * mv[2].x;
+            rows[2].y = p2z * mv[2].y;
+            rows[2].z = p2z * mv[2].z;
+            rows[2].w = p2z * mv[2].w + p2w;
+        } else {
+            for (int i = 0; i < 3; i++) {
+                const float px = p.r[i].x;
+                const float py = p.r[i].y;
+                const float pz = p.r[i].z;
+                rows[i].x = px * mv[0].x + py * mv[1].x + pz * mv[2].x;
+                rows[i].y = px * mv[0].y + py * mv[1].y + pz * mv[2].y;
+                rows[i].z = px * mv[0].z + py * mv[1].z + pz * mv[2].z;
+                rows[i].w = px * mv[0].w + py * mv[1].w + pz * mv[2].w + p.r[i].w;
+            }
+        }
+        // Perspective projection row 3 is (0, 0, 1, 0), so clip w equals view z directly.
+        rows[3] = mv[2];
     }
-    // Perspective projection row 3 is (0, 0, 1, 0), so clip w equals view z directly.
-    rows[3] = mv[2];
     SetFloatUniforms(c, worldUniforms.mvp, rows, 4);
     c.objectMvpUploaded = true;
     c.worldUniformsCached = true;
@@ -2320,6 +2359,7 @@ inline void EnsureObjectTransform(RenderContext &c, bool useMvp, bool needNormal
         if (needNormals && !c.objectNormalsValid)
             UploadNormalMatrix(c);
     } else {
+        EnsureObjectModelView(c);
         if (!c.objectModelViewUploaded) {
             if (needNormals && !c.objectNormalsValid && worldUniforms.normalMatrix == worldUniforms.modelview + 3) {
                 C3D_FVec rows[6];
@@ -2361,7 +2401,13 @@ void SubmitFarOrMainObject(const float model[3][3], const float translation[3], 
             memcpy(mainContext.objectTranslation, translation, sizeof(mainContext.objectTranslation));
             memcpy(mainContext.objectPosOffset, posOffset, sizeof(mainContext.objectPosOffset));
             memcpy(mainContext.objectPosScale, posScale, sizeof(mainContext.objectPosScale));
+            mainContext.objectLtmPtr = NULL;
+            mainContext.objectViewSerial = mainContext.viewSerial;
+            mainContext.objectUnpacked = posScale[0] == 1.0f && posScale[1] == 1.0f && posScale[2] == 1.0f &&
+                                         posOffset[0] == 0.0f && posOffset[1] == 0.0f && posOffset[2] == 0.0f;
+            mainContext.objectIdentity = mainContext.objectUnpacked && IsIdentity3x3(model);
             mainContext.objectValid = true;
+            mainContext.objectModelViewValid = false;
             mainContext.objectModelViewUploaded = false;
             mainContext.objectMvpUploaded = false;
             mainContext.objectNormalsValid = false;
@@ -2598,8 +2644,11 @@ u32 CombinerGrey(float value)
 void SetPassStages(RenderContext &c, const PortRenderPass &pass)
 {
     if (pass.dualTex) {
+        const bool sparkleOn = pass.waterSparkleColor != 0u && !PortVfxGetOldModelLimits() && !PortRenderStereoActive();
+        const RwUInt32 sparkleColor = sparkleOn ? pass.waterSparkleColor : 0u;
         if (c.passStages && c.passDualTex && c.passDualOpaqueTex == c.native.opaqueTex && c.passFog == c.native.fog &&
-            c.passFogColor == c.native.fogColor)
+            c.passFogColor == c.native.fogColor && c.passDualSparkleOn == sparkleOn &&
+            c.passDualSparkleColor == sparkleColor)
             return;
         C3D_TexEnv stages[4];
         // Stage 0: average TU0 and TU2 equally to match two-pass cross-rippling water.
@@ -2629,21 +2678,34 @@ void SetPassStages(RenderContext &c, const PortRenderPass &pass)
             C3D_TexEnvFunc(env, C3D_Alpha, GPU_MODULATE);
         }
 
-        // Stage 2: linear distance fog.
-        env = &stages[2];
-        C3D_TexEnvInit(env);
+        int stageIdx = 2;
+        if (sparkleOn) {
+            // Stage 2: add subtle sun and sky crest shimmer from TU2 before fog.
+            env = &stages[stageIdx++];
+            C3D_TexEnvInit(env);
+            C3D_TexEnvSrc(env, C3D_RGB, GPU_TEXTURE2, GPU_CONSTANT, GPU_PREVIOUS);
+            C3D_TexEnvFunc(env, C3D_RGB, GPU_MULTIPLY_ADD);
+            C3D_TexEnvColor(env, sparkleColor);
+        }
+
+        // Linear distance fog follows crest shimmer so distant water stays calm.
         if (c.native.fog) {
+            env = &stages[stageIdx++];
+            C3D_TexEnvInit(env);
             C3D_TexEnvSrc(env, C3D_RGB, GPU_CONSTANT, GPU_PREVIOUS, GPU_TEXTURE1);
             C3D_TexEnvOpRgb(env, GPU_TEVOP_RGB_SRC_COLOR, GPU_TEVOP_RGB_SRC_COLOR, GPU_TEVOP_RGB_SRC_ALPHA);
             C3D_TexEnvFunc(env, C3D_RGB, GPU_INTERPOLATE);
             C3D_TexEnvColor(env, CombinerColor(c.native.fogColor));
         }
-        C3D_TexEnvInit(&stages[3]);
+        for (; stageIdx < 4; stageIdx++)
+            C3D_TexEnvInit(&stages[stageIdx]);
         for (int stage = 0; stage < 4; stage++)
             SetStage(c, stage, stages[stage]);
         c.passStages = true;
         c.passDualTex = true;
         c.passDualOpaqueTex = c.native.opaqueTex;
+        c.passDualSparkleOn = sparkleOn;
+        c.passDualSparkleColor = sparkleColor;
         c.native.pedCombinerValid = false;
         c.passBlend = 0.0f;
         c.passCoefficient = 0.0f;
@@ -2860,9 +2922,14 @@ void ApplyPass(RenderContext &c, bool lit, bool hasLocals)
         SetPassFloat4(c, worldUniforms.envV, c.uniformCache.envV, c.uniformCache.envVValid, pass.envV);
         SetPassFloat4(c, worldUniforms.envW, c.uniformCache.envW, c.uniformCache.envWValid, pass.envW);
         // ApplyCombiner rebuilds on a fog change
+        const bool passSparkleOn = pass.dualTex && pass.waterSparkleColor != 0u && !PortVfxGetOldModelLimits() &&
+                                   !PortRenderStereoActive();
+        const RwUInt32 passSparkleColor = passSparkleOn ? pass.waterSparkleColor : 0u;
         if (!c.passStages || !c.lastEnvColorValid || c.lastEnvColor[0] != pass.blend ||
             c.lastEnvColor[1] != pass.coefficient || c.passDiffuseEnv != pass.diffuseEnv ||
-            c.passDualTex != pass.dualTex || (pass.dualTex && c.passDualOpaqueTex != c.native.opaqueTex) ||
+            c.passDualTex != pass.dualTex ||
+            (pass.dualTex && (c.passDualOpaqueTex != c.native.opaqueTex || c.passDualSparkleOn != passSparkleOn ||
+                              c.passDualSparkleColor != passSparkleColor)) ||
             c.passFog != c.native.fog || c.passFogColor != c.native.fogColor) {
             SetPassStages(c, pass);
             c.lastEnvColor[0] = pass.blend;
@@ -3083,6 +3150,7 @@ void EnterDirect(RenderContext &c)
     C3Di_UpdateContext();
     c.direct.layout = PORT_WORLD_LAYOUT_FLOAT_5;
     c.direct.componentsValid = true;
+    c.direct.fixedNormalValid = false;
     // Open direct writer only after C3Di_UpdateContext advances citro3d's command offset
     PortGpuOpen(c.writer);
     c.direct.active = true;
@@ -3210,6 +3278,7 @@ void ExitDirect(RenderContext &c)
     c.direct.boolsPending = false;
     c.direct.cachePending = false;
     c.direct.farDirty = false;
+    c.direct.fixedNormalValid = false;
 }
 
 void CloseCopies()
@@ -3289,6 +3358,7 @@ void BeginDirectFrame(RenderContext &c)
 #endif
     c.direct.stageValid = 0;
     c.direct.bufferValid = false;
+    c.direct.fixedNormalValid = false;
     c.direct.lost = false;
     texParamBilinearMip = PortVfxGetBilinearMip() ? 1u : 0u;
 }
@@ -3297,11 +3367,9 @@ void InitPedLightEnv()
 {
     C3D_LightEnvInit(&pedLightEnv);
     C3D_LightEnvClampHighlights(&pedLightEnv, true);
-    LightLut_Phong(&pedLutSpec, 24.0f);
-    C3D_LightEnvLut(&pedLightEnv, GPU_LUT_D0, GPU_LUTINPUT_NH, false, &pedLutSpec);
-    LightLut_FromFunc(&pedLutFresnel, PedFresnelLut, 0.35f, false);
-    C3D_LightEnvLut(&pedLightEnv, GPU_LUT_FR, GPU_LUTINPUT_NV, false, &pedLutFresnel);
-    C3D_LightEnvFresnel(&pedLightEnv, GPU_SEC_ALPHA_FRESNEL);
+    C3D_LightEnvLut(&pedLightEnv, GPU_LUT_D0, GPU_LUTINPUT_NH, false, NULL);
+    C3D_LightEnvLut(&pedLightEnv, GPU_LUT_FR, GPU_LUTINPUT_NV, false, NULL);
+    C3D_LightEnvFresnel(&pedLightEnv, GPU_NO_FRESNEL);
     for (int i = 0; i < PED_MAX_LOCAL_LIGHTS; i++) {
         LightLutDA_Create(&pedLutDistAttn[i], PedLinearDistAttn, 0.0f, 1.0f, 0.0f, 0.0f);
         pedLocalScale[i] = -1.0f;
@@ -3345,6 +3413,7 @@ void InvalidateNativeState(RenderContext &c)
     // Force hardware scissor re-evaluation after full native state invalidation
     c.native.scissorValid = false;
     c.passTextureValid = false;
+    c.globalLightsOnlyValid = false;
     c.stateDirty = STATE_DIRTY_ALL;
 }
 
@@ -3361,8 +3430,12 @@ void InvalidateFarState(RenderContext &c)
     c.direct.cachePending = true;
     c.direct.farDirty = true;
     c.direct.units = 0xff;
+    c.direct.fixedNormalValid = false;
     c.projectionProgram = PROGRAM_NONE;
     c.objectValid = false;
+    c.objectLtmPtr = NULL;
+    c.objectModelViewValid = false;
+    c.globalLightsOnlyValid = false;
     c.passUniforms = true;
     if (c.localCount == 0)
         c.localCount = 1;
@@ -3381,8 +3454,10 @@ void SetIm2DAttributes()
 
 void PrepareDirectComponents()
 {
-    for (int i = 0; i < PORT_WORLD_LAYOUT_COUNT; i++)
+    for (int i = 0; i < PORT_WORLD_LAYOUT_COUNT; i++) {
         BuildWorldAttributes(&directComponentLayouts[i], i, false);
+        PortWorldLayoutBuffer(i, &kLayoutPerm[i], &kLayoutCfg[i], &kLayoutStride[i], NULL);
+    }
     AttrInfo_Init(&im2dAttrInfo);
     AttrInfo_AddLoader(&im2dAttrInfo, 0, GPU_FLOAT, 3);
     AttrInfo_AddLoader(&im2dAttrInfo, 1, GPU_UNSIGNED_BYTE, 4);
@@ -4321,6 +4396,7 @@ void SetupView(RenderContext &c, RwCamera *camera)
     c.view.projection[1] = projection;
     c.view.perspective = projection.r[3].x == 0.0f && projection.r[3].y == 0.0f &&
                          projection.r[3].z == 1.0f && projection.r[3].w == 0.0f;
+    UpdateViewProj(c.view);
     c.view.viewWindowX = camera->viewWindow.x;
     c.view.viewWindowY = camera->viewWindow.y;
     c.view.nearPlane = nearPlane;
@@ -4338,6 +4414,8 @@ void SetupView(RenderContext &c, RwCamera *camera)
     c.view.offscreen = !c.view.offscreenTarget && raster && RwRasterGetType(raster) == rwRASTERTYPECAMERATEXTURE;
     c.view.valid = !c.view.offscreen;
     c.objectValid = false;
+    c.objectLtmPtr = NULL;
+    c.objectModelViewValid = false;
     c.objectModelViewUploaded = false;
     c.objectMvpUploaded = false;
     c.objectNormalsValid = false;
@@ -4380,27 +4458,41 @@ void SetupView(RenderContext &c, RwCamera *camera)
         UpdateIm2DDepthParams(c);
 }
 
-// Compute camera-relative object modelview rows and defer GPU upload until draw dispatch.
-void SetObjectMatrix(RenderContext &c, const float model[3][3], const float translation[3], const float posOffset[3],
-                     const float posScale[3])
+// Precompute sparse tilted projection times view rotation for mono MVP fast path.
+void UpdateViewProj(RenderView &view)
 {
-    if (c.objectValid && translation[0] == c.objectTranslation[0] && translation[1] == c.objectTranslation[1] &&
-        translation[2] == c.objectTranslation[2] && !memcmp(model, c.objectModel, sizeof(c.objectModel)) &&
-        !memcmp(posOffset, c.objectPosOffset, sizeof(c.objectPosOffset)) &&
-        !memcmp(posScale, c.objectPosScale, sizeof(c.objectPosScale)))
+    const C3D_Mtx &p = view.projection[0];
+    if (view.perspective && view.eyes == 1 && p.r[0].x == 0.0f && p.r[0].z == 0.0f && p.r[0].w == 0.0f &&
+        p.r[1].y == 0.0f && p.r[1].z == 0.0f && p.r[1].w == 0.0f && p.r[2].x == 0.0f && p.r[2].y == 0.0f) {
+        const float p0y = p.r[0].y;
+        const float p1x = p.r[1].x;
+        const float p2z = p.r[2].z;
+        for (int k = 0; k < 3; k++) {
+            view.viewProj[0][k] = p0y * view.rotation[1][k];
+            view.viewProj[1][k] = p1x * view.rotation[0][k];
+            view.viewProj[2][k] = p2z * view.rotation[2][k];
+        }
+        view.viewProjValid = true;
+    } else {
+        view.viewProjValid = false;
+    }
+}
+
+void EnsureObjectModelView(RenderContext &c)
+{
+    if (!c.objectValid || c.objectModelViewValid)
         return;
-    const bool unpacked = posScale[0] == 1.0f && posScale[1] == 1.0f && posScale[2] == 1.0f &&
-                          posOffset[0] == 0.0f && posOffset[1] == 0.0f && posOffset[2] == 0.0f;
-    const float (*effectiveModel)[3] = model;
-    const float *effectiveTranslation = translation;
+    const float (*effectiveModel)[3] = c.objectModel;
+    const float *effectiveTranslation = c.objectTranslation;
     float scaledModel[3][3];
     float shiftedTranslation[3];
-    if (!unpacked) {
-        PortWorldComposeModel(model, translation, posOffset, posScale, scaledModel, shiftedTranslation);
+    if (!c.objectUnpacked) {
+        PortWorldComposeModel(c.objectModel, c.objectTranslation, c.objectPosOffset, c.objectPosScale, scaledModel,
+                              shiftedTranslation);
         effectiveModel = scaledModel;
         effectiveTranslation = shiftedTranslation;
     }
-    if (unpacked && IsIdentity3x3(model)) {
+    if (c.objectUnpacked && c.objectIdentity) {
         for (int i = 0; i < 3; i++) {
             c.objectModelView[i].x = c.view.rotation[i][0];
             c.objectModelView[i].y = c.view.rotation[i][1];
@@ -4425,22 +4517,115 @@ void SetObjectMatrix(RenderContext &c, const float model[3][3], const float tran
                                      c.view.rotation[i][2] * effectiveTranslation[2];
         }
     }
+    c.objectModelViewValid = true;
+}
+
+// Store raw object transform and defer modelview or MVP math until draw dispatch.
+void SetObjectMatrix(RenderContext &c, const float model[3][3], const float translation[3], const float posOffset[3],
+                     const float posScale[3])
+{
+    if (c.objectValid && !c.objectLtmPtr && c.objectViewSerial == c.viewSerial &&
+        translation[0] == c.objectTranslation[0] && translation[1] == c.objectTranslation[1] &&
+        translation[2] == c.objectTranslation[2] && !memcmp(model, c.objectModel, sizeof(c.objectModel)) &&
+        !memcmp(posOffset, c.objectPosOffset, sizeof(c.objectPosOffset)) &&
+        !memcmp(posScale, c.objectPosScale, sizeof(c.objectPosScale)))
+        return;
+    const bool unpacked = posScale[0] == 1.0f && posScale[1] == 1.0f && posScale[2] == 1.0f &&
+                          posOffset[0] == 0.0f && posOffset[1] == 0.0f && posOffset[2] == 0.0f;
     memcpy(c.objectModel, model, sizeof(c.objectModel));
     memcpy(c.objectTranslation, translation, sizeof(c.objectTranslation));
     memcpy(c.objectPosOffset, posOffset, sizeof(c.objectPosOffset));
     memcpy(c.objectPosScale, posScale, sizeof(c.objectPosScale));
+    c.objectLtmPtr = NULL;
+    c.objectViewSerial = c.viewSerial;
+    c.objectUnpacked = unpacked;
+    c.objectIdentity = unpacked && IsIdentity3x3(model);
     c.objectValid = true;
+    c.objectModelViewValid = false;
     c.objectModelViewUploaded = false;
     c.objectMvpUploaded = false;
     c.objectNormalsValid = false;
     c.objectCameraNormalsValid = false;
-    if (c.main)
+    if (c.main && (IsSkinProgram(c.activeProgram) || skinCachePopulated))
+        InvalidateSkinCache();
+}
+
+static void SetObjectMatrixRw(RenderContext &c, const RwMatrix *ltm, const float posOffset[3], const float posScale[3])
+{
+    const float tx = (ltm ? ltm->pos.x : 0.0f) - c.view.origin.x;
+    const float ty = (ltm ? ltm->pos.y : 0.0f) - c.view.origin.y;
+    const float tz = (ltm ? ltm->pos.z : 0.0f) - c.view.origin.z;
+    const bool unpacked = !posOffset || (posScale[0] == 1.0f && posScale[1] == 1.0f && posScale[2] == 1.0f &&
+                                         posOffset[0] == 0.0f && posOffset[1] == 0.0f && posOffset[2] == 0.0f);
+    if (c.objectValid && c.objectLtmPtr == ltm && c.objectViewSerial == c.viewSerial &&
+        c.objectUnpacked == unpacked && tx == c.objectTranslation[0] && ty == c.objectTranslation[1] &&
+        tz == c.objectTranslation[2]) {
+        const bool samePack =
+            unpacked || (memcmp(posOffset, c.objectPosOffset, sizeof(c.objectPosOffset)) == 0 &&
+                         memcmp(posScale, c.objectPosScale, sizeof(c.objectPosScale)) == 0);
+        if (samePack) {
+            if (!ltm) {
+                if (c.objectIdentity)
+                    return;
+            } else if (c.objectModel[0][0] == ltm->right.x && c.objectModel[0][1] == ltm->right.y &&
+                       c.objectModel[0][2] == ltm->right.z && c.objectModel[1][0] == ltm->up.x &&
+                       c.objectModel[1][1] == ltm->up.y && c.objectModel[1][2] == ltm->up.z &&
+                       c.objectModel[2][0] == ltm->at.x && c.objectModel[2][1] == ltm->at.y &&
+                       c.objectModel[2][2] == ltm->at.z) {
+                return;
+            }
+        }
+    }
+    if (ltm) {
+        c.objectModel[0][0] = ltm->right.x;
+        c.objectModel[0][1] = ltm->right.y;
+        c.objectModel[0][2] = ltm->right.z;
+        c.objectModel[1][0] = ltm->up.x;
+        c.objectModel[1][1] = ltm->up.y;
+        c.objectModel[1][2] = ltm->up.z;
+        c.objectModel[2][0] = ltm->at.x;
+        c.objectModel[2][1] = ltm->at.y;
+        c.objectModel[2][2] = ltm->at.z;
+        c.objectIdentity = unpacked && IsIdentity3x3(c.objectModel);
+    } else {
+        c.objectModel[0][0] = 1.0f;
+        c.objectModel[0][1] = 0.0f;
+        c.objectModel[0][2] = 0.0f;
+        c.objectModel[1][0] = 0.0f;
+        c.objectModel[1][1] = 1.0f;
+        c.objectModel[1][2] = 0.0f;
+        c.objectModel[2][0] = 0.0f;
+        c.objectModel[2][1] = 0.0f;
+        c.objectModel[2][2] = 1.0f;
+        c.objectIdentity = unpacked;
+    }
+    c.objectTranslation[0] = tx;
+    c.objectTranslation[1] = ty;
+    c.objectTranslation[2] = tz;
+    if (unpacked) {
+        c.objectPosOffset[0] = c.objectPosOffset[1] = c.objectPosOffset[2] = 0.0f;
+        c.objectPosScale[0] = c.objectPosScale[1] = c.objectPosScale[2] = 1.0f;
+    } else {
+        memcpy(c.objectPosOffset, posOffset, sizeof(c.objectPosOffset));
+        memcpy(c.objectPosScale, posScale, sizeof(c.objectPosScale));
+    }
+    c.objectLtmPtr = ltm;
+    c.objectViewSerial = c.viewSerial;
+    c.objectUnpacked = unpacked;
+    c.objectValid = true;
+    c.objectModelViewValid = false;
+    c.objectModelViewUploaded = false;
+    c.objectMvpUploaded = false;
+    c.objectNormalsValid = false;
+    c.objectCameraNormalsValid = false;
+    if (c.main && (IsSkinProgram(c.activeProgram) || skinCachePopulated))
         InvalidateSkinCache();
 }
 
 bool SameLights(const PortWorldLights &a, const PortWorldLights &b, int count)
 {
-    if (a.directionals != b.directionals || a.locals != b.locals || memcmp(&a.ambient, &b.ambient, 3 * sizeof(RwReal)))
+    if (a.directionals != b.directionals || a.locals != b.locals || a.hasSunDir != b.hasSunDir ||
+        a.sunIndex != b.sunIndex || memcmp(&a.ambient, &b.ambient, 3 * sizeof(RwReal)))
         return false;
     for (int i = 0; i < count; i++)
         if (memcmp(&a.direction[i], &b.direction[i], sizeof(RwV3d)) ||
@@ -4567,6 +4752,7 @@ void SendPart(RenderContext &c, gxCmdQueue_s *queue)
 
 void SetWorldLights(RenderContext &c, const PortWorldLights *lights)
 {
+    c.globalLightsOnlyValid = false;
     bool hadLocals = c.localCount > 0;
     c.lightsLit = lights != NULL;
     c.lightsDirectional = lights && lights->directionals > 0;
@@ -4678,8 +4864,10 @@ void ResolveDrawWithTexture(RenderContext &c, const PortWorldMesh &mesh, const R
     if (PortWorldLayoutPacked(mesh.vertexLayout)) {
         draw.geometry.layout = mesh.vertexLayout;
         draw.geometry.four = PortWorldLayoutFour(mesh.vertexLayout);
-        PortWorldLayoutBuffer(draw.geometry.layout, &draw.geometry.permutation, &draw.geometry.config,
-                              &draw.geometry.stride, &draw.geometry.fetchedBytes);
+        draw.geometry.permutation = kLayoutPerm[draw.geometry.layout];
+        draw.geometry.config = kLayoutCfg[draw.geometry.layout];
+        draw.geometry.stride = kLayoutStride[draw.geometry.layout];
+        draw.geometry.fetchedBytes = kLayoutStride[draw.geometry.layout];
     } else {
         draw.geometry.four = vpath.four && draw.plain && !grass && !draw.directionals && !draw.locals && !mesh.rows &&
                              DefaultVertexPath();
@@ -5076,6 +5264,7 @@ void PortRenderUpdateCameraZShift(RwCamera *camera)
     projection.r[2].w = r2w;
     c.view.projection[1].r[2].z = r2z;
     c.view.projection[1].r[2].w = r2w;
+    UpdateViewProj(c.view);
     c.objectMvpUploaded = false;
     if (c.activeProgram == PROGRAM_WORLD || c.activeProgram == PROGRAM_GRASS || c.activeProgram == PROGRAM_PED ||
         IsSkinProgram(c.activeProgram)) {
@@ -5106,6 +5295,10 @@ void PortRenderUpdateCameraZShift(RwCamera *camera)
 
 void PortRenderSetObjectPacked(const RwMatrix *ltm, const float posOffset[3], const float posScale[3])
 {
+    if (!farVerify.recording) {
+        SetObjectMatrixRw(mainContext, ltm, posOffset, posScale);
+        return;
+    }
     float model[3][3] = {{1.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f}, {0.0f, 0.0f, 1.0f}};
     float translation[3] = {-mainContext.view.origin.x, -mainContext.view.origin.y, -mainContext.view.origin.z};
     if (ltm) {
@@ -5124,6 +5317,10 @@ void PortRenderSetObjectPacked(const RwMatrix *ltm, const float posOffset[3], co
 
 void PortRenderSetObject(const RwMatrix *ltm)
 {
+    if (!farVerify.recording) {
+        SetObjectMatrixRw(mainContext, ltm, NULL, NULL);
+        return;
+    }
     static const float offset[3] = {0.0f, 0.0f, 0.0f};
     static const float scale[3] = {1.0f, 1.0f, 1.0f};
     PortRenderSetObjectPacked(ltm, offset, scale);
@@ -5169,12 +5366,15 @@ void PortRenderSetWheelSet(const RwMatrix *const *ltms, int count)
     if (count > 1)
         SetFloatUniforms(mainContext, wheelRowsUniform, rows + 6, (count - 1) * 6);
     mainContext.objectValid = false;
+    mainContext.objectLtmPtr = NULL;
+    mainContext.objectModelViewValid = false;
     mainContext.objectModelViewUploaded = false;
     mainContext.objectMvpUploaded = false;
     mainContext.objectNormalsValid = true;
     mainContext.objectCameraNormalsValid = false;
     mainContext.worldUniformsCached = true;
-    InvalidateSkinCache();
+    if (IsSkinProgram(mainContext.activeProgram) || skinCachePopulated)
+        InvalidateSkinCache();
     if (mainContext.main)
         PortCountersUniforms(count * 6);
 }
@@ -5207,6 +5407,11 @@ const RwV3d *PortRenderViewOrigin()
     return &mainContext.view.origin;
 }
 
+unsigned PortRenderViewSerial()
+{
+    return mainContext.viewSerial;
+}
+
 void PortRenderGetViewBasis(PortIm3DViewBasis *out)
 {
     if (!out)
@@ -5225,29 +5430,21 @@ void PortRenderSetColorWriteMask(RwUInt32 mask)
     mainContext.stateDirty |= STATE_DIRTY_DEPTH;
 }
 
-void PortRenderSetLights(const PortWorldLights *lights)
+static void ApplyRenderLights(const PortWorldLights *lights, bool localsInCameraSpace)
 {
+    mainContext.globalLightsOnlyValid = false;
     PortWorldLights resolved;
     const PortWorldLights *effective = lights;
     if (lights) {
         mainContext.frameStats.locals += lights->locals;
         mainContext.frameStats.localsDropped += lights->localsDropped;
         mainContext.frameStats.directionalsDropped += lights->directionalsDropped;
-        if (lights->locals > 0) {
+        if (lights->locals > 0 && !localsInCameraSpace) {
             CopyActiveLights(resolved, *lights);
             float origin[3] = {mainContext.view.origin.x, mainContext.view.origin.y, mainContext.view.origin.z};
-            for (int i = 0; i < resolved.locals; i++) {
-                PortLocalLight &light = resolved.local[i];
-                PortCameraPoint(mainContext.view.rotation, origin, light.position, light.position);
-                PortCameraVector(mainContext.view.rotation, light.direction, light.direction);
-                float length = sqrtf(light.direction[0] * light.direction[0] + light.direction[1] * light.direction[1] +
-                                     light.direction[2] * light.direction[2]);
-                if (length > 0.0f) {
-                    float invLength = 1.0f / length;
-                    for (int j = 0; j < 3; j++)
-                        light.direction[j] *= invLength;
-                }
-            }
+            for (int i = 0; i < resolved.locals; i++)
+                PortLocalLightTransformCamera(mainContext.view.rotation, origin, resolved.local[i],
+                                              &resolved.local[i]);
             effective = &resolved;
         }
     }
@@ -5286,6 +5483,38 @@ void PortRenderSetLights(const PortWorldLights *lights)
         }
     }
     SetWorldLights(mainContext, effective);
+}
+
+bool PortRenderGlobalLightsCurrent(uint32_t gen, RwUInt32 flag, bool *outLit)
+{
+    if (!RENDER_DEBUG && !farVerify.recording && mainContext.globalLightsOnlyValid &&
+        mainContext.globalLightsGen == gen && mainContext.globalLightsFlag == flag) {
+        if (outLit)
+            *outLit = mainContext.globalLightsLit;
+        return true;
+    }
+    return false;
+}
+
+void PortRenderSetGlobalLights(const PortWorldLights *lights, uint32_t gen, RwUInt32 flag)
+{
+    ApplyRenderLights(lights, true);
+    if (!RENDER_DEBUG && !farVerify.recording && (!lights || lights->locals == 0)) {
+        mainContext.globalLightsGen = gen;
+        mainContext.globalLightsFlag = flag;
+        mainContext.globalLightsLit = lights != NULL;
+        mainContext.globalLightsOnlyValid = true;
+    }
+}
+
+void PortRenderSetLights(const PortWorldLights *lights)
+{
+    ApplyRenderLights(lights, false);
+}
+
+void PortRenderSetLightsCamera(const PortWorldLights *lights)
+{
+    ApplyRenderLights(lights, true);
 }
 
 void PortRenderSetDayNight(RwReal balance)
@@ -5369,7 +5598,8 @@ bool PortRenderIsOffscreenPass()
     return mainContext.view.offscreenTarget != NULL;
 }
 
-void PortRenderBeginWaterDualLayer(RwTexture *waterTexture, float secondScale, float shiftSecondU, float shiftSecondV)
+void PortRenderBeginWaterDualLayer(RwTexture *waterTexture, float secondScale, float shiftSecondU, float shiftSecondV,
+                                   uint32_t sparkleColor)
 {
     static PortRenderPass waterPass;
     if (!waterTexture || !RwTextureGetRaster(waterTexture)) {
@@ -5388,6 +5618,7 @@ void PortRenderBeginWaterDualLayer(RwTexture *waterTexture, float secondScale, f
     waterPass.envV[1] = secondScale;
     waterPass.envV[3] = offV;
     waterPass.envW[3] = 1.0f;
+    waterPass.waterSparkleColor = sparkleColor;
     PortRenderSetPass(&waterPass);
 }
 
@@ -5421,9 +5652,12 @@ bool PortRenderDrawMesh(const PortWorldMesh &mesh)
     }
     RwRaster *sampled = mesh.stateTexture ? mainContext.state.texture
                                            : mesh.texture ? RwTextureGetRaster(mesh.texture) : NULL;
-    RasterData *sampledData = GetRasterData(sampled);
-    if (SkipCameraTextureWithData(mainContext, sampled, sampledData))
+    bool isCameraTex = false;
+    RasterData *sampledData = GetRootRasterData(sampled, &isCameraTex);
+    if (isCameraTex && !CameraCopyLayoutData(sampledData) && !HasOffscreenTargetData(sampledData)) {
+        mainContext.frameStats.cameraTextureDraws++;
         return false;
+    }
     if ((RENDER_DEBUG == 6 && mesh.drawClass != PORT_DRAW_IM3D) ||
         (RENDER_DEBUG == 7 && mesh.drawClass != PORT_DRAW_BUILDING && mesh.drawClass != PORT_DRAW_BUILDING_DN) ||
         (RENDER_DEBUG == 8 && mesh.drawClass != PORT_DRAW_ATOMIC))
@@ -5539,10 +5773,9 @@ bool PortRenderDrawMesh(const PortWorldMesh &mesh)
     ApplyRenderState(mainContext, texture, true, !pedFrag);
     // Override TEV stages and bind PICA200 light environment for per-fragment ped lighting
     if (pedFrag) {
-        RwUInt32 rimColor = 0xff000000u;
-        BindPedLightEnv(mainContext, mesh.color, mesh.surfaceAmbient, mesh.surfaceDiffuse, rimColor);
+        BindPedLightEnv(mainContext, mesh.color, mesh.surfaceAmbient, mesh.surfaceDiffuse);
         bool opaqueTex = texture.data && texture.data->cameraCopy && !texture.data->alpha;
-        ApplyPedCombiner(mainContext, FogStage(mainContext), opaqueTex, rimColor);
+        ApplyPedCombiner(mainContext, FogStage(mainContext), opaqueTex);
     }
     PortVisibilityCull(mainContext.native.cullMode != GPU_CULL_NONE);
     if (timing)
@@ -5697,6 +5930,347 @@ bool PortRenderDrawMesh(const PortWorldMesh &mesh)
     return true;
 }
 
+static bool DrawWorldBatchFallback(const PortWorldMesh &proto, const PortWorldBatchDraw *draws, int count)
+{
+    bool any = false;
+    PortWorldMesh mesh = proto;
+    for (int i = 0; i < count; i++) {
+        const PortWorldBatchDraw &item = draws[i];
+        mesh.indices = item.indices;
+        mesh.indexPhysAddr = item.indexPhysAddr;
+        mesh.numVertices = item.numVertices;
+        mesh.numIndices = item.numIndices;
+        mesh.primitive = item.primitive;
+        mesh.texture = item.texture;
+        mesh.color = item.color;
+        mesh.surfaceAmbient = item.surfaceAmbient;
+        mesh.surfaceDiffuse = item.surfaceDiffuse;
+        mesh.vertexAlpha = item.vertexAlpha;
+        any = PortRenderDrawMesh(mesh) || any;
+    }
+    return any;
+}
+
+// Emit consecutive plain mono direct world draws while hoisting shared setup once per batch.
+bool PortRenderDrawWorldBatch(const PortWorldMesh &proto, const PortWorldBatchDraw *draws, int count)
+{
+    if (count <= 0 || !draws)
+        return false;
+    if (count == 1)
+        return DrawWorldBatchFallback(proto, draws, 1);
+
+    unsigned partsBefore = parts.count;
+    FlushColourFilter(mainContext);
+    if (bottomLeftBound) {
+        ExitDirect(mainContext);
+        EnsureTopTargetBound();
+    }
+    RenderContext &c = mainContext;
+    if (RENDER_DEBUG || farVerify.recording || !DefaultVertexPath() || !c.direct.frame || c.view.eyes != 1 ||
+        c.view.offscreenTarget || bottomPassActive || c.renderPassSet || proto.stateTexture || proto.grassBend ||
+        proto.skinned || proto.infinityDepth || !PortRenderWorldReady() || !proto.vertices) {
+        return DrawWorldBatchFallback(proto, draws, count);
+    }
+
+    if (c.activeProgram != PROGRAM_WORLD || !c.direct.active || c.pedLightBound || !c.native.scissorValid ||
+        c.native.scissorMode != SCISSOR_OFF) {
+        UseProgram(c, PROGRAM_WORLD);
+        UnbindPedLightEnv(c);
+        EnterDirect(c);
+    }
+    if (!c.direct.active || c.direct.lost)
+        return DrawWorldBatchFallback(proto, draws, count);
+
+    const u32 vertexPhys = proto.vertexPhysAddr ? proto.vertexPhysAddr : osConvertVirtToPhys(proto.vertices);
+    if (vertexPhys < BUFFER_BASE) {
+        c.frameStats.rejected += (unsigned)count;
+        return false;
+    }
+
+    const u32 roomNeeded = 256u + (u32)count * 128u;
+    if (!PortGpuRoom(c.writer, roomNeeded))
+        return DrawWorldBatchFallback(proto, draws, count);
+
+    const bool timing = c.main && PortCountersTiming();
+    unsigned long long stage = timing ? PortCountersNow() : 0;
+    if (parts.count != partsBefore)
+        partsBefore = parts.count;
+    u32 commandStart = PortGpuWords(c.writer);
+
+    const bool fogStage = c.state.fog && PortDrawPassOn(PORT_PASS_FOG);
+    const bool blendPass = PortDrawPassOn(PORT_PASS_BLEND);
+    const GPU_CULLMODE cull = CullMode(c.state.cullMode);
+    const bool alphaTestEnabled = c.state.alphaFunction != rwALPHATESTFUNCTIONALWAYS;
+    const GPU_TESTFUNC alphaFunc = alphaTestEnabled ? TestFunction(c.state.alphaFunction) : GPU_ALWAYS;
+    const int alphaRef = (int)c.state.alphaReference;
+    const bool lit = proto.lit && c.lightsLit;
+    const bool drawDirectionals = lit && proto.directionals && c.lightsDirectional;
+    const bool drawLocals = lit && proto.directionals && c.lightsLocal;
+    const bool useMvp = CanUseWorldMvp(c, false, false, drawLocals, false, proto.rows);
+    int layout = PORT_WORLD_LAYOUT_FLOAT_5;
+    bool four = false;
+    if (PortWorldLayoutPacked(proto.vertexLayout)) {
+        layout = proto.vertexLayout;
+        four = PortWorldLayoutFour(layout);
+    } else {
+        four = vpath.four && !drawDirectionals && !drawLocals && !proto.rows;
+        layout = four ? PORT_WORLD_LAYOUT_FLOAT_4 : PORT_WORLD_LAYOUT_FLOAT_5;
+    }
+    const u32 perm = kLayoutPerm[layout];
+    const u32 cfg = kLayoutCfg[layout];
+    const u32 stride = kLayoutStride[layout];
+
+    bool hoisted = false;
+    bool curOpaqueTex = false;
+    bool curAlphaOnly = false;
+    bool curBlend = false;
+    bool anyDrawn = false;
+    for (int i = 0; i < count; i++) {
+        const PortWorldBatchDraw &item = draws[i];
+        if (!item.indices || !item.numIndices)
+            continue;
+        RwRaster *sampled = item.texture ? RwTextureGetRaster(item.texture) : NULL;
+        bool isCameraTex = false;
+        RasterData *data = GetRootRasterData(sampled, &isCameraTex);
+        if (isCameraTex && !CameraCopyLayoutData(data) && !HasOffscreenTargetData(data)) {
+            c.frameStats.cameraTextureDraws++;
+            continue;
+        }
+        if (item.texture && !(data && data->allocated))
+            c.frameStats.whiteDraws++;
+        const u32 indexPhys = item.indexPhysAddr ? item.indexPhysAddr : osConvertVirtToPhys(item.indices);
+        if (indexPhys < BUFFER_BASE) {
+            c.frameStats.rejected++;
+            continue;
+        }
+        if (c.main && frameActive)
+            NoteVramTextureUse(data);
+        DrawTexture srcTex;
+        srcTex.data = data;
+        if (item.texture) {
+            srcTex.filter = RwTextureGetFilterMode(item.texture);
+            srcTex.addressU = RwTextureGetAddressingU(item.texture);
+            srcTex.addressV = RwTextureGetAddressingV(item.texture);
+        } else {
+            srcTex.filter = rwFILTERLINEAR;
+            srcTex.addressU = rwTEXTUREADDRESSWRAP;
+            srcTex.addressV = rwTEXTUREADDRESSWRAP;
+        }
+        ResolvedTexture tex;
+        ResolveTexture(srcTex, tex);
+        const bool blend = item.vertexAlpha || tex.alpha;
+        if (!hoisted) {
+            if (!DirectRoom(c, roomNeeded))
+                return DrawWorldBatchFallback(proto, draws + i, count - i);
+            c.state.vertexAlpha = item.vertexAlpha;
+            ApplyStateBesideTexture(c, tex, true, fogStage, cull, blendPass, true);
+            curOpaqueTex = tex.opaqueTex;
+            curAlphaOnly = tex.alphaOnly;
+            curBlend = blend;
+            SetBoolUniforms(c, lit, drawDirectionals, c.dayNightBalance >= 0.0f, c.state.fog, drawLocals, false,
+                            useMvp);
+            SetUniform(c, worldUniforms.shading, c.uniformCache.shading, c.uniformCache.shadingValid,
+                       c.dayNightBalance, c.view.fogScale, c.view.fogOffset, 0.0f);
+            SetUvTransform(c, proto);
+            ApplyPlainPass(c, fogStage);
+            EnsureObjectTransform(c, useMvp, drawDirectionals, drawLocals);
+            if (!c.direct.componentsValid || layout != c.direct.layout)
+                WriteDirectComponents(c, layout);
+            if (!c.direct.bufferValid) {
+                u32 buffers[36] = {0};
+                buffers[0] = vertexPhys - BUFFER_BASE;
+                buffers[1] = perm;
+                buffers[2] = cfg;
+                Emit(c, GPUREG_ATTRIBBUFFERS_LOC, 0xF, BUFFER_BASE >> 3);
+                EmitWrites(c, GPUREG_ATTRIBBUFFER0_OFFSET, true, buffers, 36);
+                c.direct.bufferValid = true;
+                c.direct.vertexBuffer = proto.vertices;
+                c.direct.bufferStride = stride;
+                if (c.main)
+                    PortCountersChange(PORT_CHANGE_BUFFER);
+            } else {
+                if (c.direct.vertexBuffer != proto.vertices) {
+                    PortGpuEmit(c.writer, GPUREG_ATTRIBBUFFER0_OFFSET, 0xF, vertexPhys - BUFFER_BASE);
+                    c.direct.vertexBuffer = proto.vertices;
+                    if (c.main)
+                        PortCountersChange(PORT_CHANGE_BUFFER);
+                }
+                if (c.direct.bufferStride != stride) {
+                    u32 cfgWords[2] = {perm, cfg};
+                    PortGpuEmitWrites(c.writer, GPUREG_ATTRIBBUFFER0_CONFIG1, true, cfgWords, 2);
+                    c.direct.bufferStride = stride;
+                }
+            }
+            WriteDirectBools(c);
+            if (timing)
+                stage = PortCountersStage(PORT_STAGE_LOOKUP, stage);
+            hoisted = true;
+        } else {
+            c.state.vertexAlpha = item.vertexAlpha;
+            if (tex.opaqueTex != curOpaqueTex || tex.alphaOnly != curAlphaOnly) {
+                if (!DirectRoom(c, 128u + (u32)(count - i) * 128u))
+                    return DrawWorldBatchFallback(proto, draws + i, count - i) || anyDrawn;
+                ApplyCombiner(c, fogStage, true, tex.opaqueTex, tex.alphaOnly);
+                if (c.direct.lost)
+                    return DrawWorldBatchFallback(proto, draws + i, count - i) || anyDrawn;
+                curOpaqueTex = tex.opaqueTex;
+                curAlphaOnly = tex.alphaOnly;
+            }
+            if (blend != curBlend) {
+                const bool blended = blend && blendPass;
+                if (blended != c.native.blended) {
+                    const GPU_BLENDFACTOR srcFactor = blended ? BlendFactor(c.state.sourceBlend) : GPU_ONE;
+                    const GPU_BLENDFACTOR dstFactor = blended ? BlendFactor(c.state.destBlend) : GPU_ZERO;
+                    if (srcFactor != c.native.sourceBlend || dstFactor != c.native.destBlend) {
+                        PortGpuEmit(c.writer, GPUREG_BLEND_FUNC, 0xF,
+                                    GPU_BLEND_ADD | (GPU_BLEND_ADD << 8) | (srcFactor << 16) | (dstFactor << 20) |
+                                        (srcFactor << 24) | ((u32)dstFactor << 28));
+                        c.direct.effects |= EFFECT_BLEND;
+                        c.native.sourceBlend = srcFactor;
+                        c.native.destBlend = dstFactor;
+                        if (c.main)
+                            PortCountersChange(PORT_CHANGE_BLEND);
+                    }
+                    c.native.blended = blended;
+                }
+                const bool alphaTest = alphaTestEnabled && blend;
+                if (alphaTest != c.native.alphaTest) {
+                    PortGpuEmit(c.writer, GPUREG_FRAGOP_ALPHA_TEST, 0xF,
+                                (alphaTest ? 1u : 0u) | (((u32)alphaFunc & 7u) << 4) | ((u32)alphaRef << 8));
+                    c.direct.effects |= EFFECT_ALPHA;
+                    c.native.alphaTest = alphaTest;
+                    c.native.alphaFunction = alphaFunc;
+                    c.native.alphaReference = alphaRef;
+                    if (c.main)
+                        PortCountersChange(PORT_CHANGE_ALPHA);
+                }
+                curBlend = blend;
+            }
+        }
+
+        if (!c.native.textureValid || tex.texture != c.native.texture || tex.param != c.native.textureParam) {
+            u32 values[5] = {tex.border, tex.dim, tex.param, tex.lodParam, tex.address >> 3};
+            PortGpuEmitWrites(c.writer, GPUREG_TEXUNIT0_BORDER_COLOR, true, values, 5);
+            PortGpuEmit(c.writer, GPUREG_TEXUNIT0_TYPE, 0xF, tex.fmt & 0xF);
+            c.direct.unitTexture[0] = tex.texture;
+            c.direct.changedUnits |= (u8)BIT(0);
+            c.direct.cachePending = true;
+            c.boundUnits |= (u8)BIT(0);
+            c.native.texture = tex.texture;
+            c.native.textureParam = tex.param;
+            c.native.textureValid = true;
+            if (c.main)
+                PortCountersChange(PORT_CHANGE_TEXTURE);
+        }
+
+        u8 units = gpuCost.unitOff ? (u8)(c.boundUnits & ~BIT(1)) : c.boundUnits;
+        if (c.direct.cachePending || c.direct.units != units) {
+            if (c.direct.units != units) {
+                PortGpuEmit(c.writer, GPUREG_TEXUNIT_CONFIG, 0x1, units);
+                c.direct.units = units;
+            }
+            PortGpuEmit(c.writer, GPUREG_TEXUNIT_CONFIG, 0x4, BIT(16));
+            c.direct.cachePending = false;
+        }
+
+        u32 rgba;
+        memcpy(&rgba, &item.color, sizeof(rgba));
+        if (!c.uniformCache.materialValid || c.uniformCache.materialRgba != rgba) {
+            C3D_FVec value;
+            value.x = BYTE_TO_FLOAT[item.color.red];
+            value.y = BYTE_TO_FLOAT[item.color.green];
+            value.z = BYTE_TO_FLOAT[item.color.blue];
+            value.w = BYTE_TO_FLOAT[item.color.alpha];
+            c.floatUniforms[worldUniforms.materialColor] = value;
+            PortGpuEmit(c.writer, GPUREG_VSH_FLOATUNIFORM_CONFIG, 0xF,
+                        0x80000000u | (u32)worldUniforms.materialColor);
+            PortGpuEmitWrites(c.writer, GPUREG_VSH_FLOATUNIFORM_DATA, false, (const u32 *)&value, 4);
+            c.uniformCache.material = value;
+            c.uniformCache.materialRgba = rgba;
+            c.uniformCache.materialValid = true;
+            c.worldUniformsCached = true;
+            if (c.main)
+                PortCountersUniforms(1);
+        }
+
+        C3D_FVec surface;
+        surface.x = item.surfaceAmbient;
+        surface.y = item.surfaceDiffuse;
+        surface.z = 0.0f;
+        surface.w = 0.0f;
+        if (!c.uniformCache.surfaceValid || memcmp(&surface, &c.uniformCache.surface, sizeof(surface)) != 0) {
+            c.floatUniforms[worldUniforms.surface] = surface;
+            PortGpuEmit(c.writer, GPUREG_VSH_FLOATUNIFORM_CONFIG, 0xF, 0x80000000u | (u32)worldUniforms.surface);
+            PortGpuEmitWrites(c.writer, GPUREG_VSH_FLOATUNIFORM_DATA, false, (const u32 *)&surface, 4);
+            c.uniformCache.surface = surface;
+            c.uniformCache.surfaceValid = true;
+            c.worldUniformsCached = true;
+            if (c.main)
+                PortCountersUniforms(1);
+        }
+
+        const bool triangles = item.primitive == GPU_TRIANGLES;
+        PortGpuEmit(c.writer, GPUREG_PRIMITIVE_CONFIG, 0x2, triangles ? GPU_GEOMETRY_PRIM : item.primitive);
+        PortGpuEmit(c.writer, GPUREG_RESTART_PRIMITIVE, 0xF, 1);
+        PortGpuEmit(c.writer, GPUREG_INDEXBUFFER_CONFIG, 0xF,
+                    (indexPhys - BUFFER_BASE) | ((u32)C3D_UNSIGNED_SHORT << 31));
+        PortGpuEmit(c.writer, GPUREG_NUMVERTICES, 0xF, item.numIndices);
+        PortGpuEmit(c.writer, GPUREG_VERTEX_OFFSET, 0xF, 0);
+        if (triangles) {
+            PortGpuEmit(c.writer, GPUREG_GEOSTAGE_CONFIG, 0x2, 0x100);
+            PortGpuEmit(c.writer, GPUREG_GEOSTAGE_CONFIG2, 0x2, 0x100);
+        }
+        PortGpuEmit(c.writer, GPUREG_START_DRAW_FUNC0, 0x1, 0);
+        PortGpuEmit(c.writer, GPUREG_DRAWELEMENTS, 0xF, 1);
+        PortGpuEmit(c.writer, GPUREG_START_DRAW_FUNC0, 0x1, 1);
+        if (triangles) {
+            PortGpuEmit(c.writer, GPUREG_GEOSTAGE_CONFIG, 0x2, 0);
+            PortGpuEmit(c.writer, GPUREG_GEOSTAGE_CONFIG2, 0x2, 0);
+        }
+        PortGpuEmit(c.writer, GPUREG_VTX_FUNC, 0xF, 1);
+        PortGpuEmit(c.writer, GPUREG_PRIMITIVE_CONFIG, 0x8, 0);
+        PortGpuEmit(c.writer, GPUREG_PRIMITIVE_CONFIG, 0x8, 0);
+
+        c.submitted.primitive = item.primitive;
+        c.submitted.indices = item.numIndices;
+        c.submitted.repeats = 1;
+        c.pathFigures.draws++;
+        c.pathFigures.vertices += item.numVertices;
+        c.pathFigures.fetched += (unsigned long long)item.numVertices * stride;
+        c.pathFigures.footprint += (unsigned long long)item.numVertices * stride;
+        c.pathFigures.indices += (unsigned long long)item.numIndices * 2u;
+        c.direct.drawn = true;
+        if (c.main) {
+            if (four) {
+                c.components.fourDraws++;
+                c.components.fourVertices += item.numVertices;
+            } else {
+                c.components.fiveDraws++;
+                c.components.fiveVertices += item.numVertices;
+            }
+            PortCountersDirectDraw();
+            PortVisibilityCull(cull != GPU_CULL_NONE);
+            PortCountersDraw(item.primitive, item.numIndices, item.numVertices, false);
+        }
+        if (proto.drawClass == PORT_DRAW_SECTOR)
+            PortVisibilityModelTriangles(triangles ? (int)item.numIndices / 3 : (int)item.numIndices - 2);
+        c.frameStats.draws++;
+        c.frameStats.vertices += item.numVertices;
+        c.frameStats.indices += item.numIndices;
+        NoteDraw(c, item.primitive, item.numIndices, item.indices);
+        anyDrawn = true;
+    }
+
+    if (anyDrawn && timing) {
+        stage = PortCountersStage(PORT_STAGE_STATE, stage);
+        stage = PortCountersStage(PORT_STAGE_UNIFORMS, stage);
+        stage = PortCountersStage(PORT_STAGE_PASS, stage);
+        PortCountersStage(PORT_STAGE_SUBMIT, stage);
+        PortCountersDrawCommands(*c.writer.buffer + commandStart, PortGpuWords(c.writer) - commandStart);
+    }
+    return anyDrawn;
+}
+
 bool PortRenderSkinReady()
 {
     return graphicsOpen && skinWorldProgramReady;
@@ -5707,8 +6281,9 @@ void PortRenderGetViewRotation(float out[3][3])
     memcpy(out, mainContext.view.rotation, sizeof(mainContext.view.rotation));
 }
 
-void PortRenderSetSkinLights(const PortWorldLights *lights)
+static void ApplySkinLights(const PortWorldLights *lights, bool localsInCameraSpace)
 {
+    mainContext.globalLightsOnlyValid = false;
     mainContext.lightsLit = lights != NULL;
     mainContext.lightsDirectional = lights && lights->directionals > 0;
     mainContext.lightsLocal = lights && lights->locals > 0;
@@ -5723,21 +6298,12 @@ void PortRenderSetSkinLights(const PortWorldLights *lights)
     mainContext.frameStats.directionalsDropped += lights->directionalsDropped;
     PortWorldLights transformed;
     const PortWorldLights *effective = lights;
-    if (lights->locals > 0) {
+    if (lights->locals > 0 && !localsInCameraSpace) {
         CopyActiveLights(transformed, *lights);
         float origin[3] = {mainContext.view.origin.x, mainContext.view.origin.y, mainContext.view.origin.z};
-        for (int i = 0; i < transformed.locals; i++) {
-            PortLocalLight &light = transformed.local[i];
-            PortCameraPoint(mainContext.view.rotation, origin, light.position, light.position);
-            PortCameraVector(mainContext.view.rotation, light.direction, light.direction);
-            float length = sqrtf(light.direction[0] * light.direction[0] + light.direction[1] * light.direction[1] +
-                                 light.direction[2] * light.direction[2]);
-            if (length > 0.0f) {
-                float invLength = 1.0f / length;
-                for (int j = 0; j < 3; j++)
-                    light.direction[j] *= invLength;
-            }
-        }
+        for (int i = 0; i < transformed.locals; i++)
+            PortLocalLightTransformCamera(mainContext.view.rotation, origin, transformed.local[i],
+                                          &transformed.local[i]);
         effective = &transformed;
     }
     int count = effective->directionals < PORT_MAX_DIRECTIONALS ? effective->directionals : PORT_MAX_DIRECTIONALS;
@@ -5746,6 +6312,16 @@ void PortRenderSetSkinLights(const PortWorldLights *lights)
         mainContext.currentLightsValid = true;
         mainContext.currentLightsSerial++;
     }
+}
+
+void PortRenderSetSkinLights(const PortWorldLights *lights)
+{
+    ApplySkinLights(lights, false);
+}
+
+void PortRenderSetSkinLightsCamera(const PortWorldLights *lights)
+{
+    ApplySkinLights(lights, true);
 }
 
 static unsigned UploadSkinUniforms(const PortSkinMesh &mesh, bool pedFrag)
@@ -5760,6 +6336,7 @@ static unsigned UploadSkinUniforms(const PortSkinMesh &mesh, bool pedFrag)
                         BYTE_TO_FLOAT[mesh.color.alpha]);
         skinCache.materialRgba = materialRgba;
         skinCache.materialValid = true;
+        skinCachePopulated = true;
         uniformCount++;
     }
     if (!skinCache.shadingValid ||
@@ -5890,9 +6467,12 @@ bool PortRenderDrawSkinMesh(const PortSkinMesh &mesh)
         return false;
     }
     RwRaster *sampled = mesh.texture ? RwTextureGetRaster(mesh.texture) : NULL;
-    RasterData *sampledData = GetRasterData(sampled);
-    if (SkipCameraTextureWithData(mainContext, sampled, sampledData))
+    bool isCameraTex = false;
+    RasterData *sampledData = GetRootRasterData(sampled, &isCameraTex);
+    if (isCameraTex && !CameraCopyLayoutData(sampledData) && !HasOffscreenTargetData(sampledData)) {
+        mainContext.frameStats.cameraTextureDraws++;
         return false;
+    }
     if ((RENDER_DEBUG == 6 && mesh.drawClass != PORT_DRAW_IM3D) ||
         (RENDER_DEBUG == 7 && mesh.drawClass != PORT_DRAW_BUILDING && mesh.drawClass != PORT_DRAW_BUILDING_DN) ||
         (RENDER_DEBUG == 8 && mesh.drawClass != PORT_DRAW_ATOMIC))
@@ -5938,10 +6518,9 @@ bool PortRenderDrawSkinMesh(const PortSkinMesh &mesh)
         stage = PortCountersStage(PORT_STAGE_LOOKUP, stage);
     ApplyRenderState(mainContext, texture, true, !pedFrag);
     if (pedFrag) {
-        RwUInt32 rimColor = 0xff000000u;
-        BindPedLightEnv(mainContext, mesh.color, mesh.surfaceAmbient, mesh.surfaceDiffuse, rimColor);
+        BindPedLightEnv(mainContext, mesh.color, mesh.surfaceAmbient, mesh.surfaceDiffuse);
         bool opaqueTex = texture.data && texture.data->cameraCopy && !texture.data->alpha;
-        ApplyPedCombiner(mainContext, FogStage(mainContext), opaqueTex, rimColor);
+        ApplyPedCombiner(mainContext, FogStage(mainContext), opaqueTex);
     }
     PortVisibilityCull(mainContext.native.cullMode != GPU_CULL_NONE);
     if (timing)
@@ -6061,6 +6640,8 @@ bool PortRenderDrawSkinMesh(const PortSkinMesh &mesh)
     if (mainContext.worldUniformsCached)
         InvalidateWorldUniformCache(mainContext);
     mainContext.objectValid = false;
+    mainContext.objectLtmPtr = NULL;
+    mainContext.objectModelViewValid = false;
     mainContext.passUniforms = true;
 
     if (timing) {

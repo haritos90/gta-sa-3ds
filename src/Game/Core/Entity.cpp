@@ -44,6 +44,7 @@ inline void UpdateClumpDNColours(RpClump *pClump, RwBool bForce)
 #include "../Renderer/CustomRoadsignMgr.h"
 #include "../Renderer/Shadows.h"
 #ifdef PLATFORM_3DS
+#include "coll_sector_cache_3ds.h"
 #include "ped_split_3ds.h"
 #endif
 #include "../Renderer/Streaming.h"
@@ -659,6 +660,35 @@ void CEntity::DeleteRwObject()
 
 CRect CEntity::GetBoundRect() const
 {
+#ifdef PLATFORM_3DS
+    const CBoundingBox &bbox = CModelInfo::GetBoundingBox(m_nModelIndex);
+    const CVector &bmin = bbox.GetBoundBoxMin();
+    const CVector &bmax = bbox.GetBoundBoxMax();
+    if (bmin.x <= bmax.x && bmin.y <= bmax.y && bmin.z <= bmax.z)
+    {
+        CRect rect;
+        const float pad = 1.0e-4f;
+        if (m_pMat)
+        {
+            const CMatrix &m = *m_pMat;
+            PortComputeBoundRect2DMat(m.xx, m.xy, m.xz, m.tx, m.yx, m.yy, m.yz, m.ty, bmin.x, bmin.y, bmin.z, bmax.x,
+                                      bmax.y, bmax.z, pad, rect.left, rect.bottom, rect.right, rect.top);
+        }
+        else
+        {
+            const CVector &pos = m_transform.GetTranslate();
+            const float heading = m_transform.GetHeading();
+            if (heading == 0.0f)
+                PortComputeBoundRect2DSimple(pos.x, pos.y, 1.0f, 0.0f, true, bmin.x, bmin.y, bmax.x, bmax.y, pad,
+                                             rect.left, rect.bottom, rect.right, rect.top);
+            else
+                PortComputeBoundRect2DSimple(pos.x, pos.y, CMaths::Cos(heading), CMaths::Sin(heading), false, bmin.x,
+                                             bmin.y, bmax.x, bmax.y, pad, rect.left, rect.bottom, rect.right,
+                                             rect.top);
+        }
+        return rect;
+    }
+#endif
     CRect rect;
     CVector boundBoxMin = CModelInfo::GetBoundingBox(m_nModelIndex).GetBoundBoxMin();
     CVector boundBoxMax = CModelInfo::GetBoundingBox(m_nModelIndex).GetBoundBoxMax();

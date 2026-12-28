@@ -100,7 +100,9 @@ public:
     static void PortInvalidateNearSector(int32 x, int32 y);
     static void PortInvalidateDummySector(int32 x, int32 y);
     static void PortInvalidateLodSector(int32 x, int32 y);
+    static void PortBumpVisWorldGen();
     static void PortInvalidateVisCaches();
+    static bool PortTestSphereInFrameFrustum(const CVector &c, float r);
     static void PortNotifyLodChildDestroyed(const CEntity *pEntity, int32 oldRendered);
     static void PortSetVisCacheEnabled(bool enabled);
     static bool PortGetVisCacheEnabled();

@@ -12,6 +12,8 @@ HANDLE PortCreateThreadOnCore(SIZE_T stack, LPTHREAD_START_ROUTINE start, LPVOID
                               int priority, int core);
 HANDLE PortCreateThreadCore2(SIZE_T stack, LPTHREAD_START_ROUTINE start, LPVOID parameter, DWORD flags, LPDWORD id,
                              int priority, int which);
+HANDLE PortCreateThreadCore3OrCore1(SIZE_T stack, LPTHREAD_START_ROUTINE start, LPVOID parameter, DWORD flags,
+                                    LPDWORD id, int core3Priority, int fallbackPriority, int which);
 HANDLE PortCreateThreadCore2Fallback(SIZE_T stack, LPTHREAD_START_ROUTINE start, LPVOID parameter, DWORD flags,
                                      LPDWORD id, int core2Priority, int core0Priority);
 

@@ -55,6 +55,8 @@ struct PortWorldLights {
     RwV3d direction[PORT_MAX_DIRECTIONALS];
     RwRGBAReal color[PORT_MAX_DIRECTIONALS];
     int directionals;
+    bool hasSunDir;
+    int sunIndex;
     // Resolved camera-space local point and spot light uniforms.
     PortLocalLight local[PORT_MAX_LOCALS];
     int locals;
@@ -137,6 +139,7 @@ void PortRenderSetWheelSet(const RwMatrix *const *ltms, int count);
 // The texture's alpha makes its draws blend
 bool PortRenderTextureAlpha(RwTexture *texture);
 const RwV3d *PortRenderViewOrigin();
+unsigned PortRenderViewSerial();
 
 // Per object: model matrix, NULL for world space
 void PortRenderSetObject(const RwMatrix *ltm);
@@ -144,7 +147,10 @@ void PortRenderSetObject(const RwMatrix *ltm);
 void PortRenderSetObjectPacked(const RwMatrix *ltm, const float posOffset[3], const float posScale[3]);
 // Vertices already relative to the view origin
 void PortRenderSetCameraRelative();
+bool PortRenderGlobalLightsCurrent(uint32_t gen, RwUInt32 flag, bool *outLit);
+void PortRenderSetGlobalLights(const PortWorldLights *lights, uint32_t gen, RwUInt32 flag);
 void PortRenderSetLights(const PortWorldLights *lights);
+void PortRenderSetLightsCamera(const PortWorldLights *lights);
 // Day/night balance: 0 day, 1 night, negative off
 void PortRenderSetDayNight(RwReal balance);
 
@@ -174,6 +180,8 @@ struct PortRenderPass {
     // Light times material specular
     float specularColor[3];
     float specularPower;
+    // Packed TEV 0xAABBGGRR crest shimmer tint for dual-layer water (0 disables stage).
+    RwUInt32 waterSparkleColor;
 };
 // NULL ends the terms
 // Pointer is read at each draw without copying:
@@ -183,8 +191,24 @@ void PortRenderSetPass(const PortRenderPass *pass);
 // - unit 2 keeps its map until it is destroyed
 void PortRenderEndPasses();
 
+// Per-mesh variation submitted together through PortRenderDrawWorldBatch.
+struct PortWorldBatchDraw {
+    const RwUInt16 *indices;
+    u32 indexPhysAddr;
+    RwUInt32 numVertices;
+    RwUInt32 numIndices;
+    GPU_Primitive_t primitive;
+    RwTexture *texture;
+    RwRGBA color;
+    RwReal surfaceAmbient;
+    RwReal surfaceDiffuse;
+    bool vertexAlpha;
+};
+
 // The shared eye-aware draw helper
 bool PortRenderDrawMesh(const PortWorldMesh &mesh);
+// Submit consecutive world meshes sharing vertex buffer, transform, and render state.
+bool PortRenderDrawWorldBatch(const PortWorldMesh &proto, const PortWorldBatchDraw *draws, int count);
 // Counts a mesh the pipelines could not draw
 void PortRenderRejectMesh(const char *reason);
 
@@ -268,6 +292,7 @@ struct PortSkinMesh {
 bool PortRenderSkinReady();
 void PortRenderGetViewRotation(float out[3][3]);
 void PortRenderSetSkinLights(const PortWorldLights *lights);
+void PortRenderSetSkinLightsCamera(const PortWorldLights *lights);
 bool PortRenderDrawSkinMesh(const PortSkinMesh &mesh);
 bool PortRenderReleaseDeferred();
 

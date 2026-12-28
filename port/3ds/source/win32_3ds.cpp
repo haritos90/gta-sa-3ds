@@ -752,7 +752,7 @@ BOOL WINAPI FindClose(HANDLE object)
 
 // which: a PortThread placed by PortThreadCreate, or -1
 static HANDLE CreateThreadAt(SIZE_T stack, LPTHREAD_START_ROUTINE start, LPVOID parameter, DWORD flags, LPDWORD id,
-                             int priority, int core, int which = -1)
+                             int priority, int core, int which = -1, bool tryCore3Only = false)
 {
     if (!start) {
         lastError = 87;
@@ -772,9 +772,14 @@ static HANDLE CreateThreadAt(SIZE_T stack, LPTHREAD_START_ROUTINE start, LPVOID 
     PortMemoryWorkerStackPrepare(&thread->stackWatermark, thread->stackSize);
     // Hold lock until started is set so higher-priority workers block before retiring.
     LightLock_Lock(&thread->lock);
-    thread->thread = which >= 0 ? PortThreadCreate((PortThread)which, ThreadMain, thread, thread->stackSize, priority,
-                                                   false, &thread->stackWatermark)
-                                : threadCreate(ThreadMain, thread, thread->stackSize, priority, core, false);
+    if (tryCore3Only) {
+        thread->thread = PortThreadCreateCore3Only((PortThread)which, ThreadMain, thread, thread->stackSize, priority,
+                                                   false, &thread->stackWatermark);
+    } else {
+        thread->thread = which >= 0 ? PortThreadCreate((PortThread)which, ThreadMain, thread, thread->stackSize,
+                                                       priority, false, &thread->stackWatermark)
+                                    : threadCreate(ThreadMain, thread, thread->stackSize, priority, core, false);
+    }
     if (!thread->thread) {
         LightLock_Unlock(&thread->lock);
         PortMemoryWorkerStackCancel(&thread->stackWatermark);
@@ -808,6 +813,18 @@ extern "C" HANDLE PortCreateThreadCore2(SIZE_T stack, LPTHREAD_START_ROUTINE sta
                                         LPDWORD id, int priority, int which)
 {
     return CreateThreadAt(stack, start, parameter, flags, id, priority, 2, which);
+}
+
+// Create worker thread on New 3DS core 3 when available, falling back to core 1.
+extern "C" HANDLE PortCreateThreadCore3OrCore1(SIZE_T stack, LPTHREAD_START_ROUTINE start, LPVOID parameter, DWORD flags,
+                                               LPDWORD id, int core3Priority, int fallbackPriority, int which)
+{
+    if (!PortThreadsIsOldCoreMode()) {
+        HANDLE thread = CreateThreadAt(stack, start, parameter, flags, id, core3Priority, 3, which, true);
+        if (thread)
+            return thread;
+    }
+    return CreateThreadAt(stack, start, parameter, flags, id, fallbackPriority, 2, which, false);
 }
 
 // Create worker thread on core 2 when available, falling back to core 0.

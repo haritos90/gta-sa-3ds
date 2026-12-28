@@ -26,8 +26,9 @@ struct PortSkinWorkerWake {
 
 struct PortSkinQueue {
     volatile int state[PORT_SKIN_QUEUE_JOBS] __attribute__((aligned(32)));
-    // Main thread: slots used by this batch, isolated on its own cache line.
+    // Main thread: slots used by this batch and active worker count, isolated on one cache line.
     int used __attribute__((aligned(32)));
+    int activeWorkers;
     // Main to workers: dedicated per-worker wakeup events so no signal is lost.
     PortSkinWorkerWake work[PORT_SKIN_WORKERS];
     // Workers to main: a job finished.
@@ -39,9 +40,13 @@ void PortSkinQueueInit(PortSkinQueue *queue);
 bool PortSkinQueueFull(const PortSkinQueue *queue);
 // Main: next slot, -1 when full
 int PortSkinQueueReserve(PortSkinQueue *queue);
-// Main: the job is written; wakes all workers
+// Main: the job is written; wakes active workers
 void PortSkinQueuePublish(PortSkinQueue *queue, int job);
-// Main: wakes one worker slot or all worker slots without publishing a job
+// Main: multiple jobs are written; publishes all and wakes active workers once
+void PortSkinQueuePublishBatch(PortSkinQueue *queue, const int *jobs, int count);
+// Main: configures how many worker slots PortSkinQueueWake signals
+void PortSkinQueueSetActiveWorkers(PortSkinQueue *queue, int count);
+// Main: wakes one worker slot or all active worker slots without publishing a job
 void PortSkinQueueWakeWorker(PortSkinQueue *queue, int worker);
 void PortSkinQueueWake(PortSkinQueue *queue);
 // Worker: claims the first queued job, -1 if none

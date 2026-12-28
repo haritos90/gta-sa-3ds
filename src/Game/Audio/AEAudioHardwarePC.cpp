@@ -38,6 +38,52 @@ static Int16 *sLastLengthsDst;
 static Int16 *sLastLoopsDst;
 static bool sLengthsCopyDirty = true;
 static bool sLoopsCopyDirty = true;
+static long int sCachedChannelPlayTime[AE_NUM_PHYSICAL_CHANNELS];
+static uint64_t sChannelPlayTimeValidMask = 0;
+static uint64_t sChannelPlayTimeDirtyMask = ~0ULL;
+
+struct GainDbCache
+{
+    bool valid;
+    float gain;
+    bool silent;
+    float db;
+};
+static GainDbCache sMusicDbCache = {false, 0.0f, true, AE_VOLUME_SILENT};
+static GainDbCache sFxDbCache = {false, 0.0f, true, AE_VOLUME_SILENT};
+static GainDbCache sStreamDbCache = {false, 0.0f, true, AE_VOLUME_SILENT};
+static GainDbCache sNonStreamDbCache = {false, 0.0f, true, AE_VOLUME_SILENT};
+
+static inline float CachedGainToDb(GainDbCache &cache, float gain, bool &outSilent)
+{
+    if (!cache.valid || cache.gain != gain)
+    {
+        cache.valid = true;
+        cache.gain = gain;
+        if (gain <= 0.0f)
+        {
+            cache.silent = true;
+            cache.db = AE_VOLUME_SILENT;
+        }
+        else
+        {
+            cache.silent = false;
+            cache.db = (gain == 1.0f) ? 0.0f : (CAEAudioUtility::AudioLog10(gain) * 20.0f);
+        }
+    }
+    outSilent = cache.silent;
+    return cache.db;
+}
+
+static void ResetAudioHardwareCaches()
+{
+    sChannelPlayTimeValidMask = 0;
+    sChannelPlayTimeDirtyMask = ~0ULL;
+    sMusicDbCache.valid = false;
+    sFxDbCache.valid = false;
+    sStreamDbCache.valid = false;
+    sNonStreamDbCache.valid = false;
+}
 
 extern void AEBankLoaderMarkVirtualChannelDirty(UInt16 VirtualChannel);
 extern void AEBankLoaderMarkAllVirtualChannelsDirty();
@@ -240,6 +286,7 @@ void CAEAudioHardware::Terminate()
     sLastLoopsDst = NULL;
     sLengthsCopyDirty = true;
     sLoopsCopyDirty = true;
+    ResetAudioHardwareCaches();
     AEBankLoaderMarkAllVirtualChannelsDirty();
 #endif
     ClearBeatHeaderCache();
@@ -351,6 +398,10 @@ void CAEAudioHardware::PlaySound(Int16 ClientHandle, UInt16 Channel, UInt16 Soun
 
                     m_nRequestedChannelSoundFlagsList[ClientHandle + Channel] = SoundFlags;
                     m_pPhysicalAudioChannels[channel]->SetFlags(SoundFlags);
+#ifdef PLATFORM_3DS
+                    sChannelPlayTimeDirtyMask |= (1ULL << channel);
+                    sChannelPlayTimeValidMask &= ~(1ULL << channel);
+#endif
                 }
             }
         }
@@ -377,8 +428,18 @@ void CAEAudioHardware::GetChannelPlayTimes(Int16 ClientHandle, Int16 *pPlayTimes
     if (pPlayTimes)
     {
         for (UInt32 i = firstChannel; i < firstChannel + numChannels; i++)
-            pPlayTimes[idx++] = m_pPhysicalAudioChannels[i] ? (UInt16)m_pPhysicalAudioChannels[i]->GetPlayTime()
-                                                            : (UInt16)-1;
+        {
+            long int playTime = m_pPhysicalAudioChannels[i] ? m_pPhysicalAudioChannels[i]->GetPlayTime() : -1;
+            pPlayTimes[idx++] = (UInt16)playTime;
+#ifdef PLATFORM_3DS
+            if (i < AE_NUM_PHYSICAL_CHANNELS)
+            {
+                sCachedChannelPlayTime[i] = playTime;
+                sChannelPlayTimeValidMask |= (1ULL << i);
+                sChannelPlayTimeDirtyMask &= ~(1ULL << i);
+            }
+#endif
+        }
     }
 }
 
@@ -408,8 +469,16 @@ void CAEAudioHardware::StopSound(Int16 ClientHandle, UInt16 Channel)
 {
     if (ClientHandle >= 0 && Channel < m_ClientChannelAllocationList[ClientHandle])
     {
-        if (m_pPhysicalAudioChannels[ClientHandle + Channel])
-            m_pPhysicalAudioChannels[ClientHandle + Channel]->Stop();
+        UInt16 ch = ClientHandle + Channel;
+        if (m_pPhysicalAudioChannels[ch])
+            m_pPhysicalAudioChannels[ch]->Stop();
+#ifdef PLATFORM_3DS
+        if (ch < AE_NUM_PHYSICAL_CHANNELS)
+        {
+            sChannelPlayTimeDirtyMask |= (1ULL << ch);
+            sChannelPlayTimeValidMask &= ~(1ULL << ch);
+        }
+#endif
     }
 }
 
@@ -460,7 +529,16 @@ void CAEAudioHardware::RescaleChannelVolumes()
             continue;
         }
 #endif
+#ifdef PLATFORM_3DS
+        long int playTime;
+        const uint64_t chBit = (Channel < AE_NUM_PHYSICAL_CHANNELS) ? (1ULL << Channel) : 0ULL;
+        if (chBit && (sChannelPlayTimeValidMask & chBit) && !(sChannelPlayTimeDirtyMask & chBit))
+            playTime = sCachedChannelPlayTime[Channel];
+        else
+            playTime = pChan->GetPlayTime();
+#else
         long int playTime = pChan ? pChan->GetPlayTime() : -1;
+#endif
         channelPlayTime[Channel] = playTime;
         if (playTime != -1)
         {
@@ -582,25 +660,17 @@ void CAEAudioHardware::RescaleChannelVolumes()
     const float compOffsetDb =
         compSilent ? AE_VOLUME_SILENT : (compScale >= 1.0f ? 0.0f : CAEAudioUtility::AudioLog10(compScale) * 20.0f);
     const float musicGain = m_fMusicMasterScalingFactor * m_fMusicFaderScalingFactor;
-    const bool musicSilent = musicGain <= 0.0f;
-    const float musicOffsetDb =
-        musicSilent ? AE_VOLUME_SILENT : (musicGain == 1.0f ? 0.0f : CAEAudioUtility::AudioLog10(musicGain) * 20.0f);
+    bool musicSilent = false;
+    const float musicOffsetDb = CachedGainToDb(sMusicDbCache, musicGain, musicSilent);
     const float fxGain = m_fEffectsMasterScalingFactor * m_fEffectsFaderScalingFactor;
-    const bool fxSilent = fxGain <= 0.0f;
-    const float fxOffsetDb =
-        fxSilent ? AE_VOLUME_SILENT : (fxGain == 1.0f ? 0.0f : CAEAudioUtility::AudioLog10(fxGain) * 20.0f);
-    const bool streamSilent = m_fStreamFaderScalingFactor <= 0.0f;
-    const float streamOffsetDb = streamSilent
-                                     ? AE_VOLUME_SILENT
-                                     : (m_fStreamFaderScalingFactor == 1.0f
-                                            ? 0.0f
-                                            : CAEAudioUtility::AudioLog10(m_fStreamFaderScalingFactor) * 20.0f);
-    const bool nonStreamSilent = m_fNonStreamFaderScalingFactor <= 0.0f;
-    const float nonStreamOffsetDb = nonStreamSilent
-                                        ? AE_VOLUME_SILENT
-                                        : (m_fNonStreamFaderScalingFactor == 1.0f
-                                               ? 0.0f
-                                               : CAEAudioUtility::AudioLog10(m_fNonStreamFaderScalingFactor) * 20.0f);
+    bool fxSilent = false;
+    const float fxOffsetDb = CachedGainToDb(sFxDbCache, fxGain, fxSilent);
+    bool streamSilent = false;
+    const float streamOffsetDb = CachedGainToDb(sStreamDbCache, m_fStreamFaderScalingFactor, streamSilent);
+    bool nonStreamSilent = false;
+    const float nonStreamOffsetDb = CachedGainToDb(sNonStreamDbCache, m_fNonStreamFaderScalingFactor, nonStreamSilent);
+
+    sChannelPlayTimeValidMask = 0;
 
     for (Channel = 0; Channel < m_nNumAudioChannels; Channel++)
     {
@@ -1070,6 +1140,7 @@ Bool8 CAEAudioHardware::Initialise()
     sLastLoopsDst = NULL;
     sLengthsCopyDirty = true;
     sLoopsCopyDirty = true;
+    ResetAudioHardwareCaches();
     AEBankLoaderMarkAllVirtualChannelsDirty();
 #endif
     m_pBankLoader = new CAEMP3BankLoader;

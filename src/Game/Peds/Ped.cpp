@@ -99,9 +99,11 @@
 #include "stream_counters_3ds.h"
 #include "update_stage_3ds.h"
 #include "vfx_settings_3ds.h"
+#include <float.h>
+#include <math.h>
 #include <stdio.h>
 
-// Per-ped side table for staggered pose updates, heading cache, and flamethrower loop state.
+// Per-ped side table for staggered pose updates, dry-land buoyancy cache, heading cache, and flamethrower loop state.
 struct PortPedCacheEntry
 {
     CPed *ped;
@@ -111,10 +113,16 @@ struct PortPedCacheEntry
     float lastHeading;
     float lastCos;
     float lastSin;
+    int16 drySecX;
+    int16 drySecY;
+    float drySafeZ;
+    float dryWave;
+    uint32 dryWaterGen;
     uint8 hasBoneMat;
     uint8 noNodeFrames;
     uint8 hasHeading;
     uint8 flameLoopActive;
+    uint8 hasDryCache;
 };
 static PortPedCacheEntry s_pedCache[NUM_PEDS];
 
@@ -133,6 +141,7 @@ static inline void PortResetPedCacheSlot(int32 slot, CPed *pPed)
     pc.noNodeFrames = 0;
     pc.hasHeading = 0;
     pc.flameLoopActive = 0;
+    pc.hasDryCache = 0;
 }
 
 static inline void PortInvalidatePedCaches(CPed *pPed)
@@ -167,9 +176,47 @@ static inline void PortSetPedHeadingIfChanged(CPed *pPed, float fHeading)
     pPed->SetHeading(fHeading);
 }
 
-// Stagger distant NPC animation pose evaluation on Old 3DS while keeping root velocity live.
+// Stagger distant NPC animation pose evaluation while keeping root velocity live.
 void CPed::PortUpdateAnim(bool bAllowStagger)
 {
+    if (!IsPlayer() && m_pRwObject && RwObjectGetType(m_pRwObject) == rpCLUMP)
+    {
+        if (GetCharCreatedBy() != MISSION_CHAR && m_nPedFlags.bInVehicle && m_pMyVehicle &&
+            m_pMyVehicle->GetBaseVehicleType() != VEHICLE_TYPE_BIKE &&
+            m_pMyVehicle->GetVehicleType() != VEHICLE_TYPE_QUADBIKE &&
+            m_pMyVehicle->GetBaseVehicleType() != VEHICLE_TYPE_BOAT &&
+            !m_pMyVehicle->IsOpenTopCar() && m_pMyVehicle->GetStatus() != STATUS_WRECKED &&
+            TheCamera.pTargetEntity != this)
+        {
+            const float maxDist = 25.0f * TheCamera.LODDistMultiplier;
+            const float distSqr = (TheCamera.GetPosition() - GetPosition()).MagnitudeSqr();
+            if (distSqr > maxDist * maxDist &&
+                !GetPedIntelligence()->FindTaskActiveByType(CTaskTypes::TASK_COMPLEX_LEAVE_CAR) &&
+                !GetPedIntelligence()->FindTaskActiveByType(
+                    CTaskTypes::TASK_COMPLEX_CAR_SLOW_BE_DRAGGED_OUT_AND_STAND_UP))
+            {
+                m_nFlags.bDontUpdateHierarchy = false;
+                if (RpAnimBlendClumpGetFirstAssociation((RpClump *)m_pRwObject))
+                {
+                    PORT_UPDATE_COUNT(PORT_UPDATE_COUNT_ANIM_ACTIVE);
+                    RpAnimBlendClumpUpdateAnimations((RpClump *)m_pRwObject, CTimer::GetTimeStepInSeconds(), false);
+                }
+                return;
+            }
+        }
+
+        if (PortStreamOldLimitsActive() && m_nFlags.bOffscreen)
+        {
+            m_nFlags.bDontUpdateHierarchy = false;
+            if (RpAnimBlendClumpGetFirstAssociation((RpClump *)m_pRwObject))
+            {
+                PORT_UPDATE_COUNT(PORT_UPDATE_COUNT_ANIM_ACTIVE);
+                RpAnimBlendClumpUpdateAnimations((RpClump *)m_pRwObject, CTimer::GetTimeStepInSeconds(), false);
+            }
+            return;
+        }
+    }
+
     if (bAllowStagger && PortStreamOldLimitsActive() && !IsPlayer() && m_pRwObject &&
         !m_nPedFlags.bUpdateMatricesRequired && m_wobble <= 0.0f && RwObjectGetType(m_pRwObject) == rpCLUMP)
     {
@@ -186,10 +233,10 @@ void CPed::PortUpdateAnim(bool bAllowStagger)
                 const float dz = pos.z - camPos.z;
                 const float distSqr = dx * dx + dy * dy + dz * dz;
                 uint32 period = 1;
-                if (distSqr > 32.0f * 32.0f)
+                if (distSqr > 36.0f * 36.0f)
+                    period = 4;
+                else if (distSqr > 20.0f * 20.0f)
                     period = 3;
-                else if (distSqr > 18.0f * 18.0f)
-                    period = 2;
                 else if (m_nPedFlags.bInVehicle && m_pMyVehicle &&
                          m_pMyVehicle->GetVehicleType() == VEHICLE_TYPE_CAR && !m_pMyVehicle->IsOpenTopCar() &&
                          distSqr > 10.0f * 10.0f)
@@ -265,6 +312,21 @@ static const float PED_SLOPE_PITCH_RATE = 0.75f;
 extern const float PED_SLOPE_PITCH_RATE_SLOW;
 const float PED_SLOPE_PITCH_RATE_SLOW = 0.9f;
 static const float PED_SLOPE_RETURN_RATE = 0.9f;
+#ifdef PLATFORM_3DS
+static float PortSlopeReturnRatePow(float timeStep)
+{
+    static bool sValid = false;
+    static float sLastStep = 0.0f;
+    static float sLastRate = 1.0f;
+    if (!sValid || sLastStep != timeStep)
+    {
+        sValid = true;
+        sLastStep = timeStep;
+        sLastRate = CMaths::Pow(PED_SLOPE_RETURN_RATE, timeStep);
+    }
+    return sLastRate;
+}
+#endif
 static const float PED_HEADING_RATE_ACCEL_MIN = 0.1f;
 static const float PED_HEADING_RATE_ACCEL_ADD = 0.1f;
 // the DWARF's tweak value, declared before UpdatePosition
@@ -1591,7 +1653,11 @@ void CPed::CalculateNewVelocity()
         {
             // a double 0: PC compares the slope angle with a qword, where Android's text has 0.0f
             if (m_ik.GetSlopeAngle() != 0.0 || m_ik.GetSlopeRollAngle() != 0.0f)
+#ifdef PLATFORM_3DS
+                fRate = PortSlopeReturnRatePow(CTimer::GetTimeStep());
+#else
                 fRate = CMaths::Pow(PED_SLOPE_RETURN_RATE, CTimer::GetTimeStep());
+#endif
 
             if (CMaths::Abs(m_ik.GetSlopeAngle()) > 0.01f)
                 m_ik.SetSlopeAngle(m_ik.GetSlopeAngle() * fRate);
@@ -1608,7 +1674,11 @@ void CPed::CalculateNewVelocity()
     {
         if (CMaths::Abs(m_ik.GetSlopeRollAngle()) > 0.02f)
         {
+#ifdef PLATFORM_3DS
+            float fRate = PortSlopeReturnRatePow(CTimer::GetTimeStep());
+#else
             float fRate = CMaths::Pow(PED_SLOPE_RETURN_RATE, CTimer::GetTimeStep());
+#endif
             m_ik.SetSlopeRollAngle(m_ik.GetSlopeRollAngle() * fRate);
         }
         m_ik.SetSlopeRollAngle(0.0f);
@@ -1855,10 +1925,66 @@ void CPed::ProcessBuoyancy()
     const bool bUseSkip = PortPedSkipEnabled();
     const bool bCheckSkip = PortPedSkipCheck();
     bool bCanSkip = false;
-    if (bUseSkip && !m_nPhysicalFlags.bIsInWater && !m_nPhysicalFlags.bForceFullWaterCheck &&
-        CWaterLevel::PortIsDryForPed(GetPosition(), false, false, false) && !GetPedIntelligence()->GetTaskSwim())
+    const int32 drySlot = PortGetPedCacheSlot(this);
+    if (m_nPhysicalFlags.bIsInWater || m_nPhysicalFlags.bForceFullWaterCheck)
     {
-        bCanSkip = true;
+        if (drySlot >= 0 && s_pedCache[drySlot].ped == this)
+            s_pedCache[drySlot].hasDryCache = 0;
+    }
+    else if (bUseSkip)
+    {
+        const CVector &pos = GetPosition();
+        const float curWave = CWeather::Wavyness;
+        bool bDryRegion = false;
+        bool bCacheHit = false;
+        if (drySlot >= 0 && pos.x >= -WORLD_HALF_SIZE && pos.x < WORLD_HALF_SIZE && pos.y >= -WORLD_HALF_SIZE &&
+            pos.y < WORLD_HALF_SIZE)
+        {
+            const int32 sx = SECTOR_FROM_COORD(pos.x);
+            const int32 sy = SECTOR_FROM_COORD(pos.y);
+            PortPedCacheEntry &pc = s_pedCache[drySlot];
+            if (pc.ped == this && pc.hasDryCache && pc.drySecX == (int16)sx && pc.drySecY == (int16)sy)
+            {
+                int16_t ceilZ = 0;
+                uint32 waterGen = 0;
+                if (CWaterLevel::PortGetDryCeilingForPed(pos, &ceilZ, &waterGen) && waterGen == pc.dryWaterGen &&
+                    (pc.drySafeZ == -FLT_MAX ||
+                     (curWave >= -1.0f && curWave <= 1.0f && fabsf(curWave) <= fabsf(pc.dryWave) &&
+                      pos.z > pc.drySafeZ)))
+                {
+                    bDryRegion = true;
+                    bCacheHit = true;
+                }
+            }
+            if (!bCacheHit)
+            {
+                int16_t ceilZ = 0;
+                uint32 waterGen = 0;
+                if (CWaterLevel::PortGetDryCeilingForPed(pos, &ceilZ, &waterGen) &&
+                    PortPedIsDryForBuoyancy(pos.x, pos.y, pos.z, curWave, false, false, false, ceilZ))
+                {
+                    bDryRegion = true;
+                    if (pc.ped != this)
+                        PortResetPedCacheSlot(drySlot, this);
+                    pc.drySecX = (int16)sx;
+                    pc.drySecY = (int16)sy;
+                    pc.drySafeZ = (ceilZ == PORT_PED_WATER_NO_CELL) ? -FLT_MAX : (float)ceilZ;
+                    pc.dryWave = curWave;
+                    pc.dryWaterGen = waterGen;
+                    pc.hasDryCache = 1;
+                }
+                else if (pc.ped == this)
+                {
+                    pc.hasDryCache = 0;
+                }
+            }
+        }
+        else if (drySlot >= 0 && s_pedCache[drySlot].ped == this)
+        {
+            s_pedCache[drySlot].hasDryCache = 0;
+        }
+        if (bDryRegion && !GetPedIntelligence()->GetTaskSwim())
+            bCanSkip = true;
     }
     PORT_PED_SKIP_COUNT(PORT_PED_SKIP_BUOYANCY, bCanSkip);
     if (bCanSkip && !bCheckSkip)
@@ -2551,6 +2677,19 @@ int32 CPed::ProcessEntityCollision(CEntity *pEntity, CColPoint *aColPoints)
                 fHurtSpdVert = FALL_HURT_SPEED_V * 1.5f;
             }
 
+#ifdef PLATFORM_3DS
+            CAnimBlendAssociation *pAnim = NULL;
+            if (!GetWasStanding())
+            {
+                pAnim = RpAnimBlendClumpGetAssociation((RpClump *)m_pRwObject, ANIM_STD_FALL);
+                if (pAnim == NULL)
+                {
+                    pAnim = RpAnimBlendClumpGetAssociation((RpClump *)m_pRwObject, ANIM_STD_FALL_COLLAPSE);
+                    if (pAnim && pAnim->GetCurrentTime() > FALL_COLLAPSE_LANDING_TIME)
+                        pAnim = NULL;
+                }
+            }
+#else
             CAnimBlendAssociation *pAnim = RpAnimBlendClumpGetAssociation((RpClump *)m_pRwObject, ANIM_STD_FALL);
             // A fix of PC's own frame-rate dependence (#4956, GTA_FIXES: the wiki's Fixes page). Landing after a long
             // fall, with the fall anim on, costs 15 below. CTaskSimpleInAir ends 0.3 m above the ground, and the
@@ -2566,6 +2705,7 @@ int32 CPed::ProcessEntityCollision(CEntity *pEntity, CColPoint *aColPoints)
                 if (pAnim && pAnim->GetCurrentTime() > FALL_COLLAPSE_LANDING_TIME)
                     pAnim = NULL;
             }
+#endif
 
             CVector vecLandSpeed = m_vecMoveSpeed;
             if (pEntity->GetIsPhysical())
@@ -4010,6 +4150,37 @@ void CPed::PreRenderAfterTest()
 {
     PORT_UPDATE_PART_SCOPE(PORT_UPDATE_PRE_PED);
 #ifdef PLATFORM_3DS
+    if (m_nPedFlags.bInVehicle && m_pMyVehicle && !IsPlayer() &&
+        m_pMyVehicle->GetBaseVehicleType() != VEHICLE_TYPE_BIKE &&
+        m_pMyVehicle->GetVehicleType() != VEHICLE_TYPE_QUADBIKE &&
+        m_pMyVehicle->GetStatus() != STATUS_WRECKED && TheCamera.pTargetEntity != this)
+    {
+        bool bRenderCulled =
+            (m_nPedFlags.bDontRender != 0) ||
+            (!m_nFlags.bIsVisible && (!CMirrors::bRenderingReflection ||
+                                      CMirrors::TypeOfMirror == CMirrors::MIRTYPE_FLOOR)) ||
+            (m_nPedFlags.bRenderPedInCar == 0);
+        if (!bRenderCulled)
+        {
+            const float maxDist =
+                (m_pMyVehicle->GetBaseVehicleType() == VEHICLE_TYPE_BOAT ? 40.0f : 25.0f) *
+                TheCamera.LODDistMultiplier;
+            const float distSqr = (TheCamera.GetPosition() - GetPosition()).MagnitudeSqr();
+            if (distSqr > maxDist * maxDist)
+                bRenderCulled = true;
+        }
+        if (bRenderCulled &&
+            !GetPedIntelligence()->FindTaskActiveByType(CTaskTypes::TASK_COMPLEX_LEAVE_CAR) &&
+            !GetPedIntelligence()->FindTaskActiveByType(CTaskTypes::TASK_COMPLEX_DRAG_PED_FROM_CAR) &&
+            !GetPedIntelligence()->FindTaskActiveByType(
+                CTaskTypes::TASK_COMPLEX_CAR_SLOW_BE_DRAGGED_OUT_AND_STAND_UP))
+        {
+            m_lightingFromCollision = m_pMyVehicle->m_lightingFromCollision;
+            m_nPedFlags.bCalledPreRender = false;
+            return;
+        }
+    }
+
     const int32 cacheSlot = PortGetPedCacheSlot(this);
     bool bPoseSkipped = false;
     if (cacheSlot >= 0)
@@ -4020,7 +4191,7 @@ void CPed::PreRenderAfterTest()
     }
     // Skip procedural lean updates during code pauses because bone transforms are not reset:
     // - These helpers rotate bones incrementally per drawn frame, compounding during pause.
-    if (!CTimer::m_CodePause)
+    if (!CTimer::m_CodePause && !(m_nPedFlags.bInVehicle && GetPedState() == PED_DRIVING))
     {
 #endif
     if (GetPedIntelligence()->GetTaskSwim())

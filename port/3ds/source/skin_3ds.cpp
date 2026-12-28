@@ -848,8 +848,10 @@ bool StartWorker2()
     if (!worker2Thread) {
         PortMemoryWorkerStackCancel(&worker2Watermark);
         PortMemoryWorkerStackFree(GTASA_3DS_SKIN_STACK_SIZE);
+        PortSkinQueueSetActiveWorkers(&queue, 1);
         return false;
     }
+    PortSkinQueueSetActiveWorkers(&queue, __atomic_load_n(&workerCtrl.core3Enabled, __ATOMIC_ACQUIRE) ? 2 : 1);
     return true;
 }
 
@@ -900,6 +902,7 @@ bool StartWorker()
 #endif
     core0Jobs.joinAtDraw = PortTestSkinJoinDrawRequested();
     workerState = WORKER_RUNNING;
+    PortSkinQueueSetActiveWorkers(&queue, 1);
     if (core3Wanted)
         StartWorker2();
 #ifdef GTASA_3DS_TEST_HARNESS
@@ -944,11 +947,17 @@ SkinJob *FindCameraBoneJob(const RpSkin *skin, const RpHAnimHierarchy *hierarchy
     return NULL;
 }
 
+struct ClumpJobBatch {
+    int slots[PORT_SKIN_QUEUE_JOBS];
+    int count;
+};
+
 // One skinned atomic of a drawn clump
 // - bones copied now; later writes cannot race
 // - no slot, bone room or ring: skinned inline
-RpAtomic *QueueAtomic(RpAtomic *atomic, void *)
+RpAtomic *QueueAtomic(RpAtomic *atomic, void *userData)
 {
+    ClumpJobBatch *batch = (ClumpJobBatch *)userData;
     if (!(RpAtomicGetFlags(atomic) & rpATOMICRENDER))
         return atomic;
     RpGeometry *geometry = RpAtomicGetGeometry(atomic);
@@ -1006,7 +1015,10 @@ RpAtomic *QueueAtomic(RpAtomic *atomic, void *)
 #endif
         core0Jobs.joinedMask &= ~(1u << index);
         core0Jobs.flushedMask |= 1u << index;
-        PortSkinQueuePublish(&queue, index);
+        if (batch && batch->count < PORT_SKIN_QUEUE_JOBS)
+            batch->slots[batch->count++] = index;
+        else
+            PortSkinQueuePublish(&queue, index);
         core0Jobs.jobLog.jobs++;
         return atomic;
     }
@@ -1057,7 +1069,10 @@ RpAtomic *QueueAtomic(RpAtomic *atomic, void *)
 #endif
     core0Jobs.joinedMask &= ~(1u << index);
     core0Jobs.flushedMask &= ~(1u << index);
-    PortSkinQueuePublish(&queue, index);
+    if (batch && batch->count < PORT_SKIN_QUEUE_JOBS)
+        batch->slots[batch->count++] = index;
+    else
+        PortSkinQueuePublish(&queue, index);
     core0Jobs.jobLog.jobs++;
     return atomic;
 }
@@ -1481,8 +1496,13 @@ bool PortSkinJobsBegin()
 
 void PortSkinJobsAddClump(RpClump *clump)
 {
-    if (core0Jobs.batchOpen && clump)
-        RpClumpForAllAtomics(clump, QueueAtomic, NULL);
+    if (!core0Jobs.batchOpen || !clump)
+        return;
+    ClumpJobBatch batch;
+    batch.count = 0;
+    RpClumpForAllAtomics(clump, QueueAtomic, &batch);
+    if (batch.count > 0)
+        PortSkinQueuePublishBatch(&queue, batch.slots, batch.count);
 }
 
 void PortSkinJobsQueued()
@@ -1595,14 +1615,17 @@ bool PortSkinSetCore3Enabled(bool enabled)
 {
     core3Wanted = enabled;
     __atomic_store_n(&workerCtrl.core3Enabled, enabled, __ATOMIC_SEQ_CST);
-    if (!enabled)
+    if (!enabled) {
+        PortSkinQueueSetActiveWorkers(&queue, 1);
         return true;
+    }
     if (workerState == WORKER_UNTRIED && !StartWorker())
         return false;
     if (workerState == WORKER_RUNNING && !worker2Thread)
         StartWorker2();
     if (worker2Thread)
         PortSkinQueueWakeWorker(&queue, 1);
+    PortSkinQueueSetActiveWorkers(&queue, worker2Thread ? PORT_SKIN_WORKERS : 1);
     return worker2Thread != NULL;
 }
 
@@ -1747,7 +1770,8 @@ void PortSkinShutdown(void)
             PortSkinPauseRelease(workerCtrl.pause[w]);
             LightEvent_Signal(&workerCtrl.resumeEvent[w].event);
         }
-        PortSkinQueueWake(&queue);
+        for (int w = 0; w < PORT_SKIN_WORKERS; w++)
+            PortSkinQueueWakeWorker(&queue, w);
         if (worker2Thread) {
             PortThreadFreeEnded(worker2Thread, worker2Handle);
             worker2Thread = NULL;

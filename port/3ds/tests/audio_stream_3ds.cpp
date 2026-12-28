@@ -482,6 +482,10 @@ void CAESmoothFadeThread::SetBufferVolume(IDirectSoundBuffer *buffer, float volu
     if (buffer)
         buffer->SetVolume((LONG)(volume * 100.0f));
 }
+void CAESmoothFadeThread::PortSetStaticBufferVolume(IDirectSoundBuffer *buffer, float volume)
+{
+    SetBufferVolume(buffer, volume);
+}
 uint64 CAEAudioUtility::GetCurrentTimeInMilliseconds() { return currentTimeMs; }
 Int32 CAEAudioUtility::ConvertFromBytesToMS(UInt32 bytes, UInt32 rate, UInt16 channels)
 {

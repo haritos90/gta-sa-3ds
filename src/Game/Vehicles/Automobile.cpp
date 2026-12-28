@@ -2859,7 +2859,32 @@ void CAutomobile::ProcessBuoyancy()
     // calls PC's out-of-line CRGBA::CRGBA(r, g, b, a) (7170c0), and PC's function makes no such call, so PC's source
     // didn't have them
 
+#ifdef PLATFORM_3DS
+    bool bSkipBuoyancy = false;
+    if (!m_nPhysicalFlags.bForceFullWaterCheck && !m_nPhysicalFlags.bIsInWater && !m_nVehicleFlags.bIsDrowning)
+    {
+        CVector boundCentre;
+        float boundRadius;
+        PortFetchBoundSphere(boundCentre, boundRadius);
+        if (boundRadius <= 8.0f)
+        {
+            const int32 sx = SECTOR_FROM_COORD(boundCentre.x);
+            const int32 sy = SECTOR_FROM_COORD(boundCentre.y);
+            if (SECTOR_FROM_COORD(boundCentre.x - boundRadius) == sx &&
+                SECTOR_FROM_COORD(boundCentre.x + boundRadius) == sx &&
+                SECTOR_FROM_COORD(boundCentre.y - boundRadius) == sy &&
+                SECTOR_FROM_COORD(boundCentre.y + boundRadius) == sy)
+            {
+                CVector probePos(boundCentre.x, boundCentre.y, boundCentre.z - boundRadius);
+                if (CWaterLevel::PortIsDryForPed(probePos, false, false, false))
+                    bSkipBuoyancy = true;
+            }
+        }
+    }
+    if (!bSkipBuoyancy && mod_Buoyancy.ProcessBuoyancy(this, m_fBuoyancyConstant, &CentreOfBuoyancy, &BuoyancyForce))
+#else
     if (mod_Buoyancy.ProcessBuoyancy(this, m_fBuoyancyConstant, &CentreOfBuoyancy, &BuoyancyForce))
+#endif
     {
         if (GetVehicleType() == VEHICLE_TYPE_PLANE && m_vecMoveSpeed.z < -1.0f)
         {
@@ -3996,6 +4021,27 @@ bool CAutomobile::ProcessAI(uint32 &nProcContFlags)
     if (AutoPilot.RecordingNumber >= 0 && !CVehicleRecording::bUseCarAI[AutoPilot.RecordingNumber])
         return false;
 
+#ifdef PLATFORM_3DS
+    if (FindPlayerVehicle() && this != FindPlayerVehicle() &&
+        FindPlayerPed()->GetWantedLevel() > WANTED_LEVEL3 &&
+        (AutoPilot.Mission == CAutoPilot::MISSION_RAMPLAYER_FARAWAY ||
+         AutoPilot.Mission == CAutoPilot::MISSION_BLOCKPLAYER_FARAWAY ||
+         AutoPilot.Mission == CAutoPilot::MISSION_RAMPLAYER_CLOSE ||
+         AutoPilot.Mission == CAutoPilot::MISSION_BLOCKPLAYER_CLOSE))
+    {
+        const float playerSpeedSqr = FindPlayerSpeed().MagnitudeSqr();
+        if (playerSpeedSqr > 0.3f * 0.3f)
+        {
+            nProcContFlags |= PROCCONT_EXTRA_GRIP;
+
+            if ((playerSpeedSqr > 0.4f * 0.4f && m_vecMoveSpeed.MagnitudeSqr() < 0.3f * 0.3f) ||
+                (GetPosition() - FindPlayerCoors()).MagnitudeSqr() > 50.0f * 50.0f)
+            {
+                nProcContFlags |= PROCCONT_MORE_GRIP;
+            }
+        }
+    }
+#else
     if (FindPlayerVehicle() && this != FindPlayerVehicle() &&
         FindPlayerPed()->GetWantedLevel() > WANTED_LEVEL3 &&
         (AutoPilot.Mission == CAutoPilot::MISSION_RAMPLAYER_FARAWAY ||
@@ -4012,6 +4058,7 @@ bool CAutomobile::ProcessAI(uint32 &nProcContFlags)
             nProcContFlags |= PROCCONT_MORE_GRIP;
         }
     }
+#endif
     else if (GetModelIndex() == MODEL_RCBANDIT && GetStatus() != STATUS_PLAYER_REMOTE)
     {
         nProcContFlags |= PROCCONT_EXTRA_GRIP;
@@ -5268,8 +5315,28 @@ void CAutomobile::PreRender()
                 uint32 nWheelParticleFlags;
 
                 // AddSingleWheelParticles' flags (Vehicle.h's WHEEL_PARTICLES_*)
+#ifdef PLATFORM_3DS
+                const bool bDefaultWheelNoOp =
+                    !CWeather::IsRaining() && CWeather::WetRoads <= 0.0f &&
+                    !m_nPhysicalFlags.bForceFullWaterCheck && !m_nVehicleFlags.bAlwaysSkidMarks &&
+                    !g_surfaceInfos.IsWater(SURFACE_TYPE_DEFAULT) &&
+                    !g_surfaceInfos.MakesCarDirty(SURFACE_TYPE_DEFAULT) &&
+                    !g_surfaceInfos.MakesCarClean(SURFACE_TYPE_DEFAULT) &&
+                    !g_surfaceInfos.IsSand(SURFACE_TYPE_DEFAULT) &&
+                    !g_surfaceInfos.CreatesWheelGrass(SURFACE_TYPE_DEFAULT) &&
+                    !g_surfaceInfos.CreatesWheelGravel(SURFACE_TYPE_DEFAULT) &&
+                    !g_surfaceInfos.CreatesWheelMud(SURFACE_TYPE_DEFAULT) &&
+                    !g_surfaceInfos.CreatesWheelDust(SURFACE_TYPE_DEFAULT) &&
+                    !g_surfaceInfos.CreatesWheelSand(SURFACE_TYPE_DEFAULT);
+#endif
                 for (int32 i = 0; i < MAX_WHEELS; i++)
                 {
+#ifdef PLATFORM_3DS
+                    if (bDefaultWheelNoOp && m_aWheelState[i] == WS_ROLLING &&
+                        m_aWheelColPoints[i].GetSurfaceTypeB() == SURFACE_TYPE_DEFAULT &&
+                        !bWheelBloody[i] && !bMoreSkidMarks[i] && Damage.GetWheelStatus(i) != DT_WHEEL_BURST)
+                        continue;
+#endif
                     nWheelParticleFlags = 0;
                     if ((i == FRONT_LEFT_WHEEL || i == FRONT_RIGHT_WHEEL) && bDoFrontSkidSmoke == false)
                         nWheelParticleFlags |= WHEEL_PARTICLES_NO_SKID;

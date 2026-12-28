@@ -58,6 +58,7 @@
 #include <stdio.h>
 #include "../Core/ModelIds.h"
 #ifdef PLATFORM_3DS
+#include "WaterLevel.h"
 #include "update_stage_3ds.h"
 #else
 #define PORT_COLL_SCOPE(stage)
@@ -804,6 +805,31 @@ void CBike::ReduceHornCounter()
 // Android's, with the time step's floor compared the other way round and the mass ratio divided before the 1.05f
 void CBike::ProcessBuoyancy()
 {
+#ifdef PLATFORM_3DS
+    if (!m_nPhysicalFlags.bIsInWater && !m_nPhysicalFlags.bForceFullWaterCheck)
+    {
+        CVector boundCentre;
+        float boundRadius;
+        PortFetchBoundSphere(boundCentre, boundRadius);
+        if (boundRadius <= 4.0f)
+        {
+            const int32 sx = SECTOR_FROM_COORD(boundCentre.x);
+            const int32 sy = SECTOR_FROM_COORD(boundCentre.y);
+            if (SECTOR_FROM_COORD(boundCentre.x - boundRadius) == sx &&
+                SECTOR_FROM_COORD(boundCentre.x + boundRadius) == sx &&
+                SECTOR_FROM_COORD(boundCentre.y - boundRadius) == sy &&
+                SECTOR_FROM_COORD(boundCentre.y + boundRadius) == sy)
+            {
+                CVector probePos(boundCentre.x, boundCentre.y, boundCentre.z - boundRadius);
+                if (CWaterLevel::PortIsDryForPed(probePos, false, false, false))
+                {
+                    m_nVehicleFlags.bIsDrowning = false;
+                    return;
+                }
+            }
+        }
+    }
+#endif
     CVector CentreOfBuoyancy;
     CVector BuoyancyForce;
 

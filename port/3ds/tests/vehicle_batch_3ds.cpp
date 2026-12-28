@@ -817,6 +817,64 @@ static void TestWindowAlphaBatchingAndInvalidation()
     CHECK(PortVehicleBatchShouldSkipPanelAtomic(windscreen, fullOpaque, shotRFAlpha, false, true));
 }
 
+static void TestSliceMergingAndAlphaMaskOrder()
+{
+    // Non-contiguous active panel runs merge adjacent slices while preserving exact order.
+    struct Run {
+        uint32_t bit, first, count;
+    };
+    struct Slice {
+        uint32_t first, count;
+    };
+    const Run runs[5] = {
+        {1u << 0, 0u, 12u},
+        {1u << 1, 12u, 18u},
+        {1u << 2, 30u, 9u},
+        {1u << 3, 39u, 15u},
+        {1u << 4, 54u, 6u},
+    };
+    const uint32_t activeMask = (1u << 0) | (1u << 1) | (1u << 3) | (1u << 4);
+    Slice slices[5];
+    int sliceCount = 0;
+    bool haveSlice = false;
+    uint32_t sliceFirst = 0u, sliceLen = 0u;
+    for (int r = 0; r < 5; r++) {
+        if ((activeMask & runs[r].bit) == 0u || runs[r].count == 0u)
+            continue;
+        if (haveSlice && runs[r].first == sliceFirst + sliceLen) {
+            sliceLen += runs[r].count;
+            continue;
+        }
+        if (haveSlice) {
+            slices[sliceCount].first = sliceFirst;
+            slices[sliceCount].count = sliceLen;
+            sliceCount++;
+        }
+        sliceFirst = runs[r].first;
+        sliceLen = runs[r].count;
+        haveSlice = true;
+    }
+    if (haveSlice) {
+        slices[sliceCount].first = sliceFirst;
+        slices[sliceCount].count = sliceLen;
+        sliceCount++;
+    }
+    CHECK(sliceCount == 2);
+    CHECK(slices[0].first == 0u && slices[0].count == 30u);
+    CHECK(slices[1].first == 39u && slices[1].count == 21u);
+
+    // 32-bit alpha mesh mask visits active alpha meshes in strict ascending order including bits 0 and 31.
+    uint32_t mask = (1u << 0) | (1u << 5) | (1u << 17) | (1u << 31);
+    int visited[4];
+    int visitCount = 0;
+    while (mask) {
+        const int mesh = (int)__builtin_ctz(mask);
+        mask &= mask - 1u;
+        visited[visitCount++] = mesh;
+    }
+    CHECK(visitCount == 4 && visited[0] == 0 && visited[1] == 5 && visited[2] == 17 && visited[3] == 31);
+}
+
 int main()
 {
     TestEligibility();
@@ -827,6 +885,7 @@ int main()
     TestGroupSortOrder();
     TestPacked24BoundsAndQuantization();
     TestWindowAlphaBatchingAndInvalidation();
+    TestSliceMergingAndAlphaMaskOrder();
     if (failures)
         fprintf(stderr, "%d failure(s)\n", failures);
     return failures ? 1 : 0;

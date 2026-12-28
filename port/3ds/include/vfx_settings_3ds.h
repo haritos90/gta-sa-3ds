@@ -61,6 +61,22 @@ static inline bool PortVehicleAllowSpecMap(bool lighting, bool matfxEnv, bool st
     return lighting && matfxEnv && !stereoActive && !scorched && !noExtraPasses;
 }
 
+// Scale and desaturate directional vehicle specular light to prevent sunset orange blowout.
+static inline void PortVehicleSpecularTint(float r, float g, float b, float *outR, float *outG, float *outB)
+{
+    const float sr = r * 0.50f;
+    const float sg = g * 0.50f;
+    const float sb = b * 0.50f;
+    const float lum = 0.299f * sr + 0.587f * sg + 0.114f * sb;
+    const float neutral = 0.35f;
+    float tr = sr * (1.0f - neutral) + lum * neutral;
+    float tg = sg * (1.0f - neutral) + lum * neutral;
+    float tb = sb * (1.0f - neutral) + lum * neutral;
+    *outR = tr < 0.0f ? 0.0f : (tr > 0.55f ? 0.55f : tr);
+    *outG = tg < 0.0f ? 0.0f : (tg > 0.55f ? 0.55f : tg);
+    *outB = tb < 0.0f ? 0.0f : (tb > 0.55f ? 0.55f : tb);
+}
+
 // Track active Old 3DS limits and optional overrides for sky/fog cuts and mip filtering.
 void PortVfxSetOldModelLimits(bool active);
 bool PortVfxGetOldModelLimits();

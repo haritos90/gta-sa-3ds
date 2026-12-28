@@ -12,4 +12,12 @@ void PortVehiclePipeSetMeshPass(bool *ioPassActive, RwTexture *envTexture, RwBoo
 // Clear vehicle pass fields and detach the renderer pass when currently active.
 void PortVehiclePipeClearPass(bool *ioPassActive);
 
+// Query precomputed active panel-batch metadata captured for the current callback draw.
+bool PortPipeGetCallbackBatch(RwResEntry **outEntry, bool *outAlphaOnly, bool *outHasUnmerged,
+                              int *outOpaqueBegin, int *outOpaqueEnd, int *outAlphaBegin, int *outAlphaEnd);
+
+// Submit consecutive plain custom-pipeline meshes belonging to one resource entry.
+void PortPipeDrawMeshBatch(RwResEntry *repEntry, const RwInt32 *meshes, const bool *zeroColor, int count,
+                           RwUInt32 flags);
+
 #endif

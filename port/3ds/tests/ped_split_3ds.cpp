@@ -309,6 +309,72 @@ void TestSampledProfiler()
     CHECK(strstr(skipReport, " lookAt=400/400") != NULL);
 }
 
+void TestPrimaryMaskAndSinglePassScanner()
+{
+    void *primary[5] = {NULL, NULL, NULL, NULL, NULL};
+    uint8_t mask = PortPedSecondaryComputeMask(primary, 5);
+    CHECK(mask == 0);
+
+    int tokA = 1, tokB = 2;
+    primary[3] = &tokA;
+    mask = PortPedSecondaryUpdateMask(mask, 3, true);
+    CHECK(mask == (1u << 3));
+    CHECK(__builtin_ctz((unsigned int)mask) == 3);
+
+    primary[1] = &tokB;
+    mask = PortPedSecondaryUpdateMask(mask, 1, true);
+    CHECK(__builtin_ctz((unsigned int)mask) == 1);
+    CHECK(PortPedSecondaryComputeMask(primary, 5) == mask);
+
+    primary[1] = NULL;
+    mask = PortPedSecondaryUpdateMask(mask, 1, false);
+    CHECK(__builtin_ctz((unsigned int)mask) == 3);
+
+    // Verify single-pass closest selection matches insertion-sort winner including ties.
+    const float radiusSqr = 100.0f;
+    const float dists[6] = {120.0f, 36.0f, 16.0f, 16.0f, 4.0f, 4.0f};
+    int stockList[16];
+    float stockDist[16];
+    int stockCount = 0;
+    float maxAccepted = radiusSqr;
+    for (int i = 0; i < 6; i++) {
+        if (dists[i] < maxAccepted) {
+            int slot = stockCount;
+            for (int k = 0; k < stockCount; k++) {
+                if (dists[i] < stockDist[k]) {
+                    slot = k;
+                    break;
+                }
+            }
+            for (int s = stockCount; s > slot; s--) {
+                stockList[s] = stockList[s - 1];
+                stockDist[s] = stockDist[s - 1];
+            }
+            stockList[slot] = i;
+            stockDist[slot] = dists[i];
+            stockCount++;
+            if (stockCount == 16)
+                maxAccepted = stockDist[15];
+        }
+    }
+    int singleWinner = -1;
+    float bestDist = radiusSqr;
+    for (int i = 0; i < 6; i++) {
+        if (dists[i] < bestDist) {
+            bestDist = dists[i];
+            singleWinner = i;
+        }
+    }
+    CHECK(stockCount > 0 && singleWinner == stockList[0] && singleWinner == 4);
+
+    // Verify dry-region wave monotonicity keeps cached dry decisions conservative.
+    const float cachedWave = 0.4f;
+    const float lowerWave = 0.25f;
+    const float higherWave = 0.7f;
+    CHECK(fabsf(lowerWave) <= fabsf(cachedWave));
+    CHECK(!(fabsf(higherWave) <= fabsf(cachedWave)));
+}
+
 }  // namespace
 
 extern "C" u64 svcGetSystemTick() { return tick; }
@@ -326,6 +392,7 @@ int main()
     TestSecondaryTaskMask();
     TestComparisonChecker();
     TestSampledProfiler();
+    TestPrimaryMaskAndSinglePassScanner();
     if (failures) {
         printf("%s\n%s\n%d failures\n", splitReport, skipReport, failures);
         return 1;

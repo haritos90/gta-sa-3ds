@@ -51,6 +51,9 @@
 #include "../Task/TaskTimer.h"
 #include "../Event/Events.h"
 #include "../Core/World.h"
+#ifdef PLATFORM_3DS
+#include "stream_counters_3ds.h"
+#endif
 #include "../Maths/Maths.h"
 #include "../ModelInfo/ModelInfo.h"
 // TaskGoTo.h after Events.h: the original's layout places it there, as its carctrl.obj has
@@ -1887,6 +1890,11 @@ void CCarCtrl::RemoveDistantCars()
     CVehiclePool &pool = CPools::GetVehiclePool();
     CVehicle *pVehicle;
     int32 i = pool.GetSize();
+#ifdef PLATFORM_3DS
+    bool bHaveCentre = false;
+    CVector vecCentre;
+    const float roadBlockDistSqr = ROADBLOCK_PEDS_CREATION_DIST * ROADBLOCK_PEDS_CREATION_DIST;
+#endif
 
     while (i--)
     {
@@ -1896,10 +1904,21 @@ void CCarCtrl::RemoveDistantCars()
             PossiblyRemoveVehicle(pVehicle);
             if (pVehicle->m_nVehicleFlags.bCreateRoadBlockPeds)
             {
+#ifdef PLATFORM_3DS
+                if (!bHaveCentre)
+                {
+                    vecCentre = FindPlayerCentreOfWorld(CWorld::PlayerInFocus);
+                    bHaveCentre = true;
+                }
+                const float dx = pVehicle->GetPosition().x - vecCentre.x;
+                const float dy = pVehicle->GetPosition().y - vecCentre.y;
+                if (dx * dx + dy * dy < roadBlockDistSqr)
+#else
                 CVector vecCentre = FindPlayerCentreOfWorld(CWorld::PlayerInFocus);
                 if (CMaths::Sqrt((pVehicle->GetPosition().x - vecCentre.x) * (pVehicle->GetPosition().x - vecCentre.x) +
                                  (pVehicle->GetPosition().y - vecCentre.y) *
                                      (pVehicle->GetPosition().y - vecCentre.y)) < ROADBLOCK_PEDS_CREATION_DIST)
+#endif
                 {
                     if (pVehicle->IsLawEnforcementVehicle())
                     {
@@ -2389,11 +2408,12 @@ float CCarCtrl::FindMaximumSpeedForThisCarInTraffic(CVehicle *pVehicle)
     Int32 nLeft, nTop, nRight, nBottom;
     Int32 LoopX, LoopY;
 
+    const float fOrigMaxSpeed = pVehicle->AutoPilot.CruiseSpeed * pVehicle->AutoPilot.SpeedMultiplier;
     if (pVehicle->AutoPilot.DrivingMode == CAutoPilot::DRIVINGMODE_AVOIDCARS ||
         pVehicle->AutoPilot.DrivingMode == CAutoPilot::DRIVINGMODE_PLOUGHTHROUGH ||
         pVehicle->AutoPilot.DrivingMode == CAutoPilot::DRIVINGMODE_AVOIDCARS_OBEYLIGHTS)
     {
-        return pVehicle->AutoPilot.CruiseSpeed * pVehicle->AutoPilot.SpeedMultiplier;
+        return fOrigMaxSpeed;
     }
 
     MinX = pVehicle->GetPosition().x - TRAFFIC_SCAN_RANGE;
@@ -2408,7 +2428,7 @@ float CCarCtrl::FindMaximumSpeedForThisCarInTraffic(CVehicle *pVehicle)
 
     CWorld::AdvanceCurrentScanCode();
 
-    MaxSpeed = pVehicle->AutoPilot.CruiseSpeed * pVehicle->AutoPilot.SpeedMultiplier;
+    MaxSpeed = fOrigMaxSpeed;
     for (LoopY = nBottom; LoopY <= nTop; LoopY++)
     {
         for (LoopX = nLeft; LoopX <= nRight; LoopX++)
@@ -2418,14 +2438,12 @@ float CCarCtrl::FindMaximumSpeedForThisCarInTraffic(CVehicle *pVehicle)
             if (pVehicle->AutoPilot.DrivingMode != CAutoPilot::DRIVINGMODE_AVOIDCARS_STOPFORPEDS_OBEYLIGHTS)
             {
                 SlowCarDownForCarsSectorList(rsector.GetOverlapVehiclePtrList(), pVehicle, MinX, MinY, MaxX, MaxY,
-                                             &MaxSpeed,
-                                             pVehicle->AutoPilot.CruiseSpeed * pVehicle->AutoPilot.SpeedMultiplier);
+                                             &MaxSpeed, fOrigMaxSpeed);
             }
             SlowCarDownForPedsSectorList(rsector.GetOverlapPedPtrList(), pVehicle, MinX, MinY, MaxX, MaxY, &MaxSpeed,
-                                         pVehicle->AutoPilot.CruiseSpeed * pVehicle->AutoPilot.SpeedMultiplier);
+                                         fOrigMaxSpeed);
             SlowCarDownForObjectsSectorList(rsector.GetOverlapObjectPtrList(), pVehicle, MinX, MinY, MaxX, MaxY,
-                                            &MaxSpeed,
-                                            pVehicle->AutoPilot.CruiseSpeed * pVehicle->AutoPilot.SpeedMultiplier);
+                                            &MaxSpeed, fOrigMaxSpeed);
         }
     }
 
@@ -2438,7 +2456,7 @@ float CCarCtrl::FindMaximumSpeedForThisCarInTraffic(CVehicle *pVehicle)
     }
     else
     {
-        return (MaxSpeed + pVehicle->AutoPilot.CruiseSpeed * pVehicle->AutoPilot.SpeedMultiplier) * 0.5f;
+        return (MaxSpeed + fOrigMaxSpeed) * 0.5f;
     }
 }
 
@@ -2483,8 +2501,15 @@ void CCarCtrl::ScanForPedDanger(CVehicle *pVehicle)
 void CCarCtrl::SlowCarOnRailsDownForTrafficAndLights(CVehicle *pVehicle)
 {
     float MaxSpeed;
-
+#ifdef PLATFORM_3DS
+    const bool bFarSimple =
+        PortStreamOldLimitsActive() && pVehicle->GetStatus() == STATUS_SIMPLE &&
+        (TheCamera.GetPosition() - pVehicle->GetPosition()).MagnitudeSqr() > 45.0f * 45.0f;
+    const uint32 cadenceMask = bFarSimple ? 7u : 3u;
+    if (!((CTimer::m_FrameCounter + pVehicle->RandomSeed) & cadenceMask))
+#else
     if (!((CTimer::m_FrameCounter + pVehicle->RandomSeed) & 3))
+#endif
     {
         if (CTrafficLights::ShouldCarStopForLight(pVehicle, false) || CTrafficLights::ShouldCarStopForBridge(pVehicle))
         {
@@ -2537,6 +2562,133 @@ void CCarCtrl::SlowCarDownForPedsSectorList(CPtrList &list, CVehicle *pVehicle, 
     CVector Delta;
 
     CarRightSize = CModelInfo::GetColModel(pVehicle->GetModelIndex()).GetBoundBoxMax().x;
+    CarRightSize = CModelInfo::GetColModel(pVehicle->GetModelIndex()).GetBoundBoxMax().x;
+#ifdef PLATFORM_3DS
+    const CVector vehPos = pVehicle->GetPosition();
+    const CVector vehFwd = pVehicle->GetMatrix().GetForward();
+    const CVector vehRight = pVehicle->GetMatrix().GetRight();
+    CVehicle *const pPlayerVeh = FindPlayerVehicle();
+    CPed *const pPlayerPed = FindPlayerPed();
+    const bool bIsPlayerVeh = (pVehicle == pPlayerVeh);
+    const uint16 curScanCode = CWorld::GetCurrentScanCode();
+    const bool bStopForPedsMode =
+        (pVehicle->AutoPilot.DrivingMode == CAutoPilot::DRIVINGMODE_STOPFORCARS ||
+         pVehicle->AutoPilot.DrivingMode == CAutoPilot::DRIVINGMODE_STOPFORCARS_IGNORELIGHTS ||
+         pVehicle->AutoPilot.DrivingMode == CAutoPilot::DRIVINGMODE_SLOWDOWNFORCARS ||
+         pVehicle->AutoPilot.DrivingMode == CAutoPilot::DRIVINGMODE_AVOIDCARS_STOPFORPEDS_OBEYLIGHTS);
+    const bool bIsBike = (pVehicle->GetBaseVehicleType() == VEHICLE_TYPE_BIKE);
+    const bool bHasHorn = (pVehicle->m_cHorn != 0);
+    VelFront = DotProduct(vehFwd, pVehicle->m_vecMoveSpeed);
+
+    float fBrakingMinDist = VelFront * TIMER_STEPS_PER_SECOND * 4.0f;
+    float fWarnPedMinDist = CMaths::Abs(VelFront) * TIMER_STEPS_PER_SECOND;
+
+    bool bShouldBeAvoided =
+        bIsPlayerVeh || pVehicle->GetBaseVehicleType() == VEHICLE_TYPE_TRAIN ||
+        pVehicle->GetBaseVehicleType() == VEHICLE_TYPE_PLANE || pVehicle->GetBaseVehicleType() == VEHICLE_TYPE_HELI ||
+        (pVehicle->AutoPilot.DrivingMode != CAutoPilot::DRIVINGMODE_STOPFORCARS &&
+         pVehicle->AutoPilot.DrivingMode != CAutoPilot::DRIVINGMODE_AVOIDCARS_STOPFORPEDS_OBEYLIGHTS) ||
+        pVehicle->GetStatus() == STATUS_PHYSICS;
+
+    CarFrontSize = CModelInfo::GetColModel(pVehicle->GetModelIndex()).GetBoundBoxMax().y;
+
+    while (pNode)
+    {
+        CEntity *pEntity = (CEntity *)pNode->GetPtr();
+        pNode = pNode->GetNextPtr();
+
+        if (pEntity->GetScanCode() != curScanCode && pEntity->GetUsesCollision())
+        {
+            pEntity->SetScanCode(curScanCode);
+
+            CVector centre = pEntity->GetPosition();
+
+            if (centre.x > MinX && centre.x < MaxX && centre.y > MinY && centre.y < MaxY &&
+                ABS(centre.z - vehPos.z) < PED_SLOW_MAX_Z_DIFF)
+            {
+                float DistAhead =
+                    CCollision::DistAlongLine2D(vehPos.x, vehPos.y, vehFwd.x, vehFwd.y, centre.x, centre.y);
+                float OurHeight = vehPos.z + DistAhead * vehFwd.z;
+
+                if (ABS(centre.z - OurHeight) < CARCTRL_SAME_LEVEL_HEIGHT)
+                {
+                    Delta = centre - vehPos;
+                    DotFront = DotProduct(Delta, vehFwd);
+
+                    if (bStopForPedsMode)
+                    {
+                        if (pEntity != pPlayerPed ||
+                            CWorld::Players[CWorld::PlayerInFocus].GetLastTargetVehicle() != pVehicle)
+                        {
+                            if (DotFront > CarFrontSize && DotFront - CarFrontSize < fBrakingMinDist)
+                            {
+                                DotSide = CMaths::Abs(DotProduct(vehRight, Delta));
+                                if (bIsBike)
+                                {
+                                    CarRightSize *= BIKE_PED_AVOID_WIDTH_MULT;
+                                }
+                                if (DotSide <= CarRightSize + 0.5f && DotFront - CarFrontSize < PED_SLOW_DOWN_DIST)
+                                {
+                                    *pMaxSpeed =
+                                        MIN(*pMaxSpeed,
+                                            MAX(1.0f, (MAX(0.0f, DotFront - CarFrontSize - 1.0f) / PED_SLOW_DOWN_DIST) *
+                                                          OriginalMaxSpeed));
+                                    pVehicle->AutoPilot.SlowingDownForPed = true;
+
+                                    if (DotFront - CarFrontSize < PED_WAIT_DIST)
+                                    {
+                                        pVehicle->AutoPilot.TempAction = CAutoPilot::TEMPACT_WAIT;
+                                        pVehicle->AutoPilot.TempActionFinish =
+                                            CTimer::GetTimeInMilliseconds() + PED_STOP_TIME;
+                                    }
+                                    if (DotFront - CarFrontSize < PED_BRAKE_DIST)
+                                    {
+                                        pVehicle->AutoPilot.TempAction = CAutoPilot::TEMPACT_BRAKE;
+                                        pVehicle->AutoPilot.TempActionFinish =
+                                            CTimer::GetTimeInMilliseconds() + PED_STOP_TIME;
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if (pEntity->GetIsTypePed())
+                    {
+                        CPed *pPed = (CPed *)pEntity;
+
+                        if (bIsPlayerVeh && bHasHorn &&
+                            (pPed->GetPosition() - vehPos).MagnitudeSqr() < PED_HORN_DISTANCE_SQR)
+                        {
+                            CEventPotentialGetRunOver new_event(pVehicle);
+                            pPed->GetPedIntelligence()->AddEvent(new_event, false);
+                        }
+
+                        if (bShouldBeAvoided && VelFront != 0.0f &&
+                            (DotFront < 0.0f ? -1 : 1) == (VelFront < 0.0f ? -1 : 1))
+                        {
+                            if (CMaths::Abs(DotFront) > CarFrontSize &&
+                                CMaths::Abs(VelFront) > CVehiclePotentialCollisionScanner::ms_fMinAvoidSpeed &&
+                                CMaths::Abs(DotFront) - CarFrontSize < fWarnPedMinDist)
+                            {
+                                DotSide = CMaths::Abs(DotProduct(vehRight, Delta));
+                                if (DotSide <= CarRightSize + PED_WARN_SIDE_MARGIN)
+                                {
+                                    CEventPotentialGetRunOver new_event(pVehicle);
+                                    pPed->GetPedIntelligence()->AddEvent(new_event, false);
+
+                                    if (pVehicle->pDriver && pVehicle->pDriver->IsPlayer())
+                                    {
+                                        pPed->GetPedIntelligence()->IncrementAngerAtPlayer(2);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+#else
     VelFront = DotProduct(pVehicle->GetMatrix().GetForward(), pVehicle->m_vecMoveSpeed);
 
     float fBrakingMinDist = VelFront * TIMER_STEPS_PER_SECOND * 4.0f;
@@ -2661,6 +2813,7 @@ void CCarCtrl::SlowCarDownForPedsSectorList(CPtrList &list, CVehicle *pVehicle, 
             }
         }
     }
+#endif
 }
 
 void CCarCtrl::SlowCarDownForCarsSectorList(CPtrList &list, CVehicle *pVehicle, float MinX, float MinY, float MaxX,
@@ -2714,6 +2867,25 @@ void CCarCtrl::SlowCarDownForOtherCar(CEntity *pEntity, CVehicle *pVehicle, floa
 
     OurFront.x = pVehicle->GetMatrix().xy;
     OurFront.y = pVehicle->GetMatrix().yy;
+#ifdef PLATFORM_3DS
+    const float dx = pEntity->GetPosition().x - pVehicle->GetPosition().x;
+    const float dy = pEntity->GetPosition().y - pVehicle->GetPosition().y;
+    const float ourLenSq = OurFront.x * OurFront.x + OurFront.y * OurFront.y;
+    if (ourLenSq != 0.0f)
+    {
+        if (dx * OurFront.x + dy * OurFront.y < 0.0f)
+            return;
+        const float invLen = 1.0f / CMaths::Sqrt(ourLenSq);
+        OurFront.x *= invLen;
+        OurFront.y *= invLen;
+    }
+    else
+    {
+        OurFront.x = 1.0f;
+        if (dx < 0.0f)
+            return;
+    }
+#else
     Length = CMaths::Sqrt(OurFront.x * OurFront.x + OurFront.y * OurFront.y);
 
     if (Length != 0.0f)
@@ -2732,6 +2904,7 @@ void CCarCtrl::SlowCarDownForOtherCar(CEntity *pEntity, CVehicle *pVehicle, floa
     // Only cars ahead of us matter
     if (DotPr < 0.0f)
         return;
+#endif
 
     OurFront.z = 0.0f;
     HisCarDX = ((CPhysical *)pEntity)->m_vecMoveSpeed.x * CARCTRL_SPEED_SCALE;
@@ -2744,8 +2917,14 @@ void CCarCtrl::SlowCarDownForOtherCar(CEntity *pEntity, CVehicle *pVehicle, floa
     Length = CMaths::Sqrt(HisFront.x * HisFront.x + HisFront.y * HisFront.y);
     if (Length != 0.0f)
     {
+#ifdef PLATFORM_3DS
+        const float invLen = 1.0f / Length;
+        HisFront.x *= invLen;
+        HisFront.y *= invLen;
+#else
         HisFront.x /= Length;
         HisFront.y /= Length;
+#endif
     }
     else
     {

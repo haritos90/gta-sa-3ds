@@ -190,7 +190,6 @@ struct NativeState {
     // Active attribute layout ID, either PORT_WORLD_LAYOUT_* or VERTEX_LAYOUT_*
     int vertexLayout;
     RwUInt32 fogColor;
-    RwUInt32 pedRimColor;
     RwUInt32 pedCombinerFogColor;
     bool fog;
     bool opaqueTex;
@@ -241,6 +240,9 @@ struct RenderView {
     C3D_Mtx projection[2];
     // World to view rotation, x flipped as D3D9
     float rotation[3][3];
+    // Precomputed sparse tilted projection times view rotation for mono MVP fast path.
+    float viewProj[3][3];
+    bool viewProjValid;
     RwV3d origin;
     // Cached camera view window and near plane for Im3D quad expansion
     float viewWindowX;
@@ -428,6 +430,8 @@ struct DirectState {
     bool lost;
     int layout;
     bool componentsValid;
+    // Fixed normal attribute (0, 0, 127, 0) uploaded in the current direct session.
+    bool fixedNormalValid;
     // Buffer registers hold the world layout
     bool bufferValid;
     const void *vertexBuffer;
@@ -648,8 +652,13 @@ struct RenderContext {
     float objectTranslation[3];
     float objectPosOffset[3];
     float objectPosScale[3];
+    const RwMatrix *objectLtmPtr;
+    unsigned objectViewSerial;
     C3D_FVec objectModelView[3];
     bool objectValid;
+    bool objectModelViewValid;
+    bool objectUnpacked;
+    bool objectIdentity;
     bool objectModelViewUploaded;
     bool objectMvpUploaded;
     bool objectNormalsValid;
@@ -696,12 +705,18 @@ struct RenderContext {
     // Retained camera-space lights used by ped fragment lighting and diffuse env
     PortWorldLights currentLights;
     unsigned currentLightsSerial;
+    uint32_t globalLightsGen;
+    RwUInt32 globalLightsFlag;
+    bool globalLightsLit;
+    bool globalLightsOnlyValid;
     bool currentLightsValid;
     bool worldUniformsCached;
     bool pedLightBound;
     bool passDiffuseEnv;
     bool passDualTex;
     bool passDualOpaqueTex;
+    bool passDualSparkleOn;
+    RwUInt32 passDualSparkleColor;
     bool infinityDepth;
     // Per-unit texture copies avoiding in-place sampler mutation on shared RasterData.
     C3D_Tex boundTexCopy[3];
@@ -1095,18 +1110,28 @@ static inline RasterData *FindRasterData(RwRaster *raster)
     return RWPLUGINOFFSET(RasterData, raster, rasterPluginOffset);
 }
 
-static inline RasterData *GetRasterData(RwRaster *raster)
+static inline RasterData *GetRootRasterData(RwRaster *raster, bool *isCameraTex)
 {
-    if (!raster)
+    if (!raster) {
+        if (isCameraTex)
+            *isCameraTex = false;
         return NULL;
+    }
     if (raster->parent && raster->parent != raster) {
         do {
             raster = raster->parent;
         } while (raster->parent && raster->parent != raster);
     }
+    if (isCameraTex)
+        *isCameraTex = RwRasterGetType(raster) == rwRASTERTYPECAMERATEXTURE;
     if (!(raster->privateFlags & RASTER_HAS_DATA_FLAG))
         return NULL;
     return RWPLUGINOFFSET(RasterData, raster, rasterPluginOffset);
+}
+
+static inline RasterData *GetRasterData(RwRaster *raster)
+{
+    return GetRootRasterData(raster, NULL);
 }
 
 static inline const PortCameraCopyLayout *CameraCopyLayout(RwRaster *raster)
@@ -1213,6 +1238,8 @@ static inline void CopyActiveLights(PortWorldLights &dst, const PortWorldLights 
     if (locCount < 0)
         locCount = 0;
     dst.directionals = dirCount;
+    dst.hasSunDir = src.hasSunDir;
+    dst.sunIndex = src.sunIndex;
     dst.locals = locCount;
     dst.directionalsDropped = src.directionalsDropped;
     dst.localsDropped = src.localsDropped;
@@ -1324,6 +1351,8 @@ RwBool SubmitIndexed(RenderContext &c, RwPrimitiveType type, const RwIm2DVertex 
                      const RwImVertexIndex *indices, RwInt32 numIndices);
 RwBool SubmitPrimitive(RenderContext &c, RwPrimitiveType type, RwIm2DVertex *vertices, RwInt32 numVertices);
 void SetupView(RenderContext &c, RwCamera *camera);
+void UpdateViewProj(RenderView &view);
+void EnsureObjectModelView(RenderContext &c);
 void SetObjectMatrix(RenderContext &c, const float model[3][3], const float translation[3], const float posOffset[3],
                      const float posScale[3]);
 bool SameLights(const PortWorldLights &a, const PortWorldLights &b, int count);

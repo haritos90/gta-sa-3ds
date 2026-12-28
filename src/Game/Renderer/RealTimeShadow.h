@@ -121,6 +121,8 @@ public:
 #ifdef PLATFORM_3DS
     CShadowCamera m_AtlasSilCamera;
     CShadowCamera m_AtlasSoftCamera;
+    bool m_bAtlasNewModel;
+    bool m_bStandaloneNewModel;
     enum
     {
         PORT_MAX_ATLAS_CANDIDATES = 32,
@@ -146,6 +148,8 @@ public:
     void ClearAtlasCandidates();
     void ReleaseStandaloneTargets3ds();
     void ReleaseAtlasTargets3ds();
+    void EnsureStandaloneTargets3ds(bool newModel);
+    void EnsureAtlasTargets3ds(bool newModel);
 #endif
 };
 

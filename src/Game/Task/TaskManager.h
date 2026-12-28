@@ -40,6 +40,7 @@ class CTaskManager
     CTask *m_tasksSecondary[TASK_SECONDARY_MAX];
     CPed *m_pPed;
 #ifdef PLATFORM_3DS
+    uint8 m_nPrimaryMask;
     uint8 m_nSecondaryMask;
 #endif
 

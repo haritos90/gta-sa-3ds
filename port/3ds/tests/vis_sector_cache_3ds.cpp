@@ -91,60 +91,73 @@ struct MockFrustum {
     }
 };
 
+void CheckStructSizes()
+{
+    CHECK(sizeof(PortVisHotDist) == 16);
+    CHECK(sizeof(PortVisHotSphere) == 16);
+    CHECK(sizeof(PortVisSectorSlot) == 64);
+}
+
 void CheckArenaLifecycle()
 {
     PortVisSectorArena<64, 8, 4, 10> arena;
     memset(&arena, 0, sizeof(arena));
 
     const PortVisSectorSlot *outSlot = NULL;
-    const PortVisHot *outHot = NULL;
+    const PortVisHotDist *outHotDist = NULL;
+    const PortVisHotSphere *outHotSphere = NULL;
     const PortVisMeta *outMeta = NULL;
     const uint8_t *outOrig = NULL;
-    CHECK(!arena.Lookup(3, outSlot, outHot, outMeta, outOrig));
-    CHECK(!arena.Lookup(-1, outSlot, outHot, outMeta, outOrig));
-    CHECK(!arena.Lookup(64, outSlot, outHot, outMeta, outOrig));
+    CHECK(!arena.Lookup(3, outSlot, outHotDist, outHotSphere, outMeta, outOrig));
+    CHECK(!arena.Lookup(-1, outSlot, outHotDist, outHotSphere, outMeta, outOrig));
+    CHECK(!arena.Lookup(64, outSlot, outHotDist, outHotSphere, outMeta, outOrig));
 
     // Empty sector records a valid empty sentinel without consuming arena entries.
     uint16_t slotIdx = PORT_VIS_SLOT_INVALID;
-    PortVisHot *hotDst = NULL;
+    PortVisHotDist *hotDistDst = NULL;
+    PortVisHotSphere *hotSphereDst = NULL;
     PortVisMeta *metaDst = NULL;
     uint8_t *origDst = NULL;
-    CHECK(arena.BeginFill(5, 0, slotIdx, hotDst, metaDst, origDst));
-    CHECK(hotDst == NULL && metaDst == NULL && origDst == NULL);
-    CHECK(arena.Lookup(5, outSlot, outHot, outMeta, outOrig) && outSlot == NULL && outHot == NULL);
+    CHECK(arena.BeginFill(5, 0, slotIdx, hotDistDst, hotSphereDst, metaDst, origDst));
+    CHECK(hotDistDst == NULL && hotSphereDst == NULL && metaDst == NULL && origDst == NULL);
+    CHECK(arena.Lookup(5, outSlot, outHotDist, outHotSphere, outMeta, outOrig) && outSlot == NULL &&
+          outHotDist == NULL);
     CHECK(arena.slotCount == 0 && arena.entryCount == 0);
 
     // Oversized sector returns false so caller falls back safely.
-    CHECK(!arena.BeginFill(7, 11, slotIdx, hotDst, metaDst, origDst));
-    CHECK(!arena.Lookup(7, outSlot, outHot, outMeta, outOrig));
+    CHECK(!arena.BeginFill(7, 11, slotIdx, hotDistDst, hotSphereDst, metaDst, origDst));
+    CHECK(!arena.Lookup(7, outSlot, outHotDist, outHotSphere, outMeta, outOrig));
 
     int dummy[12];
-    CHECK(arena.BeginFill(1, 3, slotIdx, hotDst, metaDst, origDst) && hotDst != NULL);
+    CHECK(arena.BeginFill(1, 3, slotIdx, hotDistDst, hotSphereDst, metaDst, origDst) && hotDistDst != NULL);
     for (int i = 0; i < 3; i++) {
-        memset(&hotDst[i], 0, sizeof(hotDst[i]));
+        memset(&hotDistDst[i], 0, sizeof(hotDistDst[i]));
+        memset(&hotSphereDst[i], 0, sizeof(hotSphereDst[i]));
         memset(&metaDst[i], 0, sizeof(metaDst[i]));
-        hotDst[i].baseLodDist = 100.0f + (float)i;
-        hotDst[i].cx = (float)i * 10.0f;
-        hotDst[i].r = 5.0f;
+        hotDistDst[i].baseLodDist = 100.0f + (float)i;
+        hotSphereDst[i].cx = (float)i * 10.0f;
+        hotSphereDst[i].r = 5.0f;
         metaDst[i].entity = &dummy[i];
         origDst[i] = (uint8_t)i;
     }
     arena.CommitFill(slotIdx, 3);
 
-    CHECK(arena.BeginFill(2, 4, slotIdx, hotDst, metaDst, origDst) && hotDst != NULL);
+    CHECK(arena.BeginFill(2, 4, slotIdx, hotDistDst, hotSphereDst, metaDst, origDst) && hotDistDst != NULL);
     for (int i = 0; i < 4; i++) {
-        memset(&hotDst[i], 0, sizeof(hotDst[i]));
+        memset(&hotDistDst[i], 0, sizeof(hotDistDst[i]));
+        memset(&hotSphereDst[i], 0, sizeof(hotSphereDst[i]));
         memset(&metaDst[i], 0, sizeof(metaDst[i]));
-        hotDst[i].baseLodDist = 200.0f + (float)i;
+        hotDistDst[i].baseLodDist = 200.0f + (float)i;
         metaDst[i].entity = &dummy[3 + i];
         origDst[i] = (uint8_t)i;
     }
     arena.CommitFill(slotIdx, 2);
 
-    CHECK(arena.Lookup(1, outSlot, outHot, outMeta, outOrig) && outSlot->count == 3 && outSlot->normalCount == 3 &&
-          outMeta[0].entity == &dummy[0] && outHot[2].baseLodDist == 102.0f && outSlot->maxLodDist == 102.0f);
-    CHECK(arena.Lookup(2, outSlot, outHot, outMeta, outOrig) && outSlot->count == 4 && outSlot->normalCount == 2 &&
-          outMeta[3].entity == &dummy[6]);
+    CHECK(arena.Lookup(1, outSlot, outHotDist, outHotSphere, outMeta, outOrig) && outSlot->count == 3 &&
+          outSlot->normalCount == 3 && outMeta[0].entity == &dummy[0] && outHotDist[2].baseLodDist == 102.0f &&
+          outSlot->maxLodDist == 102.0f && outSlot->maxEntryR == 5.0f);
+    CHECK(arena.Lookup(2, outSlot, outHotDist, outHotSphere, outMeta, outOrig) && outSlot->count == 4 &&
+          outSlot->normalCount == 2 && outMeta[3].entity == &dummy[6]);
 
     // Find three keys sharing a hash bucket to exercise backward-shift deletion.
     int colliding[3] = {-1, -1, -1};
@@ -157,53 +170,79 @@ void CheckArenaLifecycle()
     CHECK(found == 3);
     arena.Reset();
     for (int i = 0; i < 3; i++)
-        CHECK(arena.BeginFill(colliding[i], 0, slotIdx, hotDst, metaDst, origDst));
+        CHECK(arena.BeginFill(colliding[i], 0, slotIdx, hotDistDst, hotSphereDst, metaDst, origDst));
     arena.Invalidate(colliding[0]);
-    CHECK(!arena.Lookup(colliding[0], outSlot, outHot, outMeta, outOrig));
-    CHECK(arena.Lookup(colliding[1], outSlot, outHot, outMeta, outOrig));
-    CHECK(arena.Lookup(colliding[2], outSlot, outHot, outMeta, outOrig));
+    CHECK(!arena.Lookup(colliding[0], outSlot, outHotDist, outHotSphere, outMeta, outOrig));
+    CHECK(arena.Lookup(colliding[1], outSlot, outHotDist, outHotSphere, outMeta, outOrig));
+    CHECK(arena.Lookup(colliding[2], outSlot, outHotDist, outHotSphere, outMeta, outOrig));
 
     // Reaching 75% hash load (6 of 8 buckets) resets the arena cleanly.
     arena.Reset();
     for (int k = 0; k < 6; k++)
-        CHECK(arena.BeginFill(k, 0, slotIdx, hotDst, metaDst, origDst));
+        CHECK(arena.BeginFill(k, 0, slotIdx, hotDistDst, hotSphereDst, metaDst, origDst));
     CHECK(arena.usedBuckets == 6);
-    CHECK(arena.BeginFill(20, 0, slotIdx, hotDst, metaDst, origDst));
+    CHECK(arena.BeginFill(20, 0, slotIdx, hotDistDst, hotSphereDst, metaDst, origDst));
     CHECK(arena.usedBuckets == 1);
-    CHECK(!arena.Lookup(0, outSlot, outHot, outMeta, outOrig));
-    CHECK(arena.Lookup(20, outSlot, outHot, outMeta, outOrig));
+    CHECK(!arena.Lookup(0, outSlot, outHotDist, outHotSphere, outMeta, outOrig));
+    CHECK(arena.Lookup(20, outSlot, outHotDist, outHotSphere, outMeta, outOrig));
 
     // Overflowing EntryCap resets cleanly while preserving the newly reserved sector.
     arena.Reset();
-    CHECK(arena.BeginFill(1, 6, slotIdx, hotDst, metaDst, origDst));
-    CHECK(arena.BeginFill(2, 5, slotIdx, hotDst, metaDst, origDst));
-    CHECK(!arena.Lookup(1, outSlot, outHot, outMeta, outOrig));
-    CHECK(arena.Lookup(2, outSlot, outHot, outMeta, outOrig) && outSlot->count == 5);
+    CHECK(arena.BeginFill(1, 6, slotIdx, hotDistDst, hotSphereDst, metaDst, origDst));
+    CHECK(arena.BeginFill(2, 5, slotIdx, hotDistDst, hotSphereDst, metaDst, origDst));
+    CHECK(!arena.Lookup(1, outSlot, outHotDist, outHotSphere, outMeta, outOrig));
+    CHECK(arena.Lookup(2, outSlot, outHotDist, outHotSphere, outMeta, outOrig) && outSlot->count == 5);
 
     // Overflowing MaxSlots also resets cleanly.
     arena.Reset();
-    CHECK(arena.BeginFill(10, 1, slotIdx, hotDst, metaDst, origDst));
-    CHECK(arena.BeginFill(11, 1, slotIdx, hotDst, metaDst, origDst));
-    CHECK(arena.BeginFill(12, 1, slotIdx, hotDst, metaDst, origDst));
-    CHECK(arena.BeginFill(13, 1, slotIdx, hotDst, metaDst, origDst));
+    CHECK(arena.BeginFill(10, 1, slotIdx, hotDistDst, hotSphereDst, metaDst, origDst));
+    CHECK(arena.BeginFill(11, 1, slotIdx, hotDistDst, hotSphereDst, metaDst, origDst));
+    CHECK(arena.BeginFill(12, 1, slotIdx, hotDistDst, hotSphereDst, metaDst, origDst));
+    CHECK(arena.BeginFill(13, 1, slotIdx, hotDistDst, hotSphereDst, metaDst, origDst));
     CHECK(arena.slotCount == 4);
-    CHECK(arena.BeginFill(14, 1, slotIdx, hotDst, metaDst, origDst) && arena.slotCount == 1);
-    CHECK(!arena.Lookup(10, outSlot, outHot, outMeta, outOrig));
-    CHECK(arena.Lookup(14, outSlot, outHot, outMeta, outOrig) && outSlot->count == 1);
+    CHECK(arena.BeginFill(14, 1, slotIdx, hotDistDst, hotSphereDst, metaDst, origDst) && arena.slotCount == 1);
+    CHECK(!arena.Lookup(10, outSlot, outHotDist, outHotSphere, outMeta, outOrig));
+    CHECK(arena.Lookup(14, outSlot, outHotDist, outHotSphere, outMeta, outOrig) && outSlot->count == 1);
 }
 
 void CheckSeenSet()
 {
     PortVisSeenSet seen;
+    memset(&seen, 0, sizeof(seen));
     seen.Clear();
 
-    int objs[32];
+    int objs[400];
+    bool needFallback = false;
     CHECK(!seen.Contains(&objs[0]));
-    seen.Insert(&objs[0]);
+    CHECK(seen.TryInsert(&objs[0], needFallback) && !needFallback);
     CHECK(seen.Contains(&objs[0]));
+    CHECK(!seen.TryInsert(&objs[0], needFallback) && !needFallback);
     CHECK(!seen.Contains(&objs[1]));
     seen.Clear();
+    CHECK(!seen.Contains(&objs[0]) && seen.count == 0 && !seen.overflowed);
+
+    // Exercise sparse clear boundary at 192 entries.
+    for (int i = 0; i < (int)PortVisSeenSet::SPARSE_CLEAR_LIMIT; i++)
+        CHECK(seen.TryInsert(&objs[i], needFallback) && !needFallback);
+    CHECK(seen.count == PortVisSeenSet::SPARSE_CLEAR_LIMIT);
+    seen.Clear();
+    for (int i = 0; i < (int)PortVisSeenSet::SPARSE_CLEAR_LIMIT; i++)
+        CHECK(!seen.Contains(&objs[i]));
+
+    // Exercise dense clear path (193 entries), exact cap (384), and overflow (385).
+    for (int i = 0; i < (int)PortVisSeenSet::MAX_EXACT; i++) {
+        CHECK(seen.TryInsert(&objs[i], needFallback) && !needFallback);
+        CHECK(seen.Contains(&objs[i]));
+    }
+    CHECK(!seen.overflowed && seen.count == PortVisSeenSet::MAX_EXACT);
+    // Re-inserting an already present entry at capacity stays exact without overflowing.
+    CHECK(!seen.TryInsert(&objs[17], needFallback) && !needFallback);
+    CHECK(!seen.overflowed);
+    // Inserting the 385th unique entity flips overflowed and requests scan-code fallback.
+    CHECK(seen.TryInsert(&objs[384], needFallback) && needFallback && seen.overflowed);
     CHECK(!seen.Contains(&objs[0]));
+    seen.Clear();
+    CHECK(!seen.overflowed && seen.count == 0);
 }
 
 void CheckLodBloom()
@@ -213,18 +252,20 @@ void CheckLodBloom()
 
     int lodA = 0, lodB = 0;
     CHECK(!bloom.MayHaveRendered(&lodA));
+    CHECK(!bloom.ContainsExact(&lodA));
     CHECK(!bloom.SectorMayHaveRendered(5, 5));
 
     // Incrementing from 0 to 1 marks the LOD and its sector range active.
-    bloom.OnAdd(&lodA, 0, 1, 4, 5, 6, 7);
-    CHECK(bloom.activeCount == 1 && bloom.MayHaveRendered(&lodA));
+    bloom.OnAdd(&lodA, 0, 1, 4, 5, 6, 7, true);
+    CHECK(bloom.activeCount == 1 && bloom.MayHaveRendered(&lodA) && bloom.ContainsExact(&lodA));
+    CHECK(bloom.active[0].isNormalLod == 1);
     CHECK(bloom.SectorMayHaveRendered(4, 6) && bloom.SectorMayHaveRendered(5, 7));
     CHECK(!bloom.SectorMayHaveRendered(10, 10));
-    bloom.OnAdd(&lodA, 1, 2, 4, 5, 6, 7);
+    bloom.OnAdd(&lodA, 1, 2, 4, 5, 6, 7, true);
     CHECK(bloom.activeCount == 1);
 
     // Negative counter (LOD_CHILD_CANNOT_RENDER = -128) incrementing to -127 stays inactive.
-    bloom.OnAdd(&lodB, -128, -127, 10, 10, 10, 10);
+    bloom.OnAdd(&lodB, -128, -127, 10, 10, 10, 10, false);
     CHECK(bloom.activeCount == 1 && !bloom.SectorMayHaveRendered(10, 10));
 
     // Unreset LOD persists across EndFrame.
@@ -232,7 +273,7 @@ void CheckLodBloom()
     CHECK(bloom.activeCount == 1 && bloom.MayHaveRendered(&lodA) && bloom.SectorMayHaveRendered(4, 6));
 
     // Resetting lodA while lodB stays active rebuilds bloom without saturation.
-    bloom.OnAdd(&lodB, 0, 1, 12, 12, 14, 14);
+    bloom.OnAdd(&lodB, 0, 1, 12, 12, 14, 14, false);
     CHECK(bloom.activeCount == 2 && bloom.MayHaveRendered(&lodB) && bloom.SectorMayHaveRendered(12, 14));
     bloom.OnReset(&lodA, 2);
     CHECK(bloom.activeCount == 1);
@@ -241,6 +282,21 @@ void CheckLodBloom()
     CHECK(!bloom.SectorMayHaveRendered(4, 6));
     if (PortLodRenderedBloom::BitIndex(&lodA) != PortLodRenderedBloom::BitIndex(&lodB))
         CHECK(!bloom.MayHaveRendered(&lodA));
+
+    // Force a bloom bit collision and verify ContainsExact rejects the non-member.
+    char pool[32768];
+    const unsigned targetBit = PortLodRenderedBloom::BitIndex(&lodB);
+    const void *collider = NULL;
+    for (int offset = 8; offset < 32768; offset += 8) {
+        const void *cand = &pool[offset];
+        if (cand != &lodB && PortLodRenderedBloom::BitIndex(cand) == targetBit) {
+            collider = cand;
+            break;
+        }
+    }
+    CHECK(collider != NULL);
+    CHECK(bloom.MayHaveRendered(collider));
+    CHECK(!bloom.ContainsExact(collider));
 
     bloom.OnReset(&lodB, 1);
     CHECK(bloom.activeCount == 0);
@@ -251,8 +307,8 @@ void CheckLodBloom()
     // Overflowing MAX_ACTIVE falls back conservatively until activeCount drains to zero.
     int many[PortLodRenderedBloom::MAX_ACTIVE + 4];
     for (unsigned i = 0; i < PortLodRenderedBloom::MAX_ACTIVE + 2; i++)
-        bloom.OnAdd(&many[i], 0, 1, 1, 1, 1, 1);
-    CHECK(bloom.overflowed && bloom.SectorMayHaveRendered(25, 25));
+        bloom.OnAdd(&many[i], 0, 1, 1, 1, 1, 1, true);
+    CHECK(bloom.overflowed && bloom.SectorMayHaveRendered(25, 25) && bloom.ContainsExact(&lodA));
     for (unsigned i = 0; i < PortLodRenderedBloom::MAX_ACTIVE + 2; i++)
         bloom.OnReset(&many[i], 1);
     bloom.EndFrame();
@@ -263,26 +319,27 @@ void CheckWholeSectorSkipSoundness()
 {
     for (int trial = 0; trial < 500; trial++) {
         const uint16_t n = (uint16_t)(1 + (NextU32() % 24));
-        PortVisHot hot[24];
+        PortVisHotDist hotDist[24];
+        PortVisHotSphere hotSphere[24];
         const float baseX = RandRange(-1500.0f, 1500.0f);
         const float baseY = RandRange(-1500.0f, 1500.0f);
         const float baseZ = RandRange(0.0f, 100.0f);
         for (uint16_t i = 0; i < n; i++) {
-            hot[i].cx = baseX + RandRange(-25.0f, 25.0f);
-            hot[i].cy = baseY + RandRange(-25.0f, 25.0f);
-            hot[i].cz = baseZ + RandRange(-15.0f, 15.0f);
-            hot[i].r = RandRange(1.0f, 40.0f);
-            hot[i].lodX = hot[i].cx + RandRange(-15.0f, 15.0f);
-            hot[i].lodY = hot[i].cy + RandRange(-15.0f, 15.0f);
-            hot[i].lodZ = hot[i].cz + RandRange(-10.0f, 10.0f);
-            hot[i].baseLodDist = RandRange(20.0f, 400.0f);
+            hotSphere[i].cx = baseX + RandRange(-25.0f, 25.0f);
+            hotSphere[i].cy = baseY + RandRange(-25.0f, 25.0f);
+            hotSphere[i].cz = baseZ + RandRange(-15.0f, 15.0f);
+            hotSphere[i].r = RandRange(1.0f, 40.0f);
+            hotDist[i].lodX = hotSphere[i].cx + RandRange(-15.0f, 15.0f);
+            hotDist[i].lodY = hotSphere[i].cy + RandRange(-15.0f, 15.0f);
+            hotDist[i].lodZ = hotSphere[i].cz + RandRange(-10.0f, 10.0f);
+            hotDist[i].baseLodDist = RandRange(20.0f, 400.0f);
         }
 
         PortVisSectorSlot slot;
         memset(&slot, 0, sizeof(slot));
         slot.count = n;
         slot.normalCount = n;
-        PortVisComputeNormalBounds(slot, hot);
+        PortVisComputeNormalBounds(slot, hotDist, hotSphere);
 
         PortVisFrameParams params;
         params.camX = baseX + RandRange(-800.0f, 800.0f);
@@ -305,16 +362,129 @@ void CheckWholeSectorSkipSoundness()
         if (PortVisNormalPartitionOutOfRange(slot, params, bLod)) {
             for (uint16_t i = 0; i < n; i++) {
                 float lodDist = 0.0f, distSq = 0.0f;
-                const PortVisFastResult r = bLod ? PortVisScreenLodHot(hot[i], params, false, frustum, lodDist, distSq)
-                                                 : PortVisScreenNearHot(hot[i], params, frustum, lodDist, distSq);
+                const PortVisFastResult r =
+                    bLod ? PortVisScreenLodHot(hotDist[i], hotSphere[i], params, false, frustum, lodDist, distSq)
+                         : PortVisScreenNearHot(hotDist[i], hotSphere[i], params, frustum, lodDist, distSq);
                 CHECK(r == PORT_VIS_FAST_REJECT_DIST);
             }
         }
-        if (!frustum(slot.cx, slot.cy, slot.cz, slot.r)) {
-            for (uint16_t i = 0; i < n; i++)
-                CHECK(!frustum(hot[i].cx, hot[i].cy, hot[i].cz, hot[i].r));
-        }
     }
+}
+
+// Fuzzes 50,000 entities for AABB frustum/distance classification and TestMasked parity (0.6 aspect).
+void CheckFrustumAABBAndMaskedFuzz()
+{
+    int entitiesTested = 0;
+    while (entitiesTested < 50000) {
+        const float camX = RandRange(-2000.0f, 2000.0f);
+        const float camY = RandRange(-2000.0f, 2000.0f);
+        const float camZ = RandRange(0.0f, 200.0f);
+        const float yaw = RandRange(-3.14159f, 3.14159f);
+        const float pitch = RandRange(-0.5f, 0.5f);
+        const float cy = cosf(yaw), sy = sinf(yaw);
+        const float cp = cosf(pitch), sp = sinf(pitch);
+
+        // Camera basis: right, forward (y), up (z), orthonormal.
+        const float rx = cy, ry = sy, rz = 0.0f;
+        const float fx = -sy * cp, fy = cy * cp, fz = sp;
+        const float ux = sy * sp, uy = -cy * sp, uz = cp;
+
+        // Inverse matrix rows are camera axes; translation is -dot(axis, cam).
+        const float p0 = -(rx * camX + ry * camY + rz * camZ);
+        const float p1 = -(fx * camX + fy * camY + fz * camZ);
+        const float p2 = -(ux * camX + uy * camY + uz * camZ);
+
+        const float cosH = 0.70710678f;
+        const float negSinH = -0.70710678f;
+        const float aspect = 240.0f / 400.0f;  // 0.6 non-unit vertical plane normals.
+        const float cosV = cosH * aspect;
+        const float negSinV = negSinH * aspect;
+
+        const float localN[4][3] = {
+            {cosH, negSinH, 0.0f},
+            {-cosH, negSinH, 0.0f},
+            {0.0f, negSinV, -cosV},
+            {0.0f, negSinV, cosV},
+        };
+        float wnX[4], wnY[4], wnZ[4], wOff[4];
+        for (int i = 0; i < 4; i++) {
+            wnX[i] = rx * localN[i][0] + fx * localN[i][1] + ux * localN[i][2];
+            wnY[i] = ry * localN[i][0] + fy * localN[i][1] + uy * localN[i][2];
+            wnZ[i] = rz * localN[i][0] + fz * localN[i][1] + uz * localN[i][2];
+            wOff[i] = wnX[i] * camX + wnY[i] * camY + wnZ[i] * camZ;
+        }
+
+        PortFrustumSnapshot snap;
+        snap.LoadRaw(rx, ry, rz, p0, fx, fy, fz, p1, ux, uy, uz, p2, 0.9f, 500.0f, cosH, negSinH, cosV, negSinV, wnX,
+                     wnY, wnZ, wOff);
+
+        // Generate a random sector of 25 entities.
+        const uint16_t n = 25;
+        PortVisHotDist hd[25];
+        PortVisHotSphere hs[25];
+        const float secX = camX + RandRange(-600.0f, 600.0f);
+        const float secY = camY + RandRange(-600.0f, 600.0f);
+        const float secZ = camZ + RandRange(-80.0f, 120.0f);
+        for (uint16_t i = 0; i < n; i++) {
+            hs[i].cx = secX + RandRange(-30.0f, 30.0f);
+            hs[i].cy = secY + RandRange(-30.0f, 30.0f);
+            hs[i].cz = secZ + RandRange(-20.0f, 20.0f);
+            hs[i].r = RandRange(1.0f, 35.0f);
+            hd[i].lodX = hs[i].cx + RandRange(-10.0f, 10.0f);
+            hd[i].lodY = hs[i].cy + RandRange(-10.0f, 10.0f);
+            hd[i].lodZ = hs[i].cz + RandRange(-10.0f, 10.0f);
+            hd[i].baseLodDist = RandRange(40.0f, 350.0f);
+        }
+
+        PortVisSectorSlot slot;
+        memset(&slot, 0, sizeof(slot));
+        slot.count = n;
+        slot.normalCount = n;
+        PortVisComputeNormalBounds(slot, hd, hs);
+
+        uint8_t mask = 0u;
+        const PortVisFrustumClass cls =
+            snap.TestAABB(slot.minX, slot.minY, slot.minZ, slot.maxX, slot.maxY, slot.maxZ, slot.maxEntryR, mask);
+
+        for (uint16_t i = 0; i < n; i++) {
+            const bool full = snap.Test(hs[i].cx, hs[i].cy, hs[i].cz, hs[i].r);
+            if (cls == PORT_VIS_FRUSTUM_OUTSIDE) {
+                CHECK(!full);
+            } else if (cls == PORT_VIS_FRUSTUM_ALL_INSIDE) {
+                CHECK(mask == 0u);
+                CHECK(full);
+            } else {
+                CHECK(snap.TestMasked(hs[i].cx, hs[i].cy, hs[i].cz, hs[i].r, mask) == full);
+            }
+        }
+        entitiesTested += n;
+    }
+}
+
+struct GateDummyKey {
+    uint32_t a;
+    uint32_t b;
+};
+
+void CheckStaticCaptureGate()
+{
+    PortStaticCaptureGate<GateDummyKey> gate;
+    gate.Reset();
+
+    const GateDummyKey k1 = {1, 2};
+    const GateDummyKey k2 = {1, 3};
+
+    // Moving frame N: do not capture.
+    CHECK(!gate.ShouldCapture(k1));
+    // Stationary frame N+1 (matches N): capture now.
+    CHECK(gate.ShouldCapture(k1));
+    // Camera moves on frame N+2: do not capture.
+    CHECK(!gate.ShouldCapture(k2));
+    // Stationary again on frame N+3: capture now.
+    CHECK(gate.ShouldCapture(k2));
+    // Reset clears previous key.
+    gate.Reset();
+    CHECK(!gate.ShouldCapture(k2));
 }
 
 enum RefExpectation {
@@ -325,8 +495,9 @@ enum RefExpectation {
     REF_MUST_VISIT_ENTITY
 };
 
-RefExpectation RefNearDecision(const PortVisHot &h, const PortVisMeta &m, const PortVisFrameParams &p,
-                               const MockFrustum &frustum, float &outLodDist, float &outDistSq)
+RefExpectation RefNearDecision(const PortVisHotDist &hd, const PortVisHotSphere &hs, const PortVisMeta &m,
+                               const PortVisFrameParams &p, const MockFrustum &frustum, float &outLodDist,
+                               float &outDistSq)
 {
     const uint16_t flags = m.Flags();
     if (flags & PORT_VIS_FLAG_SPECIAL)
@@ -346,24 +517,24 @@ RefExpectation RefNearDecision(const PortVisHot &h, const PortVisMeta &m, const 
         if (!p.renderOutsideTunnels && !(flags & PORT_VIS_FLAG_TUNNEL))
             return REF_REJECT_AREA_TUNNEL;
     }
-    float lodDist = h.baseLodDist * p.lodDistMult;
+    float lodDist = hd.baseLodDist * p.lodDistMult;
     if (lodDist > p.farClip) {
-        const float cap = p.farClip + h.r;
+        const float cap = p.farClip + hs.r;
         if (lodDist > cap)
             lodDist = cap;
     }
     if (!(flags & PORT_VIS_FLAG_HAS_LOD) && (flags & PORT_VIS_FLAG_BIG_BUILDING))
         lodDist *= p.lowLodDistScale;
-    const float dx = h.lodX - p.camX;
-    const float dy = h.lodY - p.camY;
-    const float dz = h.lodZ - p.camZ;
+    const float dx = hd.lodX - p.camX;
+    const float dy = hd.lodY - p.camY;
+    const float dz = hd.lodZ - p.camZ;
     const float distSq = dx * dx + dy * dy + dz * dz;
     const float maxDist = lodDist + p.streamMargin;
     if (maxDist <= 0.0f || distSq >= (maxDist + 0.01f) * (maxDist + 0.01f))
         return REF_REJECT_DIST;
     outLodDist = lodDist;
     outDistSq = distSq;
-    if (frustum(h.cx, h.cy, h.cz, h.r))
+    if (frustum(hs.cx, hs.cy, hs.cz, hs.r))
         return REF_MUST_VISIT_ENTITY;
     if (flags & PORT_VIS_FLAG_MULTI_LOD_PARENT)
         return REF_MUST_VISIT_ENTITY;
@@ -381,7 +552,7 @@ void CheckScreeningParity()
     int entities[64];
     PortLodRenderedBloom bloom;
     bloom.Clear();
-    bloom.OnAdd(&entities[5], 0, 1, 2, 2, 2, 2);
+    bloom.OnAdd(&entities[5], 0, 1, 2, 2, 2, 2, false);
 
     // Explicit time-window edge checks including overnight wrap.
     CHECK(PortVisIsTimeInRange(20, 20, 6));
@@ -409,19 +580,21 @@ void CheckScreeningParity()
         MockFrustum frustum;
         frustum.Init(params.camX, params.camY, params.camZ, RandRange(-3.14159f, 3.14159f));
 
-        PortVisHot h;
+        PortVisHotDist hd;
+        PortVisHotSphere hs;
         PortVisMeta m;
-        memset(&h, 0, sizeof(h));
+        memset(&hd, 0, sizeof(hd));
+        memset(&hs, 0, sizeof(hs));
         memset(&m, 0, sizeof(m));
         m.entity = &entities[NextU32() % 64];
-        h.lodX = params.camX + RandRange(-600.0f, 600.0f);
-        h.lodY = params.camY + RandRange(-600.0f, 600.0f);
-        h.lodZ = params.camZ + RandRange(-100.0f, 100.0f);
-        h.cx = h.lodX + RandRange(-20.0f, 20.0f);
-        h.cy = h.lodY + RandRange(-20.0f, 20.0f);
-        h.cz = h.lodZ + RandRange(-10.0f, 10.0f);
-        h.r = RandRange(1.0f, 80.0f);
-        h.baseLodDist = RandRange(20.0f, 450.0f);
+        hd.lodX = params.camX + RandRange(-600.0f, 600.0f);
+        hd.lodY = params.camY + RandRange(-600.0f, 600.0f);
+        hd.lodZ = params.camZ + RandRange(-100.0f, 100.0f);
+        hs.cx = hd.lodX + RandRange(-20.0f, 20.0f);
+        hs.cy = hd.lodY + RandRange(-20.0f, 20.0f);
+        hs.cz = hd.lodZ + RandRange(-10.0f, 10.0f);
+        hs.r = RandRange(1.0f, 80.0f);
+        hd.baseLodDist = RandRange(20.0f, 450.0f);
         uint16_t flags = (uint16_t)(NextU32() & 0x0FFFu);
         if (!(flags & PORT_VIS_FLAG_TIME_MODEL))
             flags &= (uint16_t)~PORT_VIS_FLAG_TIME_SIMPLE;
@@ -435,8 +608,8 @@ void CheckScreeningParity()
         // Near building screening parity.
         float gotLod = 0.0f, gotDistSq = 0.0f;
         float refLod = 0.0f, refDistSq = 0.0f;
-        const PortVisFastResult got = PortVisScreenNearEntry(h, m, params, frustum, gotLod, gotDistSq);
-        const RefExpectation ref = RefNearDecision(h, m, params, frustum, refLod, refDistSq);
+        const PortVisFastResult got = PortVisScreenNearEntry(hd, hs, m, params, frustum, gotLod, gotDistSq);
+        const RefExpectation ref = RefNearDecision(hd, hs, m, params, frustum, refLod, refDistSq);
 
         if (ref == REF_REJECT_AREA_TUNNEL)
             CHECK(got == PORT_VIS_FAST_REJECT_AREA_TUNNEL);
@@ -452,13 +625,13 @@ void CheckScreeningParity()
         if (got == PORT_VIS_FAST_PASS_ON_SCREEN) {
             CHECK(gotLod == refLod);
             CHECK(gotDistSq == refDistSq);
-            CHECK(frustum(h.cx, h.cy, h.cz, h.r));
+            CHECK(frustum(hs.cx, hs.cy, hs.cz, hs.r));
         }
 
         // Hot near screening matches full near screening whenever PortVisIsNormalNear holds.
         if (PortVisIsNormalNear(flags, areaCode) && params.currArea == 0 && params.renderOutsideTunnels) {
             float hotLod = 0.0f, hotDistSq = 0.0f;
-            const PortVisFastResult hotRes = PortVisScreenNearHot(h, params, frustum, hotLod, hotDistSq);
+            const PortVisFastResult hotRes = PortVisScreenNearHot(hd, hs, params, frustum, hotLod, hotDistSq);
             CHECK(hotRes == got);
             if (hotRes == PORT_VIS_FAST_PASS_ON_SCREEN) {
                 CHECK(hotLod == gotLod);
@@ -469,7 +642,7 @@ void CheckScreeningParity()
         // LOD screening: area rejection runs before time/special; priority off-screen returns OFFSCREEN_PRIORITY.
         const bool bPriority = (NextU32() & 1u) != 0;
         const PortVisFastResult lodRes =
-            PortVisScreenLodEntry(h, m, params, bloom, bPriority, frustum, gotLod, gotDistSq);
+            PortVisScreenLodEntry(hd, hs, m, params, bloom, bPriority, frustum, gotLod, gotDistSq);
         if (areaCode != params.currArea && areaCode != PORT_VIS_AREA_ALL) {
             CHECK(lodRes == PORT_VIS_FAST_REJECT_AREA_TUNNEL);
         } else if (flags & PORT_VIS_FLAG_SPECIAL) {
@@ -479,25 +652,28 @@ void CheckScreeningParity()
                 CHECK(lodRes == PORT_VIS_FAST_FALLBACK);
             else if (!PortVisIsTimeInRange(params.clockHour, timeOn, timeOff))
                 CHECK(lodRes == PORT_VIS_FAST_TIME_OUT_OF_RANGE);
-        } else if ((flags & PORT_VIS_FLAG_HAS_LOD_CHILDREN) && bloom.MayHaveRendered(m.entity)) {
+        } else if ((flags & PORT_VIS_FLAG_HAS_LOD_CHILDREN) && bloom.MayHaveRendered(m.entity) &&
+                   bloom.ContainsExact(m.entity)) {
             CHECK(lodRes == PORT_VIS_FAST_FALLBACK);
         } else if (lodRes == PORT_VIS_FAST_REJECT_FRUSTUM) {
-            CHECK(!frustum(h.cx, h.cy, h.cz, h.r));
+            CHECK(!frustum(hs.cx, hs.cy, hs.cz, hs.r));
             CHECK(!(flags & PORT_VIS_FLAG_MULTI_LOD_PARENT));
             CHECK(!(bPriority && !params.streamingDisabled));
         } else if (lodRes == PORT_VIS_FAST_OFFSCREEN_PRIORITY) {
-            CHECK(!frustum(h.cx, h.cy, h.cz, h.r));
+            CHECK(!frustum(hs.cx, hs.cy, hs.cz, hs.r));
             CHECK(bPriority && !params.streamingDisabled);
             CHECK(!(flags & PORT_VIS_FLAG_MULTI_LOD_PARENT));
         } else if (lodRes == PORT_VIS_FAST_PASS_ON_SCREEN) {
-            CHECK(frustum(h.cx, h.cy, h.cz, h.r));
+            CHECK(frustum(hs.cx, hs.cy, hs.cz, hs.r));
         }
 
         // Hot LOD screening matches full LOD screening for normal non-bloom entries.
         if (PortVisIsNormalLod(flags, areaCode) && params.currArea == 0 && params.renderOutsideTunnels &&
-            !((flags & PORT_VIS_FLAG_HAS_LOD_CHILDREN) && bloom.MayHaveRendered(m.entity))) {
+            !((flags & PORT_VIS_FLAG_HAS_LOD_CHILDREN) && bloom.MayHaveRendered(m.entity) &&
+              bloom.ContainsExact(m.entity))) {
             float hotLod = 0.0f, hotDistSq = 0.0f;
-            const PortVisFastResult hotRes = PortVisScreenLodHot(h, params, bPriority, frustum, hotLod, hotDistSq);
+            const PortVisFastResult hotRes =
+                PortVisScreenLodHot(hd, hs, params, bPriority, frustum, hotLod, hotDistSq);
             CHECK(hotRes == lodRes);
             if (hotRes == PORT_VIS_FAST_PASS_ON_SCREEN || hotRes == PORT_VIS_FAST_OFFSCREEN_PRIORITY) {
                 CHECK(hotLod == gotLod);
@@ -511,10 +687,13 @@ void CheckScreeningParity()
 
 int main()
 {
+    CheckStructSizes();
     CheckArenaLifecycle();
     CheckSeenSet();
     CheckLodBloom();
     CheckWholeSectorSkipSoundness();
+    CheckFrustumAABBAndMaskedFuzz();
+    CheckStaticCaptureGate();
     CheckScreeningParity();
     if (!failures)
         printf("vis sector cache: all checks passed\n");

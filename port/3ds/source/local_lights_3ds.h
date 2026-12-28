@@ -2,10 +2,14 @@
 #define GTASA_LOCAL_LIGHTS_3DS_H
 
 #include <math.h>
+#include <stdint.h>
 #include <string.h>
 
 // Three local lights occupy nine uniform float4 vectors on GPU.
 const int PORT_MAX_LOCALS = 3;
+const unsigned PORT_LOCAL_CACHE_SETS = 16u;
+const unsigned PORT_LOCAL_CACHE_WAYS = 2u;
+const unsigned PORT_LOCAL_CACHE_SIZE = PORT_LOCAL_CACHE_SETS * PORT_LOCAL_CACHE_WAYS;
 
 struct PortLocalLight {
     // Camera position, inverse radius
@@ -111,6 +115,86 @@ inline void PortAppendLocal(PortLocalLight *lights, int &count, int &dropped, co
         lights[count++] = light;
     else
         dropped++;
+}
+
+// Per-view camera-space cache entry keyed by light pointer, view serial, and generation.
+struct PortLocalLightCacheEntry {
+    const void *light;
+    unsigned viewSerial;
+    unsigned generation;
+    float worldPos[3];
+    float radius;
+    float radiusSq;
+    PortLocalLight camLight;
+    bool valid;
+};
+
+inline void PortLocalLightTransformCamera(const float view[3][3], const float origin[3], const PortLocalLight &src,
+                                          PortLocalLight *dst)
+{
+    *dst = src;
+    PortCameraPoint(view, origin, src.position, dst->position);
+    PortCameraVector(view, src.direction, dst->direction);
+    float length = sqrtf(dst->direction[0] * dst->direction[0] + dst->direction[1] * dst->direction[1] +
+                         dst->direction[2] * dst->direction[2]);
+    if (length > 0.0f) {
+        float invLength = 1.0f / length;
+        dst->direction[0] *= invLength;
+        dst->direction[1] *= invLength;
+        dst->direction[2] *= invLength;
+    }
+}
+
+inline unsigned PortLocalLightCacheBase(const void *light)
+{
+    const uintptr_t key = (uintptr_t)light;
+    const unsigned set = (unsigned)(((key >> 4) ^ (key >> 9)) & (PORT_LOCAL_CACHE_SETS - 1u));
+    return set * PORT_LOCAL_CACHE_WAYS;
+}
+
+inline const PortLocalLightCacheEntry *PortLocalLightCacheFind(const PortLocalLightCacheEntry *entries,
+                                                               const void *light, unsigned viewSerial,
+                                                               unsigned generation)
+{
+    const unsigned base = PortLocalLightCacheBase(light);
+    for (unsigned w = 0u; w < PORT_LOCAL_CACHE_WAYS; w++) {
+        const PortLocalLightCacheEntry &entry = entries[base + w];
+        if (entry.valid && entry.light == light && entry.viewSerial == viewSerial && entry.generation == generation)
+            return &entry;
+    }
+    return NULL;
+}
+
+inline PortLocalLightCacheEntry *PortLocalLightCacheStore(PortLocalLightCacheEntry *entries, const void *light,
+                                                          unsigned viewSerial, unsigned generation,
+                                                          const float worldPos[3], float radius,
+                                                          const PortLocalLight &camLight)
+{
+    const unsigned base = PortLocalLightCacheBase(light);
+    unsigned slot = base;
+    if (entries[base].valid && entries[base].light == light) {
+        slot = base;
+    } else if (entries[base + 1u].valid && entries[base + 1u].light == light) {
+        slot = base + 1u;
+    } else if (!entries[base].valid || entries[base].viewSerial != viewSerial ||
+               entries[base].generation != generation) {
+        slot = base;
+    } else if (!entries[base + 1u].valid || entries[base + 1u].viewSerial != viewSerial ||
+               entries[base + 1u].generation != generation) {
+        slot = base + 1u;
+    }
+    PortLocalLightCacheEntry &dst = entries[slot];
+    dst.light = light;
+    dst.viewSerial = viewSerial;
+    dst.generation = generation;
+    dst.worldPos[0] = worldPos[0];
+    dst.worldPos[1] = worldPos[1];
+    dst.worldPos[2] = worldPos[2];
+    dst.radius = radius;
+    dst.radiusSq = radius * radius;
+    dst.camLight = camLight;
+    dst.valid = true;
+    return &dst;
 }
 
 #endif

@@ -33,6 +33,30 @@ static const UInt32 VC_DIRTY_LAST_MASK =
 static UInt32 s_VirtualChannelDirtyBits[VC_DIRTY_WORDS];
 static bool s_VirtualChannelsAllDirty = true;
 static bool s_VirtualChannelOutputsChanged = true;
+static UInt32 s_BankSlotGen[BANK_MAX_SLOTS];
+
+static void BumpBankSlotGeneration(Int16 BankSlotID)
+{
+    if (BankSlotID >= 0 && BankSlotID < BANK_MAX_SLOTS)
+    {
+        s_BankSlotGen[BankSlotID]++;
+        if (!s_BankSlotGen[BankSlotID])
+            s_BankSlotGen[BankSlotID] = 1u;
+    }
+}
+
+static void BumpAllBankSlotGenerations()
+{
+    for (int i = 0; i < BANK_MAX_SLOTS; i++)
+        BumpBankSlotGeneration((Int16)i);
+}
+
+UInt32 AEBankLoaderGetSlotGeneration(Int16 BankSlotID)
+{
+    if (BankSlotID < 0 || BankSlotID >= BANK_MAX_SLOTS)
+        return 0u;
+    return s_BankSlotGen[BankSlotID];
+}
 
 void AEBankLoaderMarkVirtualChannelDirty(UInt16 VirtualChannel)
 {
@@ -124,6 +148,7 @@ CAEMP3BankLoader::~CAEMP3BankLoader()
         m_nReadScratchSize = 0;
         m_bReadScratchInUse = false;
     }
+    BumpAllBankSlotGenerations();
 #endif
     delete[] m_pBankSlotData;
     if (field_1c)
@@ -157,6 +182,7 @@ void CAEBankLoader::InitialiseBankRequests()
     m_bReadScratchInUse = false;
     for (int i = 0; i < BANK_MAX_SLOTS; i++)
         MarkSoundGivenUp(-1, -1, i);
+    BumpAllBankSlotGenerations();
     AEBankLoaderMarkAllVirtualChannelsDirty();
 #endif
 }
@@ -543,6 +569,7 @@ void CAEBankLoader::readAudioStreams()
                 field_66c[pRequest->BankSlot] = pRequest->Sound;
 #ifdef PLATFORM_3DS
                 MarkSoundGivenUp(-1, -1, pRequest->BankSlot);
+                BumpBankSlotGeneration(pRequest->BankSlot);
                 AEBankLoaderMarkAllVirtualChannelsDirty();
 #endif
                 ReleaseBankRequest(i);
@@ -599,6 +626,7 @@ void CAEBankLoader::readAudioStreams()
                     field_66c[pRequest->BankSlot] = -1;
 #ifdef PLATFORM_3DS
                     MarkSoundGivenUp(-1, -1, pRequest->BankSlot);
+                    BumpBankSlotGeneration(pRequest->BankSlot);
                     AEBankLoaderMarkAllVirtualChannelsDirty();
 #endif
                     ReleaseBankRequest(i);
@@ -635,6 +663,7 @@ void CAEBankLoader::readAudioStreams()
                     m_pBankSlotData[pRequest->BankSlot].NumSounds = -1;
                     field_66c[pRequest->BankSlot] = -1;
 #ifdef PLATFORM_3DS
+                    BumpBankSlotGeneration(pRequest->BankSlot);
                     AEBankLoaderMarkAllVirtualChannelsDirty();
 #endif
 

@@ -99,23 +99,43 @@ void CAEAudioChannel::SetVolume(float fVolume)
             m_fVol = fVolume;
             return;
         }
+        const bool bStaticBuf = (m_channelID != 0 && !(m_dwFlags & AE_CHANNEL_STREAM));
 #endif
         if (IsBufferPlaying() && abs((int)(fVolume - m_fVol)) > 60.0f)
         {
             if (fVolume > m_fVol)
             {
                 if (!AESmoothFadeThread.RequestFade(m_pDirectSoundBuffer, fVolume, -2, false))
-                    AESmoothFadeThread.SetBufferVolume(m_pDirectSoundBuffer, fVolume);
+                {
+#ifdef PLATFORM_3DS
+                    if (bStaticBuf)
+                        AESmoothFadeThread.PortSetStaticBufferVolume(m_pDirectSoundBuffer, fVolume);
+                    else
+#endif
+                        AESmoothFadeThread.SetBufferVolume(m_pDirectSoundBuffer, fVolume);
+                }
             }
             else
             {
                 if (!AESmoothFadeThread.RequestFade(m_pDirectSoundBuffer, fVolume, -1, false))
-                    AESmoothFadeThread.SetBufferVolume(m_pDirectSoundBuffer, fVolume);
+                {
+#ifdef PLATFORM_3DS
+                    if (bStaticBuf)
+                        AESmoothFadeThread.PortSetStaticBufferVolume(m_pDirectSoundBuffer, fVolume);
+                    else
+#endif
+                        AESmoothFadeThread.SetBufferVolume(m_pDirectSoundBuffer, fVolume);
+                }
             }
         }
         else
         {
-            AESmoothFadeThread.SetBufferVolume(m_pDirectSoundBuffer, fVolume);
+#ifdef PLATFORM_3DS
+            if (bStaticBuf)
+                AESmoothFadeThread.PortSetStaticBufferVolume(m_pDirectSoundBuffer, fVolume);
+            else
+#endif
+                AESmoothFadeThread.SetBufferVolume(m_pDirectSoundBuffer, fVolume);
         }
 
         m_fVol = fVolume;

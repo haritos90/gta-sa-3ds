@@ -251,11 +251,10 @@ static inline void InitMeshCommon(PortWorldMesh &mesh, const GeometryInstance *i
     mesh.infinityDepth = false;
 }
 
-static inline bool SubmitMeshRange(PortWorldMesh &mesh, const GeometryInstance *instance, const MeshInstance &source,
-                                   const RwUInt16 *indices, u32 indexPhysAddr, RwUInt32 numIndices, bool lastingIndices,
-                                   bool prelit, bool textured, bool modulate, bool unlitBuilding, bool unlitNotPrelit,
-                                   PortAtomicRender render, bool counted, bool matfxAtomic, bool allowMatfx,
-                                   int fadeAlpha = -1)
+static inline bool PrepareMeshRange(PortWorldMesh &mesh, const GeometryInstance *instance, const MeshInstance &source,
+                                    const RwUInt16 *indices, u32 indexPhysAddr, RwUInt32 numIndices,
+                                    bool lastingIndices, bool textured, bool modulate, bool unlitBuilding,
+                                    bool unlitNotPrelit, bool counted, int fadeAlpha = -1)
 {
     RpMaterial *material = source.material;
     if (!material || !numIndices)
@@ -288,10 +287,22 @@ static inline bool SubmitMeshRange(PortWorldMesh &mesh, const GeometryInstance *
         mesh.texture = NULL;
         mesh.color = OPAQUE_BLACK;
     }
+    return true;
+}
+
+static inline bool SubmitMeshRange(PortWorldMesh &mesh, const GeometryInstance *instance, const MeshInstance &source,
+                                   const RwUInt16 *indices, u32 indexPhysAddr, RwUInt32 numIndices, bool lastingIndices,
+                                   bool prelit, bool textured, bool modulate, bool unlitBuilding, bool unlitNotPrelit,
+                                   PortAtomicRender render, bool counted, bool matfxAtomic, bool allowMatfx,
+                                   int fadeAlpha = -1)
+{
+    if (!PrepareMeshRange(mesh, instance, source, indices, indexPhysAddr, numIndices, lastingIndices, textured,
+                          modulate, unlitBuilding, unlitNotPrelit, counted, fadeAlpha))
+        return false;
     // Draw gated MatFX environment-map pass on world and building atomics.
     if (allowMatfx) {
         PortRenderPass matfxPass;
-        if (PortMatFXSetupPass(render, matfxAtomic, material, &matfxPass)) {
+        if (PortMatFXSetupPass(render, matfxAtomic, source.material, &matfxPass)) {
             PortRenderSetPass(&matfxPass);
             bool drawn = PortRenderDrawMesh(mesh);
             PortRenderSetPass(NULL);

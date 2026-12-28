@@ -51,8 +51,8 @@ void CheckArenaLifecycle()
     CHECK(arena.BeginFill(4, 0) == NULL);
     CHECK(arena.Lookup(4, out, count) && out == NULL && count == 0);
     CHECK(arena.slotCount == 0 && arena.entryCount == 0);
-    const uint32_t epochAfterInit = arena.epoch;
-    CHECK(epochAfterInit != 0);
+    const uint32_t resetAfterInit = arena.resetEpoch;
+    CHECK(resetAfterInit != 0);
 
     // Oversized request fails safely without mutating the sector.
     CHECK(arena.BeginFill(5, 9) == NULL);
@@ -87,26 +87,229 @@ void CheckArenaLifecycle()
     CHECK(arena.Lookup(1, out, count) && count == 3 && out[2].entity == &b[2]);
     CHECK(arena.Lookup(2, out, count) && count == 4 && out[0].entity == &b[3]);
 
+    const uint16_t sec1Before = arena.SectorEpoch(1);
+    const uint16_t sec2Before = arena.SectorEpoch(2);
     arena.Invalidate(1);
-    CHECK(arena.epoch != epochAfterInit);
-    const uint32_t epochAfterInv = arena.epoch;
+    CHECK(arena.resetEpoch == resetAfterInit);
+    CHECK(arena.SectorEpoch(1) != sec1Before && arena.SectorEpoch(1) != 0);
+    CHECK(arena.SectorEpoch(2) == sec2Before);
     CHECK(!arena.Lookup(1, out, count));
     CHECK(arena.Lookup(2, out, count) && count == 4);
 
-    // Overflowing EntryCap resets arena and preserves new sector.
+    // Overflowing EntryCap resets arena and advances resetEpoch.
     PortCollBuildingEntry *e3 = arena.BeginFill(3, 5);
     CHECK(e3 != NULL);
-    CHECK(arena.epoch != epochAfterInv);
+    CHECK(arena.resetEpoch != resetAfterInit);
+    const uint32_t resetAfterOverflow = arena.resetEpoch;
     e3[0].entity = &b[9];
     CHECK(!arena.Lookup(2, out, count));
     CHECK(arena.Lookup(3, out, count) && count == 5 && out[0].entity == &b[9]);
 
-    // Full Reset clears all sectors and advances epoch.
-    const uint32_t epochBeforeReset = arena.epoch;
+    // Full Reset clears all sectors and advances resetEpoch.
     arena.Reset();
-    CHECK(arena.epoch != epochBeforeReset);
+    CHECK(arena.resetEpoch != resetAfterOverflow);
     CHECK(!arena.Lookup(3, out, count));
     CHECK(!arena.Lookup(4, out, count));
+}
+
+void CheckSectorEpochBuckets()
+{
+    PortCollSectorArena<512, 8, 32> arena;
+    memset(&arena, 0, sizeof(arena));
+    arena.Reset();
+    const uint32_t r0 = arena.resetEpoch;
+    const uint16_t b17 = arena.SectorEpoch(17);
+    const uint16_t b18 = arena.SectorEpoch(18);
+    CHECK(arena.SectorEpoch(17 + 256) == b17);
+    arena.Invalidate(17);
+    CHECK(arena.resetEpoch == r0);
+    CHECK(arena.SectorEpoch(17) != b17);
+    CHECK(arena.SectorEpoch(17 + 256) == arena.SectorEpoch(17));
+    CHECK(arena.SectorEpoch(18) == b18);
+    // Verify wraparound skips zero.
+    arena.sectorEpoch[17] = 0xFFFFu;
+    arena.Invalidate(17);
+    CHECK(arena.sectorEpoch[17] == 1u);
+}
+
+static void Cross3(const float a[3], const float b[3], float out[3])
+{
+    out[0] = a[1] * b[2] - a[2] * b[1];
+    out[1] = a[2] * b[0] - a[0] * b[2];
+    out[2] = a[0] * b[1] - a[1] * b[0];
+}
+
+static void Reorth3x3(float m[3][3])
+{
+    float up[3] = {m[0][2], m[1][2], m[2][2]};
+    float ul = sqrtf(up[0] * up[0] + up[1] * up[1] + up[2] * up[2]);
+    if (ul > 0.0f) {
+        up[0] /= ul;
+        up[1] /= ul;
+        up[2] /= ul;
+    }
+    float fwd[3] = {m[0][1], m[1][1], m[2][1]};
+    float right[3];
+    Cross3(fwd, up, right);
+    float rl = sqrtf(right[0] * right[0] + right[1] * right[1] + right[2] * right[2]);
+    if (rl > 0.0f) {
+        right[0] /= rl;
+        right[1] /= rl;
+        right[2] /= rl;
+    }
+    Cross3(up, right, fwd);
+    for (int r = 0; r < 3; r++) {
+        m[r][0] = right[r];
+        m[r][1] = fwd[r];
+        m[r][2] = up[r];
+    }
+}
+
+void CheckSweptSphereFuzz()
+{
+    float cx, cy, cz, sr;
+    CHECK(!PortComputeSweptSphere(0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, false, 0.51f, 0.0f, 0.0f, 0.0f, 0.0f,
+                                  0.0f, 0.0f, 0.0f, 0.0f, true, cx, cy, cz, sr));
+
+    for (int iter = 0; iter < 5000; iter++) {
+        const float rx = RandRange(-3.1f, 3.1f);
+        const float ry = RandRange(-3.1f, 3.1f);
+        const float rz = RandRange(-3.1f, 3.1f);
+        const float crx = cosf(rx), srx = sinf(rx);
+        const float cry = cosf(ry), sry = sinf(ry);
+        const float crz = cosf(rz), srz = sinf(rz);
+        float m0[3][3] = {
+            {crz * cry, crz * sry * srx - srz * crx, crz * sry * crx + srz * srx},
+            {srz * cry, srz * sry * srx + crz * crx, srz * sry * crx - crz * srx},
+            {-sry, cry * srx, cry * crx}
+        };
+        const float p0[3] = {RandRange(-100.0f, 100.0f), RandRange(-100.0f, 100.0f), RandRange(-20.0f, 50.0f)};
+        const float off[3] = {RandRange(-2.0f, 2.0f), RandRange(-2.0f, 2.0f), RandRange(-2.0f, 2.0f)};
+        const float com[3] = {RandRange(-1.0f, 1.0f), RandRange(-1.0f, 1.0f), RandRange(-1.0f, 1.0f)};
+        const float r0 = RandRange(0.2f, 3.0f);
+        const bool isDoor = (NextU32() & 7u) == 0u;
+        const bool hasComPivot = !isDoor && ((NextU32() & 1u) != 0u);
+        const float mv[3] = {RandRange(-4.0f, 4.0f), RandRange(-4.0f, 4.0f), RandRange(-4.0f, 4.0f)};
+        float w[3] = {RandRange(-0.4f, 0.4f), RandRange(-0.4f, 0.4f), RandRange(-0.4f, 0.4f)};
+        const float wl = sqrtf(w[0] * w[0] + w[1] * w[1] + w[2] * w[2]);
+        if (wl > 0.5f) {
+            const float s = 0.499f / wl;
+            w[0] *= s;
+            w[1] *= s;
+            w[2] *= s;
+        }
+        float c0[3];
+        for (int r = 0; r < 3; r++)
+            c0[r] = m0[r][0] * off[0] + m0[r][1] * off[1] + m0[r][2] * off[2] + p0[r];
+
+        CHECK(PortComputeSweptSphere(c0[0], c0[1], c0[2], r0, mv[0], mv[1], mv[2], isDoor, w[0], w[1], w[2], off[0],
+                                     off[1], off[2], com[0], com[1], com[2], hasComPivot, cx, cy, cz, sr));
+
+        // Verify intermediate Euler substeps and final reorthogonalised sphere stay enclosed.
+        for (int step = 0; step <= 4; step++) {
+            const float t = (float)step * 0.25f;
+            float m[3][3];
+            memcpy(m, m0, sizeof(m));
+            float p[3] = {p0[0] + (isDoor ? 0.0f : mv[0] * t), p0[1] + (isDoor ? 0.0f : mv[1] * t),
+                          p0[2] + (isDoor ? 0.0f : mv[2] * t)};
+            const float wt[3] = {w[0] * t, w[1] * t, w[2] * t};
+            for (int col = 0; col < 3; col++) {
+                const float v[3] = {m[0][col], m[1][col], m[2][col]};
+                float dv[3];
+                Cross3(wt, v, dv);
+                m[0][col] += dv[0];
+                m[1][col] += dv[1];
+                m[2][col] += dv[2];
+            }
+            if (hasComPivot) {
+                float negCom[3];
+                for (int r = 0; r < 3; r++)
+                    negCom[r] = -(m[r][0] * com[0] + m[r][1] * com[1] + m[r][2] * com[2]);
+                float dp[3];
+                Cross3(wt, negCom, dp);
+                p[0] += dp[0];
+                p[1] += dp[1];
+                p[2] += dp[2];
+            }
+            if (step == 4)
+                Reorth3x3(m);
+            float ct[3];
+            float maxScale = 0.0f;
+            for (int r = 0; r < 3; r++)
+                ct[r] = m[r][0] * off[0] + m[r][1] * off[1] + m[r][2] * off[2] + p[r];
+            for (int col = 0; col < 3; col++) {
+                const float cl = sqrtf(m[0][col] * m[0][col] + m[1][col] * m[1][col] + m[2][col] * m[2][col]);
+                if (cl > maxScale)
+                    maxScale = cl;
+            }
+            const float dx = ct[0] - cx, dy = ct[1] - cy, dz = ct[2] - cz;
+            const float dist = sqrtf(dx * dx + dy * dy + dz * dz);
+            CHECK(dist + r0 * maxScale <= sr + 1.0e-3f);
+        }
+    }
+}
+
+void CheckBoundRectFuzz()
+{
+    const float pad = 1.0e-4f;
+    for (int iter = 0; iter < 5000; iter++) {
+        const float minX = RandRange(-10.0f, 5.0f);
+        const float minY = RandRange(-10.0f, 5.0f);
+        const float minZ = RandRange(-10.0f, 5.0f);
+        const float maxX = minX + RandRange(0.0f, 15.0f);
+        const float maxY = minY + RandRange(0.0f, 15.0f);
+        const float maxZ = minZ + RandRange(0.0f, 15.0f);
+        const float tx = RandRange(-500.0f, 500.0f);
+        const float ty = RandRange(-500.0f, 500.0f);
+
+        // Matrix orientation check against all 8 transformed box corners.
+        const float rx = RandRange(-3.14f, 3.14f);
+        const float ry = RandRange(-3.14f, 3.14f);
+        const float rz = RandRange(-3.14f, 3.14f);
+        const float crx = cosf(rx), srx = sinf(rx);
+        const float cry = cosf(ry), sry = sinf(ry);
+        const float crz = cosf(rz), srz = sinf(rz);
+        const float xx = crz * cry, xy = crz * sry * srx - srz * crx, xz = crz * sry * crx + srz * srx;
+        const float yx = srz * cry, yy = srz * sry * srx + crz * crx, yz = srz * sry * crx - crz * srx;
+        float gl, gb, gr, gt;
+        PortComputeBoundRect2DMat(xx, xy, xz, tx, yx, yy, yz, ty, minX, minY, minZ, maxX, maxY, maxZ, pad, gl, gb, gr,
+                                  gt);
+        float rl = 1.0e30f, rb = 1.0e30f, rr = -1.0e30f, rt = -1.0e30f;
+        for (int mask = 0; mask < 8; mask++) {
+            const float x = (mask & 1) ? maxX : minX;
+            const float y = (mask & 2) ? maxY : minY;
+            const float z = (mask & 4) ? maxZ : minZ;
+            const float wx = xx * x + xy * y + xz * z + tx;
+            const float wy = yx * x + yy * y + yz * z + ty;
+            if (wx < rl) rl = wx;
+            if (wx > rr) rr = wx;
+            if (wy < rb) rb = wy;
+            if (wy > rt) rt = wy;
+        }
+        CHECK(gl <= rl && gr >= rr && gb <= rb && gt >= rt);
+        CHECK(fabsf((rl - gl) - pad) < 2.0e-3f && fabsf((gr - rr) - pad) < 2.0e-3f);
+        CHECK(fabsf((rb - gb) - pad) < 2.0e-3f && fabsf((gt - rt) - pad) < 2.0e-3f);
+
+        // Simple transform check (zero and non-zero heading).
+        const bool zeroH = (iter & 1) == 0;
+        const float h = zeroH ? 0.0f : RandRange(-3.14f, 3.14f);
+        const float ch = cosf(h), sh = sinf(h);
+        PortComputeBoundRect2DSimple(tx, ty, ch, sh, zeroH, minX, minY, maxX, maxY, pad, gl, gb, gr, gt);
+        rl = 1.0e30f; rb = 1.0e30f; rr = -1.0e30f; rt = -1.0e30f;
+        for (int mask = 0; mask < 4; mask++) {
+            const float x = (mask & 1) ? maxX : minX;
+            const float y = (mask & 2) ? maxY : minY;
+            const float wx = ch * x - sh * y + tx;
+            const float wy = sh * x + ch * y + ty;
+            if (wx < rl) rl = wx;
+            if (wx > rr) rr = wx;
+            if (wy < rb) rb = wy;
+            if (wy > rt) rt = wy;
+        }
+        CHECK(gl <= rl && gr >= rr && gb <= rb && gt >= rt);
+        CHECK(fabsf((rl - gl) - pad) < 2.0e-3f && fabsf((gr - rr) - pad) < 2.0e-3f);
+        CHECK(fabsf((rb - gb) - pad) < 2.0e-3f && fabsf((gt - rt) - pad) < 2.0e-3f);
+    }
 }
 
 void CheckAabbWalkParity()
@@ -224,7 +427,10 @@ void CheckAabbWalkParity()
 int main()
 {
     CheckArenaLifecycle();
+    CheckSectorEpochBuckets();
     CheckAabbWalkParity();
+    CheckSweptSphereFuzz();
+    CheckBoundRectFuzz();
     if (!failures)
         printf("coll sector cache: all checks passed\n");
     return failures != 0;

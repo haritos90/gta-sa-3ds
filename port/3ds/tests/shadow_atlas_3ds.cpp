@@ -126,38 +126,56 @@ static void CheckVehicleSunShadowOffset()
 
 static void CheckAtlasTilesAndUvRemap()
 {
-    for (int i = 0; i < PORT_SHADOW_ATLAS_MAX_SLOTS; i++) {
-        const PortShadowAtlasTile a = PortShadowAtlasGetTile(i);
-        // Verify PICA200 8-pixel Morton tile alignment and atlas bounds.
-        CHECK((a.silX % 8) == 0 && (a.silY % 8) == 0 && (a.silSize % 8) == 0);
-        CHECK((a.softX % 8) == 0 && (a.softY % 8) == 0 && (a.softSize % 8) == 0);
-        CHECK(a.silX >= 0 && a.silY >= 0 && a.silX + a.silSize <= PORT_SHADOW_ATLAS_SIL_SIZE);
-        CHECK(a.softX >= 0 && a.softY >= 0 && a.softX + a.softSize <= PORT_SHADOW_ATLAS_SOFT_SIZE);
-        CHECK(a.softSize * 2 == a.silSize);
+    CHECK(PortShadowAtlasSilSize(false) == 128 && PortShadowAtlasSoftSize(false) == 64);
+    CHECK(PortShadowAtlasSilSize(true) == 256 && PortShadowAtlasSoftSize(true) == 128);
 
-        // Verify tiles do not overlap in silhouette or soft atlas space.
-        for (int j = i + 1; j < PORT_SHADOW_ATLAS_MAX_SLOTS; j++) {
-            const PortShadowAtlasTile b = PortShadowAtlasGetTile(j);
-            const bool silDisjoint = (a.silX + a.silSize <= b.silX) || (b.silX + b.silSize <= a.silX) ||
-                                     (a.silY + a.silSize <= b.silY) || (b.silY + b.silSize <= a.silY);
-            const bool softDisjoint = (a.softX + a.softSize <= b.softX) || (b.softX + b.softSize <= a.softX) ||
-                                      (a.softY + a.softSize <= b.softY) || (b.softY + b.softSize <= a.softY);
-            CHECK(silDisjoint);
-            CHECK(softDisjoint);
+    for (int m = 0; m < 2; m++) {
+        const bool newModel = (m != 0);
+        const int silSize = PortShadowAtlasSilSize(newModel);
+        const int softSize = PortShadowAtlasSoftSize(newModel);
+        for (int i = 0; i < PORT_SHADOW_ATLAS_MAX_SLOTS; i++) {
+            const PortShadowAtlasTile a = PortShadowAtlasGetTileForModel(i, newModel);
+            // Verify PICA200 8-pixel Morton tile alignment and atlas bounds.
+            CHECK((a.silX % 8) == 0 && (a.silY % 8) == 0 && (a.silSize % 8) == 0);
+            CHECK((a.softX % 8) == 0 && (a.softY % 8) == 0 && (a.softSize % 8) == 0);
+            CHECK(a.silX >= 0 && a.silY >= 0 && a.silX + a.silSize <= silSize);
+            CHECK(a.softX >= 0 && a.softY >= 0 && a.softX + a.softSize <= softSize);
+            CHECK(a.softSize * 2 == a.silSize);
+            if (i < 3)
+                CHECK(a.softSize == (newModel ? 64 : 32));
+            else
+                CHECK(a.softSize == (newModel ? 32 : 16));
+
+            // Verify tiles do not overlap in silhouette or soft atlas space.
+            for (int j = i + 1; j < PORT_SHADOW_ATLAS_MAX_SLOTS; j++) {
+                const PortShadowAtlasTile b = PortShadowAtlasGetTileForModel(j, newModel);
+                const bool silDisjoint = (a.silX + a.silSize <= b.silX) || (b.silX + b.silSize <= a.silX) ||
+                                         (a.silY + a.silSize <= b.silY) || (b.silY + b.silSize <= a.silY);
+                const bool softDisjoint = (a.softX + a.softSize <= b.softX) || (b.softX + b.softSize <= a.softX) ||
+                                          (a.softY + a.softSize <= b.softY) || (b.softY + b.softSize <= a.softY);
+                CHECK(silDisjoint);
+                CHECK(softDisjoint);
+            }
+
+            // Verify half-texel inset keeps UV remapping strictly inside the tile border.
+            float u0, v0, u1, v1, u, v;
+            PortShadowAtlasTileUvRectForModel(i, true, newModel, &u0, &v0, &u1, &v1);
+            CHECK(u0 > (float)a.softX / softSize);
+            CHECK(u1 < (float)(a.softX + a.softSize) / softSize);
+            CHECK(v0 > (float)a.softY / softSize);
+            CHECK(v1 < (float)(a.softY + a.softSize) / softSize);
+            PortShadowAtlasRemapUv(-0.25f, 1.5f, u0, v0, u1, v1, &u, &v);
+            CHECK(Near(u, u0, 1e-6f) && Near(v, v1, 1e-6f));
+            PortShadowAtlasRemapUv(0.5f, 0.5f, u0, v0, u1, v1, &u, &v);
+            CHECK(Near(u, 0.5f * (u0 + u1), 1e-6f) && Near(v, 0.5f * (v0 + v1), 1e-6f));
         }
-
-        // Verify half-texel inset keeps UV remapping strictly inside the tile border.
-        float u0, v0, u1, v1, u, v;
-        PortShadowAtlasTileUvRect(i, true, &u0, &v0, &u1, &v1);
-        CHECK(u0 > (float)a.softX / PORT_SHADOW_ATLAS_SOFT_SIZE);
-        CHECK(u1 < (float)(a.softX + a.softSize) / PORT_SHADOW_ATLAS_SOFT_SIZE);
-        CHECK(v0 > (float)a.softY / PORT_SHADOW_ATLAS_SOFT_SIZE);
-        CHECK(v1 < (float)(a.softY + a.softSize) / PORT_SHADOW_ATLAS_SOFT_SIZE);
-        PortShadowAtlasRemapUv(-0.25f, 1.5f, u0, v0, u1, v1, &u, &v);
-        CHECK(Near(u, u0, 1e-6f) && Near(v, v1, 1e-6f));
-        PortShadowAtlasRemapUv(0.5f, 0.5f, u0, v0, u1, v1, &u, &v);
-        CHECK(Near(u, 0.5f * (u0 + u1), 1e-6f) && Near(v, 0.5f * (v0 + v1), 1e-6f));
     }
+
+    // Legacy base helper continues returning Old 3DS dimensions for compatibility.
+    const PortShadowAtlasTile base0 = PortShadowAtlasGetTile(0);
+    CHECK(base0.silSize == 64 && base0.softSize == 32);
+    const PortShadowAtlasTile clamped = PortShadowAtlasGetTileForModel(99, true);
+    CHECK(clamped.silX == 0 && clamped.silY == 0 && clamped.silSize == 128 && clamped.softSize == 64);
 }
 
 static void CheckAtlasSlotSelection()

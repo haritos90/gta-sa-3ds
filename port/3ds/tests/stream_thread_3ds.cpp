@@ -184,6 +184,12 @@ HANDLE PortCreateThreadCore2(SIZE_T, LPTHREAD_START_ROUTINE start, LPVOID, DWORD
     return NULL;
 }
 
+HANDLE PortCreateThreadCore3OrCore1(SIZE_T, LPTHREAD_START_ROUTINE start, LPVOID, DWORD, LPDWORD, int, int, int)
+{
+    threadMain = start;
+    return NULL;
+}
+
 extern "C" {
 void WINAPI Sleep(DWORD) {}
 void WINAPI InitializeCriticalSection(LPCRITICAL_SECTION) {}

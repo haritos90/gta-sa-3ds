@@ -106,6 +106,83 @@ static void TestPackPrecision()
     CHECK(!pack.packed && !pack.hasBox);
 }
 
+static void TestLayoutTableAndFoldedMvp()
+{
+    // Verify precomputable table entries stay consistent across every layout enum value.
+    const uint32_t expectedPerm[PORT_WORLD_LAYOUT_COUNT] = {0x43210u, 0x4320u, 0x4320u, 0x43210u};
+    const uint32_t expectedStride[PORT_WORLD_LAYOUT_COUNT] = {32u, 32u, 20u, 24u};
+    const bool expectedFour[PORT_WORLD_LAYOUT_COUNT] = {false, true, true, false};
+    const bool expectedPacked[PORT_WORLD_LAYOUT_COUNT] = {false, false, true, true};
+    for (int layout = 0; layout < PORT_WORLD_LAYOUT_COUNT; layout++) {
+        uint32_t perm = 0u, cfg = 0u, stride = 0u, fetched = 0u;
+        PortWorldLayoutBuffer(layout, &perm, &cfg, &stride, &fetched);
+        const uint32_t count = expectedFour[layout] ? 4u : 5u;
+        CHECK(perm == expectedPerm[layout]);
+        CHECK(stride == expectedStride[layout] && fetched == expectedStride[layout]);
+        CHECK(cfg == ((expectedStride[layout] << 16) | (count << 28)));
+        CHECK(PortWorldLayoutFour(layout) == expectedFour[layout]);
+        CHECK(PortWorldLayoutPacked(layout) == expectedPacked[layout]);
+    }
+
+    // Verify folded viewProj * composedModel matches P * (V * (M * q)).
+    const float proj[4][4] = {
+        {0.0f, 1.6f, 0.0f, 0.0f},
+        {-1.0f, 0.0f, 0.0f, 0.0f},
+        {0.0f, 0.0f, 0.01f, -1.01f},
+        {0.0f, 0.0f, 1.0f, 0.0f},
+    };
+    const float viewRot[3][3] = {
+        {0.8f, -0.6f, 0.0f},
+        {0.0f, 0.0f, 1.0f},
+        {0.6f, 0.8f, 0.0f},
+    };
+    const float viewOrigin[3] = {10.0f, -25.0f, 4.0f};
+    const float model[3][3] = {
+        {0.0f, 1.0f, 0.0f},
+        {-1.0f, 0.0f, 0.0f},
+        {0.0f, 0.0f, 1.0f},
+    };
+    const float pos[3] = {12.5f, -15.0f, 7.0f};
+    const float offset[3] = {1.0f, -2.0f, 3.0f};
+    const float scale[3] = {0.01f, 0.02f, 0.005f};
+    const float q[3] = {120.0f, -45.0f, 300.0f};
+
+    float vp[3][3];
+    for (int i = 0; i < 3; i++)
+        for (int j = 0; j < 3; j++)
+            vp[i][j] = proj[i][0] * viewRot[0][j] + proj[i][1] * viewRot[1][j] + proj[i][2] * viewRot[2][j];
+
+    float compR[3][3], compT[3];
+    PortWorldComposeModel(model, pos, offset, scale, compR, compT);
+    const float rel[3] = {compT[0] - viewOrigin[0], compT[1] - viewOrigin[1], compT[2] - viewOrigin[2]};
+    float mvp[4][4];
+    for (int i = 0; i < 3; i++) {
+        for (int j = 0; j < 3; j++)
+            mvp[i][j] = vp[i][0] * compR[j][0] + vp[i][1] * compR[j][1] + vp[i][2] * compR[j][2];
+        mvp[i][3] = vp[i][0] * rel[0] + vp[i][1] * rel[1] + vp[i][2] * rel[2] + proj[i][3];
+    }
+    for (int j = 0; j < 3; j++)
+        mvp[3][j] = viewRot[2][0] * compR[j][0] + viewRot[2][1] * compR[j][1] + viewRot[2][2] * compR[j][2];
+    mvp[3][3] = viewRot[2][0] * rel[0] + viewRot[2][1] * rel[1] + viewRot[2][2] * rel[2];
+
+    const float local[3] = {offset[0] + scale[0] * q[0], offset[1] + scale[1] * q[1], offset[2] + scale[2] * q[2]};
+    const float world[3] = {
+        pos[0] + model[0][0] * local[0] + model[1][0] * local[1] + model[2][0] * local[2] - viewOrigin[0],
+        pos[1] + model[0][1] * local[0] + model[1][1] * local[1] + model[2][1] * local[2] - viewOrigin[1],
+        pos[2] + model[0][2] * local[0] + model[1][2] * local[1] + model[2][2] * local[2] - viewOrigin[2],
+    };
+    const float cam[3] = {
+        viewRot[0][0] * world[0] + viewRot[0][1] * world[1] + viewRot[0][2] * world[2],
+        viewRot[1][0] * world[0] + viewRot[1][1] * world[1] + viewRot[1][2] * world[2],
+        viewRot[2][0] * world[0] + viewRot[2][1] * world[1] + viewRot[2][2] * world[2],
+    };
+    for (int i = 0; i < 4; i++) {
+        const float expected = proj[i][0] * cam[0] + proj[i][1] * cam[1] + proj[i][2] * cam[2] + proj[i][3];
+        const float actual = mvp[i][0] * q[0] + mvp[i][1] * q[1] + mvp[i][2] * q[2] + mvp[i][3];
+        CHECK(Near(actual, expected, 1e-4f));
+    }
+}
+
 int main()
 {
     uint32_t permutation, config;
@@ -126,6 +203,7 @@ int main()
 
     TestPackedLayouts();
     TestPackPrecision();
+    TestLayoutTableAndFoldedMvp();
 
     printf("world_layout_3ds: ok\n");
     return 0;

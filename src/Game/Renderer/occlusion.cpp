@@ -141,25 +141,24 @@ static bool gOcclusionViewKept;
 static bool gOcclusionSameViewAndNear;
 static uint32 gOcclusionGen = 1;
 static PortOccluderCache gPortOccluderCache;
-// Compact screen-space AABB and depth pre-filter per active occluder (560 bytes in L1).
-struct PortActiveOccFast
-{
-    float distToCam;
-    float minX;
-    float maxX;
-    float minY;
-    float maxY;
-};
 static PortActiveOccFast gActiveOccFast[NUM_ACTIVE_OCCLUDERS];
+static PortActiveOccView gActiveOccView[NUM_ACTIVE_OCCLUDERS];
+static bool gActiveOccViewValid;
 static bool gPortOccDroppedLine;
 // Frame-constant maximum pixel scale factor for occlusion sphere sizing.
 static float gOccMaxScale;
 static float gOccScreenW;
 static float gOccScreenH;
-// Precomputed camera-to-face signed distances for each active occluder in the current frame.
+static float gOccInvScreenW;
+static float gOccInvScreenH;
+// Precomputed camera-to-face signed distances for fallback world-space checks.
 static float gActiveFaceCamDot[NUM_ACTIVE_OCCLUDERS][MAX_ACTIVE_OCCLUDER_FACES];
 static CVector gActiveCamPos;
 static bool gActiveFaceCamDotValid;
+static CVector gOccluderViewCoors[8];
+
+typedef char PortOccMaxLinesCheck[PORT_OCC_MAX_LINES == MAX_ACTIVE_OCCLUDER_LINES ? 1 : -1] __attribute__((unused));
+typedef char PortOccMaxFacesCheck[PORT_OCC_MAX_FACES == MAX_ACTIVE_OCCLUDER_FACES ? 1 : -1] __attribute__((unused));
 
 struct PortOccHeadingCacheEntry
 {
@@ -215,51 +214,141 @@ static void PortUpdateOccFrameScale()
 {
     gOccScreenW = (float)RsGlobal.screenWidth;
     gOccScreenH = (float)RsGlobal.screenHeight;
+    gOccInvScreenW = (gOccScreenW > 0.0f) ? (1.0f / gOccScreenW) : 0.0f;
+    gOccInvScreenH = (gOccScreenH > 0.0f) ? (1.0f / gOccScreenH) : 0.0f;
     const float fovScale = DEFAULT_FOV / CDraw::GetFOV();
     const float sx = (gOccScreenW * fovScale) / CDraw::GetWideScreenScale();
     const float sy = gOccScreenH * fovScale;
     gOccMaxScale = CMaths::Max(sx, sy);
 }
 
-static void PortCacheActiveFaceCamDots()
+static void PortStoreActiveOccFast(PortActiveOccFast &fast, float distToCam)
+{
+    fast.distToCam = distToCam;
+    if (gPortOccDroppedLine || gOccInvScreenW == 0.0f || gOccInvScreenH == 0.0f)
+    {
+        fast.minXZ = -1e30f;
+        fast.maxXZ = 1e30f;
+        fast.minYZ = -1e30f;
+        fast.maxYZ = 1e30f;
+    }
+    else
+    {
+        fast.minXZ = (gMinXInOccluder - 1e-3f) * gOccInvScreenW;
+        fast.maxXZ = (gMaxXInOccluder + 1e-3f) * gOccInvScreenW;
+        fast.minYZ = (gMinYInOccluder - 1e-3f) * gOccInvScreenH;
+        fast.maxYZ = (gMaxYInOccluder + 1e-3f) * gOccInvScreenH;
+    }
+}
+
+static void PortSortActiveOccluders(bool sortView, bool sortFaceCamDots)
+{
+    for (Int32 i = 1; i < COcclusion::NumActiveOccluders; i++)
+    {
+        const float keyDist = gActiveOccFast[i].distToCam;
+        if (gActiveOccFast[i - 1].distToCam <= keyDist)
+            continue;
+        const CActiveOccluder tmpOcc = COcclusion::aActiveOccluders[i];
+        const PortActiveOccFast tmpFast = gActiveOccFast[i];
+        PortActiveOccView tmpView;
+        if (sortView)
+            tmpView = gActiveOccView[i];
+        float tmpDots[MAX_ACTIVE_OCCLUDER_FACES];
+        if (sortFaceCamDots)
+            memcpy(tmpDots, gActiveFaceCamDot[i], sizeof(tmpDots));
+
+        Int32 j = i - 1;
+        while (j >= 0 && gActiveOccFast[j].distToCam > keyDist)
+        {
+            COcclusion::aActiveOccluders[j + 1] = COcclusion::aActiveOccluders[j];
+            gActiveOccFast[j + 1] = gActiveOccFast[j];
+            if (sortView)
+                gActiveOccView[j + 1] = gActiveOccView[j];
+            if (sortFaceCamDots)
+                memcpy(gActiveFaceCamDot[j + 1], gActiveFaceCamDot[j], sizeof(tmpDots));
+            j--;
+        }
+        COcclusion::aActiveOccluders[j + 1] = tmpOcc;
+        gActiveOccFast[j + 1] = tmpFast;
+        if (sortView)
+            gActiveOccView[j + 1] = tmpView;
+        if (sortFaceCamDots)
+            memcpy(gActiveFaceCamDot[j + 1], tmpDots, sizeof(tmpDots));
+    }
+}
+
+static void PortBuildActiveOccViewAndSort()
 {
     gActiveCamPos = TheCamera.GetPosition();
+    const CMatrix &view = TheCamera.GetViewMatrix();
+    float invT[9];
+    const bool hasInv = PortOccInvert3x3Transpose(view.xx, view.xy, view.xz, view.yx, view.yy, view.yz, view.zx,
+                                                  view.zy, view.zz, invT);
+    if (!hasInv)
+    {
+        gActiveOccViewValid = false;
+        for (Int32 occ = 0; occ < COcclusion::NumActiveOccluders; occ++)
+        {
+            const CActiveOccluder &active = COcclusion::aActiveOccluders[occ];
+            for (Int32 face = 0; face < active.FacesUsed; face++)
+                gActiveFaceCamDot[occ][face] =
+                    DotProduct(active.FaceNormals[face], gActiveCamPos) - active.FaceOffset[face];
+        }
+        gActiveFaceCamDotValid = true;
+        PortSortActiveOccluders(false, true);
+        return;
+    }
+
+    Int32 writeIdx = 0;
     for (Int32 occ = 0; occ < COcclusion::NumActiveOccluders; occ++)
     {
         const CActiveOccluder &active = COcclusion::aActiveOccluders[occ];
+        PortActiveOccView dst;
+        bool dropOcc = false;
         for (Int32 face = 0; face < active.FacesUsed; face++)
-            gActiveFaceCamDot[occ][face] = DotProduct(active.FaceNormals[face], gActiveCamPos) - active.FaceOffset[face];
+        {
+            const CVector &n = active.FaceNormals[face];
+            const float d = active.FaceOffset[face];
+            const float dotCam = DotProduct(n, gActiveCamPos) - d;
+            if (!PortOccTransformFaceToView(invT, view.tx, view.ty, view.tz, n.x, n.y, n.z, d, dotCam,
+                                            dst.faceNormals[face], dst.faceOffset[face]))
+            {
+                dropOcc = true;
+                break;
+            }
+        }
+        if (dropOcc)
+            continue;
+        for (Int32 line = 0; line < active.LinesUsed; line++)
+        {
+            const COcclusionLine &ln = active.Lines[line];
+            PortOccBuildLinePlane(ln.BaseX, ln.BaseY, ln.DeltaX, ln.DeltaY, gOccScreenW, gOccScreenH, dst.lines[line]);
+        }
+        dst.linesUsed = (uint8_t)active.LinesUsed;
+        dst.facesUsed = (uint8_t)active.FacesUsed;
+        dst.pad[0] = dst.pad[1] = 0;
+        if (writeIdx != occ)
+        {
+            COcclusion::aActiveOccluders[writeIdx] = COcclusion::aActiveOccluders[occ];
+            gActiveOccFast[writeIdx] = gActiveOccFast[occ];
+        }
+        gActiveOccView[writeIdx] = dst;
+        writeIdx++;
     }
-    gActiveFaceCamDotValid = true;
+    COcclusion::NumActiveOccluders = writeIdx;
+    gActiveOccViewValid = true;
+    gActiveFaceCamDotValid = false;
+    PortSortActiveOccluders(true, false);
 }
 
-static inline bool PortCalcScreenCoors2(const CMatrix &view, const CVector &in, COccVector &out)
+static inline bool PortProjectViewPoint(const CVector &vc, COccVector &out)
 {
-    float z = view.zx * in.x + view.zy * in.y + view.zz * in.z + view.tz;
-    if (!(z > 1.0f))
+    if (!(vc.z > 1.0f))
         return false;
-    float x = view.xx * in.x + view.xy * in.y + view.xz * in.z + view.tx;
-    float y = view.yx * in.x + view.yy * in.y + view.yz * in.z + view.ty;
-    float recipZ = 1.0f / z;
-    out.x = x * (recipZ * RsGlobal.screenWidth);
-    out.y = y * (recipZ * RsGlobal.screenHeight);
-    out.z = z;
-    return true;
-}
-
-static inline bool PortCalcScreenCoorsWithRecipZ(const CMatrix &view, const CVector &in, COccVector &out,
-                                                 float &outRecipZ)
-{
-    float z = view.zx * in.x + view.zy * in.y + view.zz * in.z + view.tz;
-    if (!(z > 1.0f))
-        return false;
-    float x = view.xx * in.x + view.xy * in.y + view.xz * in.z + view.tx;
-    float y = view.yx * in.x + view.yy * in.y + view.yz * in.z + view.ty;
-    float recipZ = 1.0f / z;
-    out.x = x * (recipZ * gOccScreenW);
-    out.y = y * (recipZ * gOccScreenH);
-    out.z = z;
-    outRecipZ = recipZ;
+    const float recipZ = 1.0f / vc.z;
+    out.x = vc.x * (recipZ * gOccScreenW);
+    out.y = vc.y * (recipZ * gOccScreenH);
+    out.z = vc.z;
     return true;
 }
 
@@ -288,15 +377,9 @@ static inline bool PortIsPointBehindActiveOccluder(Int32 activeOcc, const CActiv
     return true;
 }
 
-// Precomputed world-space and view-space bounding box basis reused across occluders.
+// Precomputed view-space bounding-box basis reused across active occluders (72 bytes).
 struct PortOccCornerBasis
 {
-    CVector wBase0;
-    CVector wBase1;
-    CVector wX0;
-    CVector wX1;
-    CVector wY0;
-    CVector wY1;
     CVector vBase0;
     CVector vBase1;
     CVector vX0;
@@ -330,13 +413,6 @@ static inline void PortBuildOccCornerBasis(const CEntity *pEntity, const CMatrix
     if (pEntity->HasFullTransform())
     {
         const CMatrix &mat = *pEntity->m_pMat;
-        out.wX0 = CVector(mat.xx * bbMin.x, mat.yx * bbMin.x, mat.zx * bbMin.x);
-        out.wX1 = CVector(mat.xx * bbMax.x, mat.yx * bbMax.x, mat.zx * bbMax.x);
-        out.wY0 = CVector(mat.xy * bbMin.y, mat.yy * bbMin.y, mat.zy * bbMin.y);
-        out.wY1 = CVector(mat.xy * bbMax.y, mat.yy * bbMax.y, mat.zy * bbMax.y);
-        out.wBase0 = CVector(mat.tx + mat.xz * bbMin.z, mat.ty + mat.yz * bbMin.z, mat.tz + mat.zz * bbMin.z);
-        out.wBase1 = CVector(mat.tx + mat.xz * bbMax.z, mat.ty + mat.yz * bbMax.z, mat.tz + mat.zz * bbMax.z);
-
         const CVector vPos = PortViewMulPos(view, mat.tx, mat.ty, mat.tz);
         const CVector vColX = PortViewMulVec(view, mat.xx, mat.yx, mat.zx);
         const CVector vColY = PortViewMulVec(view, mat.xy, mat.yy, mat.zy);
@@ -354,13 +430,6 @@ static inline void PortBuildOccCornerBasis(const CEntity *pEntity, const CMatrix
         float s, c;
         PortOccHeadingSinCos(pEntity->m_transform.GetHeading(), s, c);
 
-        out.wX0 = CVector(c * bbMin.x, s * bbMin.x, 0.0f);
-        out.wX1 = CVector(c * bbMax.x, s * bbMax.x, 0.0f);
-        out.wY0 = CVector(-s * bbMin.y, c * bbMin.y, 0.0f);
-        out.wY1 = CVector(-s * bbMax.y, c * bbMax.y, 0.0f);
-        out.wBase0 = CVector(pos.x, pos.y, pos.z + bbMin.z);
-        out.wBase1 = CVector(pos.x, pos.y, pos.z + bbMax.z);
-
         const CVector vPos = PortViewMulPos(view, pos.x, pos.y, pos.z);
         const CVector vColX(view.xx * c + view.xy * s, view.yx * c + view.yy * s, view.zx * c + view.zy * s);
         const CVector vColY(-view.xx * s + view.xy * c, -view.yx * s + view.yy * c, -view.zx * s + view.zy * c);
@@ -374,23 +443,38 @@ static inline void PortBuildOccCornerBasis(const CEntity *pEntity, const CMatrix
     }
 }
 
-// Tests one precomputed bounding-box corner using division-free homogeneous silhouette planes.
-static inline bool PortIsBasisCornerOccluded(Int32 activeOcc, const CActiveOccluder &occ, const CVector &vBase,
-                                             const CVector &vX, const CVector &vY, const CVector &wBase,
-                                             const CVector &wX, const CVector &wY, bool sameCam)
+static inline bool PortIsBasisCornerOccludedView(const PortActiveOccView &occV, const CVector &vBase,
+                                                 const CVector &vX, const CVector &vY)
 {
-    const float camZ = vBase.z + vX.z + vY.z;
-    if (!(camZ > 1.0f))
-        return false;
-    const float camXW = (vBase.x + vX.x + vY.x) * gOccScreenW;
-    const float camYH = (vBase.y + vX.y + vY.y) * gOccScreenH;
-    for (Int32 line = 0; line < occ.LinesUsed; line++)
+    return PortOccIsViewPointOccluded(occV, vBase.x + vX.x + vY.x, vBase.y + vX.y + vY.y, vBase.z + vX.z + vY.z);
+}
+
+static bool PortIsWorldCornerOccludedFallback(Int32 activeOcc, const CActiveOccluder &occ, const CEntity *pEntity,
+                                              float lx, float ly, float lz, const CMatrix &view, bool sameCam)
+{
+    CVector wPos;
+    if (pEntity->HasFullTransform())
     {
-        const COcclusionLine &ln = occ.Lines[line];
-        if ((camXW - ln.BaseX * camZ) * ln.DeltaY - (camYH - ln.BaseY * camZ) * ln.DeltaX < 0.0f)
-            return false;
+        const CMatrix &mat = *pEntity->m_pMat;
+        wPos.x = mat.xx * lx + mat.xy * ly + mat.xz * lz + mat.tx;
+        wPos.y = mat.yx * lx + mat.yy * ly + mat.yz * lz + mat.ty;
+        wPos.z = mat.zx * lx + mat.zy * ly + mat.zz * lz + mat.tz;
     }
-    const CVector wPos(wBase.x + wX.x + wY.x, wBase.y + wX.y + wY.y, wBase.z + wX.z + wY.z);
+    else
+    {
+        const CVector &pos = pEntity->m_transform.GetTranslate();
+        float s, c;
+        PortOccHeadingSinCos(pEntity->m_transform.GetHeading(), s, c);
+        wPos.x = c * lx - s * ly + pos.x;
+        wPos.y = s * lx + c * ly + pos.y;
+        wPos.z = lz + pos.z;
+    }
+    const CVector vPos = PortViewMulPos(view, wPos.x, wPos.y, wPos.z);
+    COccVector sc;
+    if (!PortProjectViewPoint(vPos, sc))
+        return false;
+    if (!PortIsPointWithinOcclusionArea(occ, sc.x, sc.y, 0.0f))
+        return false;
     return PortIsPointBehindActiveOccluder(activeOcc, occ, wPos, 0.0f, sameCam);
 }
 
@@ -422,6 +506,7 @@ void COcclusion::Init()
     gOcclusionSameViewAndNear = false;
     gOcclusionGen++;
     gActiveFaceCamDotValid = false;
+    gActiveOccViewValid = false;
     gPortOccluderCache.InvalidateAll();
 #endif
     NumOccludersOnMap = 0;
@@ -442,6 +527,7 @@ void COcclusion::AddOne(float X, float Y, float Z, float ArgWidth, float ArgLeng
     gOcclusionSameViewAndNear = false;
     gOcclusionGen++;
     gActiveFaceCamDotValid = false;
+    gActiveOccViewValid = false;
     gPortOccluderCache.InvalidateAll();
 #endif
     Int32 Length, Width, Height;
@@ -576,16 +662,10 @@ bool COccluder::ProcessLineSegment(Int32 Pnt1, Int32 Pnt2, CActiveOccluder *pAct
     else
     {
 #ifdef PLATFORM_3DS
-        const CMatrix &view = TheCamera.GetViewMatrix();
-        const float z1 = view.zx * gOccluderCoors[Pnt1].x + view.zy * gOccluderCoors[Pnt1].y +
-                         view.zz * gOccluderCoors[Pnt1].z + view.tz;
-        const float z2 = view.zx * gOccluderCoors[Pnt2].x + view.zy * gOccluderCoors[Pnt2].y +
-                         view.zz * gOccluderCoors[Pnt2].z + view.tz;
-        Diff1 = CMaths::Abs(z1 - OCCLUSION_NEAR_CLIP_Z);
-        Diff2 = CMaths::Abs(z2 - OCCLUSION_NEAR_CLIP_Z);
-        Interp = Diff2 / (Diff1 + Diff2);
-        CoorsPoint1 = gOccluderCoors[Pnt1] * Interp + gOccluderCoors[Pnt2] * (1.0f - Interp);
-        if (!PortCalcScreenCoors2(view, CoorsPoint1, CoorsPoint1OnScreen))
+        const CVector &vc1 = gOccluderViewCoors[Pnt1];
+        const CVector &vc2 = gOccluderViewCoors[Pnt2];
+        if (!PortOccClipViewEdge(vc1.x, vc1.y, vc1.z, vc2.x, vc2.y, vc2.z, OCCLUSION_NEAR_CLIP_Z, gOccScreenW,
+                                 gOccScreenH, CoorsPoint1OnScreen.x, CoorsPoint1OnScreen.y, CoorsPoint1OnScreen.z))
             return true;
 #else
         Diff1 = CMaths::Abs((TheCamera.GetViewMatrix() * gOccluderCoors[Pnt1]).z - OCCLUSION_NEAR_CLIP_Z);
@@ -604,16 +684,10 @@ bool COccluder::ProcessLineSegment(Int32 Pnt1, Int32 Pnt2, CActiveOccluder *pAct
     else
     {
 #ifdef PLATFORM_3DS
-        const CMatrix &view = TheCamera.GetViewMatrix();
-        const float z1 = view.zx * gOccluderCoors[Pnt1].x + view.zy * gOccluderCoors[Pnt1].y +
-                         view.zz * gOccluderCoors[Pnt1].z + view.tz;
-        const float z2 = view.zx * gOccluderCoors[Pnt2].x + view.zy * gOccluderCoors[Pnt2].y +
-                         view.zz * gOccluderCoors[Pnt2].z + view.tz;
-        Diff1 = CMaths::Abs(z1 - OCCLUSION_NEAR_CLIP_Z);
-        Diff2 = CMaths::Abs(z2 - OCCLUSION_NEAR_CLIP_Z);
-        Interp = Diff2 / (Diff1 + Diff2);
-        CoorsPoint2 = gOccluderCoors[Pnt1] * Interp + gOccluderCoors[Pnt2] * (1.0f - Interp);
-        if (!PortCalcScreenCoors2(view, CoorsPoint2, CoorsPoint2OnScreen))
+        const CVector &vc1 = gOccluderViewCoors[Pnt1];
+        const CVector &vc2 = gOccluderViewCoors[Pnt2];
+        if (!PortOccClipViewEdge(vc1.x, vc1.y, vc1.z, vc2.x, vc2.y, vc2.z, OCCLUSION_NEAR_CLIP_Z, gOccScreenW,
+                                 gOccScreenH, CoorsPoint2OnScreen.x, CoorsPoint2OnScreen.y, CoorsPoint2OnScreen.z))
             return true;
 #else
         Diff1 = CMaths::Abs((TheCamera.GetViewMatrix() * gOccluderCoors[Pnt1]).z - OCCLUSION_NEAR_CLIP_Z);
@@ -665,7 +739,16 @@ bool COccluder::ProcessLineSegment(Int32 Pnt1, Int32 Pnt2, CActiveOccluder *pAct
     pActive->Lines[pActive->LinesUsed].DeltaX = DeltaX;
     pActive->Lines[pActive->LinesUsed].DeltaY = DeltaY;
 
+#ifdef PLATFORM_3DS
+    const bool bothInside =
+        CoorsPoint1OnScreen.x > 0.0f && CoorsPoint1OnScreen.x < gOccScreenW &&
+        CoorsPoint1OnScreen.y > 0.0f && CoorsPoint1OnScreen.y < gOccScreenH &&
+        CoorsPoint2OnScreen.x > 0.0f && CoorsPoint2OnScreen.x < gOccScreenW &&
+        CoorsPoint2OnScreen.y > 0.0f && CoorsPoint2OnScreen.y < gOccScreenH;
+    if (!bothInside && !DoesInfiniteLineTouchScreen(BaseX, BaseY, DeltaX, DeltaY))
+#else
     if (!DoesInfiniteLineTouchScreen(BaseX, BaseY, DeltaX, DeltaY))
+#endif
     {
         if (IsPointInsideLine(BaseX, BaseY, DeltaX, DeltaY, RsGlobal.screenWidth * 0.5f, RsGlobal.screenHeight * 0.5f,
                               0.0f))
@@ -712,7 +795,8 @@ bool COccluder::ProcessOneOccluder(CActiveOccluder *pActive)
     pActive->LinesUsed = 0;
     gPortOccDroppedLine = false;
 
-    if (!PortCalcScreenCoors2(view, Pos, gCenterOnScreen))
+    const CVector vCenter = PortViewMulPos(view, Pos.x, Pos.y, Pos.z);
+    if (!PortProjectViewPoint(vCenter, gCenterOnScreen))
         return false;
     if (gCenterOnScreen.z < OCCLUSION_MIN_CENTRE_Z)
         return false;
@@ -730,13 +814,14 @@ bool COccluder::ProcessOneOccluder(CActiveOccluder *pActive)
 
     if (geom.isFlat)
     {
-        float corners[4][3];
-        PortOccluderFlatCorners(geom, corners);
+        const CVector vAx = PortViewMulVec(view, geom.halfAxes[0][0], geom.halfAxes[0][1], geom.halfAxes[0][2]);
+        const CVector vAy = PortViewMulVec(view, geom.halfAxes[1][0], geom.halfAxes[1][1], geom.halfAxes[1][2]);
+        gOccluderViewCoors[0] = vCenter + vAx + vAy;
+        gOccluderViewCoors[1] = vCenter - vAx + vAy;
+        gOccluderViewCoors[2] = vCenter - vAx - vAy;
+        gOccluderViewCoors[3] = vCenter + vAx - vAy;
         for (C = 0; C < 4; C++)
-        {
-            gOccluderCoors[C] = CVector(corners[C][0], corners[C][1], corners[C][2]);
-            gOccluderCoorsValid[C] = PortCalcScreenCoors2(view, gOccluderCoors[C], gOccluderCoorsOnScreen[C]);
-        }
+            gOccluderCoorsValid[C] = PortProjectViewPoint(gOccluderViewCoors[C], gOccluderCoorsOnScreen[C]);
 
         if (ProcessLineSegment(0, 1, pActive))
             return false;
@@ -757,16 +842,29 @@ bool COccluder::ProcessOneOccluder(CActiveOccluder *pActive)
     }
     else
     {
+        if (!TheCamera.IsSphereVisible(Pos, 0.5f * geom.halfDiag, &TheCamera.GetInverseMatrix()))
+            return false;
+
         const CVector &camPos = TheCamera.GetPosition();
         PortOccluderBoxFacing(geom, camPos.x, camPos.y, camPos.z, bFaceFacingCamera);
 
-        float corners[8][3];
-        PortOccluderBoxCorners(geom, corners);
+        const CVector vAx = PortViewMulVec(view, geom.halfAxes[0][0], geom.halfAxes[0][1], geom.halfAxes[0][2]);
+        const CVector vAy = PortViewMulVec(view, geom.halfAxes[1][0], geom.halfAxes[1][1], geom.halfAxes[1][2]);
+        const CVector vAz = PortViewMulVec(view, geom.halfAxes[2][0], geom.halfAxes[2][1], geom.halfAxes[2][2]);
+        const CVector vPxy = vCenter + vAx + vAy;
+        const CVector vMxy = vCenter - vAx + vAy;
+        const CVector vPmy = vCenter + vAx - vAy;
+        const CVector vMmy = vCenter - vAx - vAy;
+        gOccluderViewCoors[0] = vPxy + vAz;
+        gOccluderViewCoors[1] = vMxy + vAz;
+        gOccluderViewCoors[2] = vPmy + vAz;
+        gOccluderViewCoors[3] = vMmy + vAz;
+        gOccluderViewCoors[4] = vPxy - vAz;
+        gOccluderViewCoors[5] = vMxy - vAz;
+        gOccluderViewCoors[6] = vPmy - vAz;
+        gOccluderViewCoors[7] = vMmy - vAz;
         for (C = 0; C < 8; C++)
-        {
-            gOccluderCoors[C] = CVector(corners[C][0], corners[C][1], corners[C][2]);
-            gOccluderCoorsValid[C] = PortCalcScreenCoors2(view, gOccluderCoors[C], gOccluderCoorsOnScreen[C]);
-        }
+            gOccluderCoorsValid[C] = PortProjectViewPoint(gOccluderViewCoors[C], gOccluderCoorsOnScreen[C]);
 
         if (bFaceFacingCamera[0] ^ bFaceFacingCamera[2])
             if (ProcessLineSegment(0, 4, pActive))
@@ -1056,14 +1154,16 @@ bool CEntity::IsEntityOccluded()
     PortGetBoundSphere(Coors, radius);
 
     const CMatrix &view = TheCamera.GetViewMatrix();
-    float recipZ;
-    if (PortCalcScreenCoorsWithRecipZ(view, Coors, OnScreenCoors, recipZ))
+    const CVector vCenter = PortViewMulPos(view, Coors.x, Coors.y, Coors.z);
+    if (vCenter.z > 1.0f)
     {
-        Size = recipZ * gOccMaxScale * radius * OCCLUSION_ENTITY_RADIUS_SCALE;
-        const float zMinusRadius = OnScreenCoors.z - radius;
+        const float sizeTerm = gOccMaxScale * radius * OCCLUSION_ENTITY_RADIUS_SCALE;
+        const float zMinusRadius = vCenter.z - radius;
         const CVector &camPos = TheCamera.GetPosition();
-        const bool sameCam = gActiveFaceCamDotValid && camPos.x == gActiveCamPos.x && camPos.y == gActiveCamPos.y &&
-                             camPos.z == gActiveCamPos.z;
+        const bool sameCam = (camPos.x == gActiveCamPos.x && camPos.y == gActiveCamPos.y && camPos.z == gActiveCamPos.z);
+        const bool useView = gActiveOccViewValid && sameCam;
+        const bool fallbackSameCam = gActiveFaceCamDotValid && sameCam;
+        bool screenReady = false;
         PortOccCornerBasis cornerBasis;
         bool basisReady = false;
 
@@ -1071,40 +1171,24 @@ bool CEntity::IsEntityOccluded()
         {
             const PortActiveOccFast &fast = gActiveOccFast[ActiveOcc];
             if (zMinusRadius <= fast.distToCam)
-                continue;
-            if (Size >= 0.0f && (OnScreenCoors.x < fast.minX || OnScreenCoors.x > fast.maxX ||
-                                 OnScreenCoors.y < fast.minY || OnScreenCoors.y > fast.maxY))
+                break;
+            if (sizeTerm >= 0.0f && (vCenter.x < fast.minXZ * vCenter.z || vCenter.x > fast.maxXZ * vCenter.z ||
+                                     vCenter.y < fast.minYZ * vCenter.z || vCenter.y > fast.maxYZ * vCenter.z))
                 continue;
 
-            const CActiveOccluder &occ = COcclusion::aActiveOccluders[ActiveOcc];
+            if (useView)
             {
                 PORT_VIS_SCOPE(PORT_UPDATE_VIS_OCC_AREA);
-                bool insideCenter = true;
-                bool insideSphere = true;
-                if (Size >= 0.0f)
-                {
-                    for (Int32 line = 0; line < occ.LinesUsed; line++)
-                    {
-                        const COcclusionLine &ln = occ.Lines[line];
-                        float dist =
-                            (OnScreenCoors.x - ln.BaseX) * ln.DeltaY - (OnScreenCoors.y - ln.BaseY) * ln.DeltaX;
-                        if (dist < 0.0f)
-                        {
-                            insideCenter = false;
-                            insideSphere = false;
-                            break;
-                        }
-                        if (dist < Size)
-                            insideSphere = false;
-                    }
-                }
-                else
-                {
-                    insideSphere = PortIsPointWithinOcclusionArea(occ, OnScreenCoors.x, OnScreenCoors.y, Size);
-                    insideCenter = PortIsPointWithinOcclusionArea(occ, OnScreenCoors.x, OnScreenCoors.y, 0.0f);
-                }
+                const PortActiveOccView &occV = gActiveOccView[ActiveOcc];
+                bool sphereBehind = false;
+                if (!PortOccTestViewFaces(occV, vCenter.x, vCenter.y, vCenter.z, radius, sphereBehind))
+                    continue;
 
-                if (insideSphere && PortIsPointBehindActiveOccluder(ActiveOcc, occ, Coors, radius, sameCam))
+                bool insideCenter = false;
+                bool insideSphere = false;
+                PortOccTestViewLines(occV, vCenter.x, vCenter.y, vCenter.z, sizeTerm, insideCenter, insideSphere);
+
+                if (insideSphere && sphereBehind)
                     return PortVisibilityOccluded();
 
                 if (insideCenter)
@@ -1116,33 +1200,84 @@ bool CEntity::IsEntityOccluded()
                         basisReady = true;
                     }
 
-                    bool bVisible = !PortIsBasisCornerOccluded(ActiveOcc, occ, cornerBasis.vBase0, cornerBasis.vX0,
-                                                               cornerBasis.vY0, cornerBasis.wBase0, cornerBasis.wX0,
-                                                               cornerBasis.wY0, sameCam);
+                    bool bVisible = !PortIsBasisCornerOccludedView(occV, cornerBasis.vBase0, cornerBasis.vX0,
+                                                                   cornerBasis.vY0);
                     if (!bVisible)
-                        bVisible = !PortIsBasisCornerOccluded(ActiveOcc, occ, cornerBasis.vBase1, cornerBasis.vX1,
-                                                              cornerBasis.vY1, cornerBasis.wBase1, cornerBasis.wX1,
-                                                              cornerBasis.wY1, sameCam);
+                        bVisible = !PortIsBasisCornerOccludedView(occV, cornerBasis.vBase1, cornerBasis.vX1,
+                                                                  cornerBasis.vY1);
                     if (!bVisible)
-                        bVisible = !PortIsBasisCornerOccluded(ActiveOcc, occ, cornerBasis.vBase1, cornerBasis.vX0,
-                                                              cornerBasis.vY1, cornerBasis.wBase1, cornerBasis.wX0,
-                                                              cornerBasis.wY1, sameCam);
+                        bVisible = !PortIsBasisCornerOccludedView(occV, cornerBasis.vBase1, cornerBasis.vX0,
+                                                                  cornerBasis.vY1);
                     if (!bVisible)
-                        bVisible = !PortIsBasisCornerOccluded(ActiveOcc, occ, cornerBasis.vBase0, cornerBasis.vX1,
-                                                              cornerBasis.vY0, cornerBasis.wBase0, cornerBasis.wX1,
-                                                              cornerBasis.wY0, sameCam);
+                        bVisible = !PortIsBasisCornerOccludedView(occV, cornerBasis.vBase0, cornerBasis.vX1,
+                                                                  cornerBasis.vY0);
 
                     if (!bVisible)
                     {
                         if (cornerBasis.bigEntity)
                         {
-                            bVisible = !PortIsBasisCornerOccluded(ActiveOcc, occ, cornerBasis.vBase1, cornerBasis.vX0,
-                                                                  cornerBasis.vY0, cornerBasis.wBase1, cornerBasis.wX0,
-                                                                  cornerBasis.wY0, sameCam);
+                            bVisible = !PortIsBasisCornerOccludedView(occV, cornerBasis.vBase1, cornerBasis.vX0,
+                                                                      cornerBasis.vY0);
                             if (!bVisible)
-                                bVisible = !PortIsBasisCornerOccluded(
-                                    ActiveOcc, occ, cornerBasis.vBase1, cornerBasis.vX1, cornerBasis.vY0,
-                                    cornerBasis.wBase1, cornerBasis.wX1, cornerBasis.wY0, sameCam);
+                                bVisible = !PortIsBasisCornerOccludedView(occV, cornerBasis.vBase1, cornerBasis.vX1,
+                                                                          cornerBasis.vY0);
+                            if (!bVisible)
+                                return PortVisibilityOccluded();
+                        }
+                        else
+                        {
+                            return PortVisibilityOccluded();
+                        }
+                    }
+                }
+            }
+            else
+            {
+                if (!screenReady)
+                {
+                    const float recipZ = 1.0f / vCenter.z;
+                    OnScreenCoors.x = vCenter.x * (recipZ * gOccScreenW);
+                    OnScreenCoors.y = vCenter.y * (recipZ * gOccScreenH);
+                    OnScreenCoors.z = vCenter.z;
+                    Size = recipZ * sizeTerm;
+                    screenReady = true;
+                }
+                const CActiveOccluder &occ = COcclusion::aActiveOccluders[ActiveOcc];
+                PORT_VIS_SCOPE(PORT_UPDATE_VIS_OCC_AREA);
+                const bool insideSphere =
+                    PortIsPointWithinOcclusionArea(occ, OnScreenCoors.x, OnScreenCoors.y, Size);
+                if (insideSphere && PortIsPointBehindActiveOccluder(ActiveOcc, occ, Coors, radius, fallbackSameCam))
+                    return PortVisibilityOccluded();
+
+                if (PortIsPointWithinOcclusionArea(occ, OnScreenCoors.x, OnScreenCoors.y, 0.0f))
+                {
+                    PORT_VIS_SCOPE(PORT_UPDATE_VIS_OCC_CORNERS);
+                    const CColModel &colModel = CModelInfo::GetColModel(GetModelIndex());
+                    const CVector &bbMin = colModel.GetBoundBoxMin();
+                    const CVector &bbMax = colModel.GetBoundBoxMax();
+                    bool bVisible = !PortIsWorldCornerOccludedFallback(ActiveOcc, occ, this, bbMin.x, bbMin.y, bbMin.z,
+                                                                       view, fallbackSameCam);
+                    if (!bVisible)
+                        bVisible = !PortIsWorldCornerOccludedFallback(ActiveOcc, occ, this, bbMax.x, bbMax.y, bbMax.z,
+                                                                      view, fallbackSameCam);
+                    if (!bVisible)
+                        bVisible = !PortIsWorldCornerOccludedFallback(ActiveOcc, occ, this, bbMin.x, bbMax.y, bbMax.z,
+                                                                      view, fallbackSameCam);
+                    if (!bVisible)
+                        bVisible = !PortIsWorldCornerOccludedFallback(ActiveOcc, occ, this, bbMax.x, bbMin.y, bbMin.z,
+                                                                      view, fallbackSameCam);
+                    if (!bVisible)
+                    {
+                        const bool bigEntity = ((bbMax.x - bbMin.x > OCCLUSION_BIG_ENTITY_SIZE ||
+                                                 bbMax.y - bbMin.y > OCCLUSION_BIG_ENTITY_SIZE) &&
+                                                bbMax.z - bbMin.z > OCCLUSION_BIG_ENTITY_HEIGHT);
+                        if (bigEntity)
+                        {
+                            bVisible = !PortIsWorldCornerOccludedFallback(ActiveOcc, occ, this, bbMin.x, bbMin.y,
+                                                                          bbMax.z, view, fallbackSameCam);
+                            if (!bVisible)
+                                bVisible = !PortIsWorldCornerOccludedFallback(ActiveOcc, occ, this, bbMax.x, bbMin.y,
+                                                                              bbMax.z, view, fallbackSameCam);
                             if (!bVisible)
                                 return PortVisibilityOccluded();
                         }
@@ -1278,28 +1413,55 @@ bool COcclusion::IsPositionOccluded(CVector Pos, float Radius)
 
 #ifdef PLATFORM_3DS
     const CMatrix &view = TheCamera.GetViewMatrix();
-    float recipZ;
-    if (!PortCalcScreenCoorsWithRecipZ(view, Pos, OnScreenCoors, recipZ))
+    const CVector vCenter = PortViewMulPos(view, Pos.x, Pos.y, Pos.z);
+    if (!(vCenter.z > 1.0f))
         return false;
 
-    Size = recipZ * gOccMaxScale * Radius;
-    const float zMinusRadius = OnScreenCoors.z - Radius;
+    const float sizeTerm = gOccMaxScale * Radius;
+    const float zMinusRadius = vCenter.z - Radius;
     const CVector &camPos = TheCamera.GetPosition();
-    const bool sameCam = gActiveFaceCamDotValid && camPos.x == gActiveCamPos.x && camPos.y == gActiveCamPos.y &&
-                         camPos.z == gActiveCamPos.z;
+    const bool sameCam = (camPos.x == gActiveCamPos.x && camPos.y == gActiveCamPos.y && camPos.z == gActiveCamPos.z);
+    const bool useView = gActiveOccViewValid && sameCam;
+    const bool fallbackSameCam = gActiveFaceCamDotValid && sameCam;
+    bool screenReady = false;
 
     for (ActiveOcc = 0; ActiveOcc < NumActiveOccluders; ActiveOcc++)
     {
         const PortActiveOccFast &fast = gActiveOccFast[ActiveOcc];
         if (zMinusRadius <= fast.distToCam)
+            break;
+        if (sizeTerm >= 0.0f && (vCenter.x < fast.minXZ * vCenter.z || vCenter.x > fast.maxXZ * vCenter.z ||
+                                 vCenter.y < fast.minYZ * vCenter.z || vCenter.y > fast.maxYZ * vCenter.z))
             continue;
-        if (Size >= 0.0f && (OnScreenCoors.x < fast.minX || OnScreenCoors.x > fast.maxX ||
-                             OnScreenCoors.y < fast.minY || OnScreenCoors.y > fast.maxY))
-            continue;
-        const CActiveOccluder &occ = aActiveOccluders[ActiveOcc];
-        if (PortIsPointWithinOcclusionArea(occ, OnScreenCoors.x, OnScreenCoors.y, Size) &&
-            PortIsPointBehindActiveOccluder(ActiveOcc, occ, Pos, Radius, sameCam))
-            return true;
+
+        if (useView)
+        {
+            const PortActiveOccView &occV = gActiveOccView[ActiveOcc];
+            bool sphereBehind = false;
+            if (!PortOccTestViewFaces(occV, vCenter.x, vCenter.y, vCenter.z, Radius, sphereBehind) || !sphereBehind)
+                continue;
+            bool insideCenter = false;
+            bool insideSphere = false;
+            PortOccTestViewLines(occV, vCenter.x, vCenter.y, vCenter.z, sizeTerm, insideCenter, insideSphere);
+            if (insideSphere)
+                return true;
+        }
+        else
+        {
+            if (!screenReady)
+            {
+                const float recipZ = 1.0f / vCenter.z;
+                OnScreenCoors.x = vCenter.x * (recipZ * gOccScreenW);
+                OnScreenCoors.y = vCenter.y * (recipZ * gOccScreenH);
+                OnScreenCoors.z = vCenter.z;
+                Size = recipZ * sizeTerm;
+                screenReady = true;
+            }
+            const CActiveOccluder &occ = aActiveOccluders[ActiveOcc];
+            if (PortIsPointWithinOcclusionArea(occ, OnScreenCoors.x, OnScreenCoors.y, Size) &&
+                PortIsPointBehindActiveOccluder(ActiveOcc, occ, Pos, Radius, fallbackSameCam))
+                return true;
+        }
     }
 
     (void)ScaleX;
@@ -1402,22 +1564,8 @@ void COcclusion::ProcessBeforeRendering()
                 aOccluders[ListWalkThrough].ProcessOneOccluder(&aActiveOccluders[NumActiveOccluders]))
             {
 #ifdef PLATFORM_3DS
-                PortActiveOccFast &fast = gActiveOccFast[NumActiveOccluders];
-                fast.distToCam = (float)aActiveOccluders[NumActiveOccluders].DistToCam;
-                if (gPortOccDroppedLine)
-                {
-                    fast.minX = -1e30f;
-                    fast.maxX = 1e30f;
-                    fast.minY = -1e30f;
-                    fast.maxY = 1e30f;
-                }
-                else
-                {
-                    fast.minX = gMinXInOccluder - 1e-3f;
-                    fast.maxX = gMaxXInOccluder + 1e-3f;
-                    fast.minY = gMinYInOccluder - 1e-3f;
-                    fast.maxY = gMaxYInOccluder + 1e-3f;
-                }
+                PortStoreActiveOccFast(gActiveOccFast[NumActiveOccluders],
+                                       (float)aActiveOccluders[NumActiveOccluders].DistToCam);
 #endif
                 NumActiveOccluders++;
             }
@@ -1460,22 +1608,8 @@ void COcclusion::ProcessBeforeRendering()
                 aInteriorOccluders[IntOcc].ProcessOneOccluder(&aActiveOccluders[NumActiveOccluders]))
             {
 #ifdef PLATFORM_3DS
-                PortActiveOccFast &fast = gActiveOccFast[NumActiveOccluders];
-                fast.distToCam = (float)aActiveOccluders[NumActiveOccluders].DistToCam;
-                if (gPortOccDroppedLine)
-                {
-                    fast.minX = -1e30f;
-                    fast.maxX = 1e30f;
-                    fast.minY = -1e30f;
-                    fast.maxY = 1e30f;
-                }
-                else
-                {
-                    fast.minX = gMinXInOccluder - 1e-3f;
-                    fast.maxX = gMaxXInOccluder + 1e-3f;
-                    fast.minY = gMinYInOccluder - 1e-3f;
-                    fast.maxY = gMaxYInOccluder + 1e-3f;
-                }
+                PortStoreActiveOccFast(gActiveOccFast[NumActiveOccluders],
+                                       (float)aActiveOccluders[NumActiveOccluders].DistToCam);
 #endif
                 NumActiveOccluders++;
             }
@@ -1492,9 +1626,11 @@ void COcclusion::ProcessBeforeRendering()
 #ifdef PLATFORM_3DS
                 const PortActiveOccFast &tFast = gActiveOccFast[ActiveOccluder];
                 const PortActiveOccFast &hFast = gActiveOccFast[HideBehindOccluder];
-                if (tFast.minX > -1e29f &&
-                    ((tFast.minX + 2e-3f) < hFast.minX || (tFast.maxX - 2e-3f) > hFast.maxX ||
-                     (tFast.minY + 2e-3f) < hFast.minY || (tFast.maxY - 2e-3f) > hFast.maxY))
+                const float tolX = 2e-3f * gOccInvScreenW;
+                const float tolY = 2e-3f * gOccInvScreenH;
+                if (tFast.minXZ > -1e29f &&
+                    ((tFast.minXZ + tolX) < hFast.minXZ || (tFast.maxXZ - tolX) > hFast.maxXZ ||
+                     (tFast.minYZ + tolY) < hFast.minYZ || (tFast.maxYZ - tolY) > hFast.maxYZ))
                     continue;
 #endif
                 if (OccluderHidesBehind(&aActiveOccluders[ActiveOccluder], &aActiveOccluders[HideBehindOccluder]))
@@ -1516,6 +1652,6 @@ void COcclusion::ProcessBeforeRendering()
     }
 #ifdef PLATFORM_3DS
     gOcclusionGen++;
-    PortCacheActiveFaceCamDots();
+    PortBuildActiveOccViewAndSort();
 #endif
 }

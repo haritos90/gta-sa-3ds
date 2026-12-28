@@ -22,9 +22,176 @@ struct PortOccluderGeom {
     uint8_t pad[3];
 };
 
-static const unsigned PORT_OCCLUDER_CACHE_SETS = 128;
+static const unsigned PORT_OCCLUDER_CACHE_SETS = 64;
 static const unsigned PORT_OCCLUDER_CACHE_WAYS = 2;
 static const unsigned PORT_OCCLUDER_CACHE_SLOTS = PORT_OCCLUDER_CACHE_SETS * PORT_OCCLUDER_CACHE_WAYS;
+
+static const unsigned PORT_OCC_MAX_LINES = 6;
+static const unsigned PORT_OCC_MAX_FACES = 3;
+
+// Homogeneous silhouette edge plane or oriented view-space face normal (12 bytes).
+struct PortOccPlane {
+    float nx;
+    float ny;
+    float nz;
+
+    inline float Eval(float x, float y, float z) const { return nx * x + ny * y + nz * z; }
+};
+
+// Division-free view-space occluder planes and oriented faces matching world-metre scale.
+struct PortActiveOccView {
+    PortOccPlane lines[PORT_OCC_MAX_LINES];
+    PortOccPlane faceNormals[PORT_OCC_MAX_FACES];
+    float faceOffset[PORT_OCC_MAX_FACES];
+    uint8_t linesUsed;
+    uint8_t facesUsed;
+    uint8_t pad[2];
+};
+
+// Compact distance and normalized view-ratio screen bounds for each active occluder.
+struct PortActiveOccFast {
+    float distToCam;
+    float minXZ;
+    float maxXZ;
+    float minYZ;
+    float maxYZ;
+};
+
+typedef char PortOccPlaneSizeCheck[sizeof(PortOccPlane) == 12 ? 1 : -1] __attribute__((unused));
+typedef char PortActiveOccViewSizeCheck[sizeof(PortActiveOccView) == 124 ? 1 : -1] __attribute__((unused));
+
+// Computes (A^-1)^T from row-major 3x3 linear block A; returns false when singular.
+static inline bool PortOccInvert3x3Transpose(float xx, float xy, float xz, float yx, float yy, float yz, float zx,
+                                             float zy, float zz, float outInvT[9])
+{
+    const float c00 = yy * zz - yz * zy;
+    const float c01 = yz * zx - yx * zz;
+    const float c02 = yx * zy - yy * zx;
+    const float det = xx * c00 + xy * c01 + xz * c02;
+    if (fabsf(det) < 1e-12f)
+        return false;
+    const float invDet = 1.0f / det;
+    outInvT[0] = c00 * invDet;
+    outInvT[1] = c01 * invDet;
+    outInvT[2] = c02 * invDet;
+    outInvT[3] = (xz * zy - xy * zz) * invDet;
+    outInvT[4] = (xx * zz - xz * zx) * invDet;
+    outInvT[5] = (xy * zx - xx * zy) * invDet;
+    outInvT[6] = (xy * yz - xz * yy) * invDet;
+    outInvT[7] = (xz * yx - xx * yz) * invDet;
+    outInvT[8] = (xx * yy - xy * yx) * invDet;
+    return true;
+}
+
+// Transforms a world face plane into view space oriented so behind-occluder points are positive.
+static inline bool PortOccTransformFaceToView(const float invT[9], float bx, float by, float bz, float nwx, float nwy,
+                                              float nwz, float dw, float dotCam, PortOccPlane &outNormal,
+                                              float &outOffset)
+{
+    if (dotCam == 0.0f)
+        return false;
+    const float mx = invT[0] * nwx + invT[1] * nwy + invT[2] * nwz;
+    const float my = invT[3] * nwx + invT[4] * nwy + invT[5] * nwz;
+    const float mz = invT[6] * nwx + invT[7] * nwy + invT[8] * nwz;
+    const float sign = (dotCam > 0.0f) ? -1.0f : 1.0f;
+    outNormal.nx = sign * mx;
+    outNormal.ny = sign * my;
+    outNormal.nz = sign * mz;
+    outOffset = sign * (dw + mx * bx + my * by + mz * bz);
+    return true;
+}
+
+// Builds a division-free homogeneous silhouette plane equal to viewZ * pixelSignedDist.
+static inline void PortOccBuildLinePlane(float baseX, float baseY, float deltaX, float deltaY, float screenW,
+                                         float screenH, PortOccPlane &outPlane)
+{
+    outPlane.nx = deltaY * screenW;
+    outPlane.ny = -deltaX * screenH;
+    outPlane.nz = baseY * deltaX - baseX * deltaY;
+}
+
+// Screens oriented view-space faces before silhouette checks; rejects spheres fully on camera side.
+static inline bool PortOccTestViewFaces(const PortActiveOccView &occV, float vx, float vy, float vz, float radius,
+                                        bool &outSphereBehind)
+{
+    bool sphereBehind = true;
+    const float eps = 1e-4f;
+    const float camSideLimit = -(radius + eps);
+    const float behindLimit = (radius > 0.0f) ? (radius + eps) : eps;
+    for (unsigned f = 0; f < occV.facesUsed; f++) {
+        const float d = occV.faceNormals[f].Eval(vx, vy, vz) - occV.faceOffset[f];
+        if (d <= camSideLimit) {
+            outSphereBehind = false;
+            return false;
+        }
+        if (d < behindLimit)
+            sphereBehind = false;
+    }
+    outSphereBehind = sphereBehind;
+    return true;
+}
+
+// Evaluates homogeneous silhouette planes with conservative slack so borderline edges stay visible.
+static inline void PortOccTestViewLines(const PortActiveOccView &occV, float vx, float vy, float vz, float sizeTerm,
+                                        bool &outInsideCenter, bool &outInsideSphere)
+{
+    bool insideCenter = true;
+    bool insideSphere = true;
+    const float edgeSlack = 1e-4f * vz;
+    const float sphereThresh = sizeTerm + edgeSlack;
+    for (unsigned line = 0; line < occV.linesUsed; line++) {
+        const float d = occV.lines[line].Eval(vx, vy, vz);
+        if (d < edgeSlack) {
+            insideCenter = false;
+            insideSphere = false;
+            break;
+        }
+        if (d < sphereThresh)
+            insideSphere = false;
+    }
+    outInsideCenter = insideCenter;
+    outInsideSphere = insideSphere;
+}
+
+// Tests one view-space corner against homogeneous lines and oriented faces with fail-open slack.
+static inline bool PortOccIsViewPointOccluded(const PortActiveOccView &occV, float vx, float vy, float vz)
+{
+    if (!(vz > 1.0f))
+        return false;
+    const float edgeSlack = 1e-4f * vz;
+    for (unsigned line = 0; line < occV.linesUsed; line++) {
+        if (occV.lines[line].Eval(vx, vy, vz) < edgeSlack)
+            return false;
+    }
+    for (unsigned f = 0; f < occV.facesUsed; f++) {
+        if (occV.faceNormals[f].Eval(vx, vy, vz) - occV.faceOffset[f] <= 1e-4f)
+            return false;
+    }
+    return true;
+}
+
+// Clips a view-space segment against nearClipZ and projects the clipped endpoint to screen space.
+static inline bool PortOccClipViewEdge(float x1, float y1, float z1, float x2, float y2, float z2, float nearClipZ,
+                                       float screenW, float screenH, float &outSX, float &outSY, float &outSZ)
+{
+    const float diff1 = fabsf(z1 - nearClipZ);
+    const float diff2 = fabsf(z2 - nearClipZ);
+    const float denom = diff1 + diff2;
+    if (!(denom > 0.0f))
+        return false;
+    const float interp = diff2 / denom;
+    const float oneMinus = 1.0f - interp;
+    const float cz = z1 * interp + z2 * oneMinus;
+    if (!(cz > 1.0f))
+        return false;
+    const float cx = x1 * interp + x2 * oneMinus;
+    const float cy = y1 * interp + y2 * oneMinus;
+    const float recipZ = 1.0f / cz;
+    outSX = cx * (recipZ * screenW);
+    outSY = cy * (recipZ * screenH);
+    outSZ = cz;
+    return true;
+}
 
 struct PortOccluderCache {
     PortOccluderGeom slots[PORT_OCCLUDER_CACHE_SLOTS];

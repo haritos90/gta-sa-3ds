@@ -121,7 +121,7 @@ struct Core3Verify {
     LightLock exitGate;
 };
 
-Core3Verify core3Verify;
+Core3Verify core3Verify[PORT_THREADS];
 
 void Core3VerifyEntry(void *parameter)
 {
@@ -239,34 +239,35 @@ Thread PortThreadCreateCore3Only(PortThread which, ThreadFunc entry, void *argum
 
     Thread thread = NULL;
     if (!reason) {
-        core3Verify.entry = entry;
-        core3Verify.argument = argument;
-        core3Verify.state = CORE3_VERIFY_WAITS;
-        LightEvent_Init(&core3Verify.ran, RESET_ONESHOT);
-        LightLock_Init(&core3Verify.exitGate);
+        Core3Verify &verify = core3Verify[which];
+        verify.entry = entry;
+        verify.argument = argument;
+        verify.state = CORE3_VERIFY_WAITS;
+        LightEvent_Init(&verify.ran, RESET_ONESHOT);
+        LightLock_Init(&verify.exitGate);
         // Hold exit gate until creator reads the thread handle for safe retirement.
-        LightLock_Lock(&core3Verify.exitGate);
-        thread = threadCreate(Core3VerifyEntry, &core3Verify, stackBytes, priority, CORE_3, detached);
+        LightLock_Lock(&verify.exitGate);
+        thread = threadCreate(Core3VerifyEntry, &verify, stackBytes, priority, CORE_3, detached);
         if (thread) {
             Handle handle = threadGetHandle(thread);
-            LightEvent_WaitTimeout(&core3Verify.ran, CORE_3_VERIFY_WAIT_NS);
-            if (__sync_bool_compare_and_swap(&core3Verify.state, CORE3_VERIFY_WAITS, CORE3_VERIFY_DROPPED)) {
+            LightEvent_WaitTimeout(&verify.ran, CORE_3_VERIFY_WAIT_NS);
+            if (__sync_bool_compare_and_swap(&verify.state, CORE3_VERIFY_WAITS, CORE3_VERIFY_DROPPED)) {
                 if (!detached)
                     PortThreadRetire(thread);
-                LightLock_Unlock(&core3Verify.exitGate);
+                LightLock_Unlock(&verify.exitGate);
                 thread = NULL;
                 reason = "core 3 refused";
-            } else if (core3Verify.state == CORE3_VERIFY_WRONG_CORE) {
-                LightLock_Unlock(&core3Verify.exitGate);
+            } else if (verify.state == CORE3_VERIFY_WRONG_CORE) {
+                LightLock_Unlock(&verify.exitGate);
                 if (!detached && !PortThreadFreeEnded(thread, handle))
                     PortThreadRetire(thread);
                 thread = NULL;
                 reason = "core 3 refused";
             } else {
-                LightLock_Unlock(&core3Verify.exitGate);
+                LightLock_Unlock(&verify.exitGate);
             }
         } else {
-            LightLock_Unlock(&core3Verify.exitGate);
+            LightLock_Unlock(&verify.exitGate);
             reason = "core 3 refused";
         }
         if (!thread && watermark)

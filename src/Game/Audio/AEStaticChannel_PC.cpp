@@ -6,22 +6,59 @@
 #include "audio_hooks_3ds.h"
 #include "memory_3ds.h"
 
+extern UInt32 AEBankLoaderGetSlotGeneration(Int16 BankSlotID);
+
 static const unsigned int MAX_STATIC_CACHE_CHANNELS = 64;
 // Cap retained PCM size per channel to stay safely within the 3DS audio budget.
 static const DWORD MAX_REUSABLE_STATIC_PCM_BYTES = 64 * 1024;
+
+struct StaticBufferTag
+{
+    bool valid;
+    UInt16 soundID;
+    Int16 bankSlotID;
+    void *pAudioData;
+    UInt32 bufSize;
+    Int16 loopStartOffset;
+    UInt16 sampleRate;
+    UInt32 bankSlotGen;
+};
 
 struct ParkedStaticBuffer
 {
     IDirectSoundBuffer *buffer;
     IDirectSound3DBuffer *buffer3D;
+    StaticBufferTag tag;
 };
 
 static ParkedStaticBuffer sParkedStaticBuffers[MAX_STATIC_CACHE_CHANNELS];
+static StaticBufferTag sActiveStaticTags[MAX_STATIC_CACHE_CHANNELS];
+
+static void ClearStaticTag(StaticBufferTag &tag)
+{
+    tag.valid = false;
+    tag.soundID = 0;
+    tag.bankSlotID = -1;
+    tag.pAudioData = NULL;
+    tag.bufSize = 0;
+    tag.loopStartOffset = -1;
+    tag.sampleRate = 0;
+    tag.bankSlotGen = 0;
+}
+
+static bool StaticTagsMatch(const StaticBufferTag &tag, UInt16 soundID, Int16 bankSlotID, void *pAudioData,
+                            UInt32 bufSize, Int16 loopStartOffset, UInt16 sampleRate, UInt32 bankSlotGen)
+{
+    return tag.valid && bankSlotID >= 0 && tag.soundID == soundID && tag.bankSlotID == bankSlotID &&
+           tag.pAudioData == pAudioData && tag.bufSize == bufSize && tag.loopStartOffset == loopStartOffset &&
+           tag.sampleRate == sampleRate && tag.bankSlotGen == bankSlotGen;
+}
 
 static void ReleaseParkedBuffer(UInt16 channelID)
 {
     if (channelID >= MAX_STATIC_CACHE_CHANNELS)
         return;
+    ClearStaticTag(sParkedStaticBuffers[channelID].tag);
     if (sParkedStaticBuffers[channelID].buffer)
     {
         sParkedStaticBuffers[channelID].buffer->Release();
@@ -41,7 +78,7 @@ static void EvictAllParkedBuffers()
 }
 
 static void ParkOrReleaseBuffer(UInt16 channelID, IDirectSoundBuffer *&buffer, IDirectSound3DBuffer *&buffer3D,
-                                bool canPark)
+                                bool canPark, bool keepTag)
 {
     if (canPark && buffer && channelID < MAX_STATIC_CACHE_CHANNELS &&
         PortAudioGetBufferCapacity(buffer) <= MAX_REUSABLE_STATIC_PCM_BYTES)
@@ -49,10 +86,17 @@ static void ParkOrReleaseBuffer(UInt16 channelID, IDirectSoundBuffer *&buffer, I
         ReleaseParkedBuffer(channelID);
         sParkedStaticBuffers[channelID].buffer = buffer;
         sParkedStaticBuffers[channelID].buffer3D = buffer3D;
+        if (keepTag && sActiveStaticTags[channelID].valid)
+            sParkedStaticBuffers[channelID].tag = sActiveStaticTags[channelID];
+        else
+            ClearStaticTag(sParkedStaticBuffers[channelID].tag);
+        ClearStaticTag(sActiveStaticTags[channelID]);
         buffer = NULL;
         buffer3D = NULL;
         return;
     }
+    if (channelID < MAX_STATIC_CACHE_CHANNELS)
+        ClearStaticTag(sActiveStaticTags[channelID]);
     if (buffer)
     {
         buffer->Release();
@@ -105,6 +149,8 @@ CAEStaticChannel::~CAEStaticChannel()
         m_pDirectSound3DBuffer->Release();
     m_pDirectSound3DBuffer = NULL;
 #ifdef PLATFORM_3DS
+    if (m_channelID < MAX_STATIC_CACHE_CHANNELS)
+        ClearStaticTag(sActiveStaticTags[m_channelID]);
     ReleaseParkedBuffer(m_channelID);
 #endif
 }
@@ -143,7 +189,7 @@ Bool8 CAEStaticChannel::SetAudioData(void *buffer, UInt32 numBytes, UInt16 Sound
 
 #ifdef PLATFORM_3DS
     ParkOrReleaseBuffer(m_channelID, m_pDirectSoundBuffer, m_pDirectSound3DBuffer,
-                        !(m_dwBufferStatus & DSBSTATUS_PLAYING));
+                        !(m_dwBufferStatus & DSBSTATUS_PLAYING), !m_dwLoopStart);
 #else
     if (m_pDirectSoundBuffer)
         m_pDirectSoundBuffer->Release();
@@ -206,17 +252,25 @@ Bool8 CAEStaticChannel::SetAudioData(void *buffer, UInt32 numBytes, UInt16 Sound
         desc.dwFlags |= GTASA_3DS_DSBCAPS_UNCLEARED;
 
     bool reused = false;
+    bool tagHit = false;
+    const UInt32 bankSlotGen = (BankSlotID >= 0) ? AEBankLoaderGetSlotGeneration(BankSlotID) : 0u;
     if (m_channelID < MAX_STATIC_CACHE_CHANNELS && sParkedStaticBuffers[m_channelID].buffer)
     {
         IDirectSoundBuffer *cachedBuf = sParkedStaticBuffers[m_channelID].buffer;
         IDirectSound3DBuffer *cached3D = sParkedStaticBuffers[m_channelID].buffer3D;
+        const bool sameData =
+            !m_dwLoopStart && (desc.dwFlags & GTASA_3DS_DSBCAPS_UNCLEARED) != 0 &&
+            StaticTagsMatch(sParkedStaticBuffers[m_channelID].tag, SoundID, BankSlotID, buffer, numBytes,
+                            loopStartOffset, SampleRate, bankSlotGen);
         if (PortAudioReuseStaticBuffer(cachedBuf, &desc, cached3D != NULL))
         {
             sParkedStaticBuffers[m_channelID].buffer = NULL;
             sParkedStaticBuffers[m_channelID].buffer3D = NULL;
+            ClearStaticTag(sParkedStaticBuffers[m_channelID].tag);
             m_pDirectSoundBuffer = cachedBuf;
             m_pDirectSound3DBuffer = cached3D;
             reused = true;
+            tagHit = sameData;
         }
         else
         {
@@ -240,6 +294,15 @@ Bool8 CAEStaticChannel::SetAudioData(void *buffer, UInt32 numBytes, UInt16 Sound
 
     IncrementSoundChannelsUsed();
 
+#ifdef PLATFORM_3DS
+    if (tagHit)
+    {
+        m_bNeedData = false;
+        m_pDirectSoundBuffer->SetCurrentPosition(0);
+    }
+    else
+#endif
+    {
     if (m_pDirectSoundBuffer->Lock(0, m_dwBufSize, &pAudioPtr, &dwAudioBytes, NULL, NULL, DSBLOCK_ENTIREBUFFER) < 0)
     {
         if (m_pDirectSoundBuffer)
@@ -248,7 +311,10 @@ Bool8 CAEStaticChannel::SetAudioData(void *buffer, UInt32 numBytes, UInt16 Sound
         if (m_pDirectSound3DBuffer)
             m_pDirectSound3DBuffer->Release();
         m_pDirectSound3DBuffer = NULL;
-
+#ifdef PLATFORM_3DS
+        if (m_channelID < MAX_STATIC_CACHE_CHANNELS)
+            ClearStaticTag(sActiveStaticTags[m_channelID]);
+#endif
         return false;
     }
 
@@ -282,11 +348,33 @@ Bool8 CAEStaticChannel::SetAudioData(void *buffer, UInt32 numBytes, UInt16 Sound
 
     m_pDirectSoundBuffer->Unlock(pAudioPtr, dwAudioBytes, NULL, 0);
     m_pDirectSoundBuffer->SetCurrentPosition(offset);
+    }
     if (!m_pDirectSound3DBuffer)
         m_pDirectSoundBuffer->QueryInterface(IID_IDirectSound3DBuffer, (void **)&m_pDirectSound3DBuffer);
 
     m_fVol = -100.0f;
     m_pDirectSoundBuffer->SetVolume(DSBVOLUME_MIN);
+#ifdef PLATFORM_3DS
+    if (m_channelID < MAX_STATIC_CACHE_CHANNELS)
+    {
+        StaticBufferTag &active = sActiveStaticTags[m_channelID];
+        if (!m_dwLoopStart && BankSlotID >= 0 && (desc.dwFlags & GTASA_3DS_DSBCAPS_UNCLEARED) != 0)
+        {
+            active.valid = true;
+            active.soundID = SoundID;
+            active.bankSlotID = BankSlotID;
+            active.pAudioData = buffer;
+            active.bufSize = numBytes;
+            active.loopStartOffset = loopStartOffset;
+            active.sampleRate = SampleRate;
+            active.bankSlotGen = bankSlotGen;
+        }
+        else
+        {
+            ClearStaticTag(active);
+        }
+    }
+#endif
 
     return true;
 }
@@ -330,7 +418,7 @@ void CAEStaticChannel::Stop()
     if (m_pDirectSoundBuffer)
         DecrementSoundChannelsUsed();
 
-    ParkOrReleaseBuffer(m_channelID, m_pDirectSoundBuffer, m_pDirectSound3DBuffer, !handedToFade);
+    ParkOrReleaseBuffer(m_channelID, m_pDirectSoundBuffer, m_pDirectSound3DBuffer, !handedToFade, false);
 #else
     if (m_pDirectSoundBuffer && (m_dwBufferStatus & DSBSTATUS_PLAYING))
     {
@@ -400,7 +488,7 @@ void CAEStaticChannel::Service()
                 DecrementSoundChannelsUsed();
 
 #ifdef PLATFORM_3DS
-            ParkOrReleaseBuffer(m_channelID, m_pDirectSoundBuffer, m_pDirectSound3DBuffer, true);
+            ParkOrReleaseBuffer(m_channelID, m_pDirectSoundBuffer, m_pDirectSound3DBuffer, true, !m_dwLoopStart);
 #else
             if (m_pDirectSoundBuffer)
                 m_pDirectSoundBuffer->Release();

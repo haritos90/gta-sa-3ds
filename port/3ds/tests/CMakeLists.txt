@@ -1249,6 +1249,9 @@ add_test(NAME occluder_cache_3ds COMMAND occluder_cache_3ds_test)
 add_executable(coll_sector_cache_3ds_test coll_sector_cache_3ds.cpp)
 set_property(TARGET coll_sector_cache_3ds_test PROPERTY CXX_STANDARD 98)
 target_include_directories(coll_sector_cache_3ds_test PRIVATE ../include)
+if(NOT APPLE)
+  target_link_libraries(coll_sector_cache_3ds_test PRIVATE m)
+endif()
 add_test(NAME coll_sector_cache_3ds COMMAND coll_sector_cache_3ds_test)
 
 # Test pedestrian skip predicates, comparison checker, and sampled ped_split_3ds profiler
@@ -1281,3 +1284,33 @@ add_executable(diag_hud_3ds_test diag_hud_3ds.cpp ../source/cpu_clock_3ds.cpp ..
 target_compile_features(diag_hud_3ds_test PRIVATE cxx_std_98)
 target_include_directories(diag_hud_3ds_test PRIVATE ../include ../source)
 add_test(NAME diag_hud_3ds COMMAND diag_hud_3ds_test)
+
+# Verify matte pedestrian shading math and vehicle specular saturation clamping
+add_executable(ped_shading_3ds_test ped_shading_3ds.cpp)
+set_property(TARGET ped_shading_3ds_test PROPERTY CXX_STANDARD 98)
+target_include_directories(ped_shading_3ds_test PRIVATE ../include)
+if(NOT APPLE)
+  target_link_libraries(ped_shading_3ds_test PRIVATE m)
+endif()
+add_test(NAME ped_shading_3ds COMMAND ped_shading_3ds_test)
+
+# Verify hoisted vehicle AI checks, squared speed guards, cadence, and dry rolling wheel skip
+add_executable(car_ai_fast_3ds_test car_ai_fast_3ds.cpp)
+set_property(TARGET car_ai_fast_3ds_test PROPERTY CXX_STANDARD 98)
+if(NOT APPLE)
+  target_link_libraries(car_ai_fast_3ds_test PRIVATE m)
+endif()
+add_test(NAME car_ai_fast_3ds COMMAND car_ai_fast_3ds_test)
+
+# Verify integer-bound path node rejection never drops a candidate accepted by float math
+add_executable(pathfind_int_prune_3ds_test pathfind_int_prune_3ds.cpp)
+set_property(TARGET pathfind_int_prune_3ds_test PROPERTY CXX_STANDARD 98)
+if(NOT APPLE)
+  target_link_libraries(pathfind_int_prune_3ds_test PRIVATE m)
+endif()
+add_test(NAME pathfind_int_prune_3ds COMMAND pathfind_int_prune_3ds_test)
+
+# Verify precomputed partial-association masks produce bit-exact blend sums
+add_executable(anim_blend_3ds_test anim_blend_3ds.cpp)
+set_property(TARGET anim_blend_3ds_test PROPERTY CXX_STANDARD 98)
+add_test(NAME anim_blend_3ds COMMAND anim_blend_3ds_test)

@@ -140,6 +140,84 @@ void CheckCleanup()
     CHECK(cleanupStep == 2 && strcmp(cleanupOrder, "LF") == 0);
 }
 
+void CheckCameraTransformAndCache()
+{
+    const float view[3][3] = {{0.0f, 1.0f, 0.0f}, {-1.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 1.0f}};
+    const float origin[3] = {10.0f, 20.0f, 30.0f};
+    PortLocalLight src = {};
+    src.position[0] = 13.0f;
+    src.position[1] = 24.0f;
+    src.position[2] = 25.0f;
+    src.position[3] = 0.1f;
+    src.direction[0] = 3.0f;
+    src.direction[1] = 4.0f;
+    src.direction[2] = 0.0f;
+    src.direction[3] = 2.0f;
+    src.color[0] = 0.5f;
+    src.color[1] = 0.6f;
+    src.color[2] = 0.7f;
+    src.color[3] = -0.5f;
+    PortLocalLight dst = {};
+    PortLocalLightTransformCamera(view, origin, src, &dst);
+    CHECK(Near(dst.position[0], 4.0f) && Near(dst.position[1], -3.0f) && Near(dst.position[2], -5.0f));
+    CHECK(Near(dst.position[3], 0.1f));
+    CHECK(Near(dst.direction[0], 0.8f) && Near(dst.direction[1], -0.6f) && Near(dst.direction[2], 0.0f));
+    CHECK(Near(dst.direction[3], 2.0f));
+    CHECK(Near(dst.color[0], 0.5f) && Near(dst.color[1], 0.6f) && Near(dst.color[2], 0.7f) &&
+          Near(dst.color[3], -0.5f));
+
+    // Zero direction stays zero for point lights without producing NaN.
+    PortLocalLight point = src;
+    point.direction[0] = point.direction[1] = point.direction[2] = 0.0f;
+    PortLocalLightTransformCamera(view, origin, point, &dst);
+    CHECK(dst.direction[0] == 0.0f && dst.direction[1] == 0.0f && dst.direction[2] == 0.0f);
+
+    // 32-entry 2-way cache keys on (light, viewSerial, generation) and prefers stale eviction.
+    PortLocalLightCacheEntry cache[PORT_LOCAL_CACHE_SIZE];
+    memset(cache, 0, sizeof(cache));
+    const uintptr_t baseAddr = 0x10000u;
+    const void *l0 = (const void *)baseAddr;
+    // Flipping bits 4 and 9 preserves ((key >> 4) ^ (key >> 9)) & 15, forcing set collision.
+    const void *l1 = (const void *)(baseAddr ^ 0x210u);
+    const void *l2 = (const void *)(baseAddr ^ 0x420u);
+    CHECK(PortLocalLightCacheBase(l0) == PortLocalLightCacheBase(l1));
+    CHECK(PortLocalLightCacheBase(l0) == PortLocalLightCacheBase(l2));
+    CHECK(PortLocalLightCacheFind(cache, l0, 1u, 10u) == NULL);
+
+    const float pos0[3] = {1.0f, 2.0f, 3.0f};
+    const float pos1[3] = {4.0f, 5.0f, 6.0f};
+    const float pos2[3] = {7.0f, 8.0f, 9.0f};
+    PortLocalLightCacheStore(cache, l0, 1u, 10u, pos0, 5.0f, dst);
+    const PortLocalLightCacheEntry *hit = PortLocalLightCacheFind(cache, l0, 1u, 10u);
+    CHECK(hit != NULL && Near(hit->worldPos[0], 1.0f) && Near(hit->radius, 5.0f) && Near(hit->radiusSq, 25.0f));
+    CHECK(PortLocalLightCacheFind(cache, l0, 2u, 10u) == NULL);
+    CHECK(PortLocalLightCacheFind(cache, l0, 1u, 11u) == NULL);
+
+    // Updating the same light overwrites its existing way instead of using both ways.
+    const float pos0b[3] = {2.0f, 3.0f, 4.0f};
+    PortLocalLightCacheStore(cache, l0, 1u, 11u, pos0b, 6.0f, dst);
+    const unsigned base = PortLocalLightCacheBase(l0);
+    CHECK(cache[base].valid && !cache[base + 1u].valid);
+    hit = PortLocalLightCacheFind(cache, l0, 1u, 11u);
+    CHECK(hit != NULL && Near(hit->radiusSq, 36.0f));
+
+    // Two colliding keys in the same view occupy both ways simultaneously.
+    PortLocalLightCacheStore(cache, l1, 1u, 11u, pos1, 7.0f, dst);
+    CHECK(PortLocalLightCacheFind(cache, l0, 1u, 11u) != NULL);
+    CHECK(PortLocalLightCacheFind(cache, l1, 1u, 11u) != NULL);
+
+    // Third colliding key evicts one way and stays resident.
+    PortLocalLightCacheStore(cache, l2, 1u, 11u, pos2, 8.0f, dst);
+    CHECK(PortLocalLightCacheFind(cache, l2, 1u, 11u) != NULL);
+    CHECK(PortLocalLightCacheFind(cache, l1, 1u, 11u) != NULL);
+
+    // In a new view, storing l0 evicts the stale way belonging to the old view.
+    PortLocalLightCacheStore(cache, l1, 2u, 11u, pos1, 7.0f, dst);
+    PortLocalLightCacheStore(cache, l0, 2u, 11u, pos0, 5.0f, dst);
+    CHECK(PortLocalLightCacheFind(cache, l1, 2u, 11u) != NULL);
+    CHECK(PortLocalLightCacheFind(cache, l0, 2u, 11u) != NULL);
+}
+
 } // namespace
 
 int main()
@@ -149,6 +227,7 @@ int main()
     CheckNormals();
     CheckBoundsAndRecords();
     CheckCleanup();
+    CheckCameraTransformAndCache();
     if (failures)
         fprintf(stderr, "%d failure(s)\n", failures);
     return failures ? 1 : 0;

@@ -1441,6 +1441,87 @@ HRESULT STDMETHODCALLTYPE CAEDataStream::Read(void *, ULONG, ULONG *) { return E
 HRESULT STDMETHODCALLTYPE CAEDataStream::Seek(LARGE_INTEGER, DWORD, ULARGE_INTEGER *) { return E_NOTIMPL; }
 HRESULT STDMETHODCALLTYPE CAEDataStream::Stat(STATSTG *, DWORD) { return E_NOTIMPL; }
 
+static UInt32 fakeBankSlotGen[60];
+UInt32 AEBankLoaderGetSlotGeneration(Int16 bankSlotID)
+{
+    if (bankSlotID < 0 || bankSlotID >= 60)
+        return 0u;
+    return fakeBankSlotGen[bankSlotID];
+}
+
+struct InspectStaticChannel : public CAEStaticChannel
+{
+    InspectStaticChannel(IDirectSound *ds, UInt16 id) : CAEStaticChannel(ds, id, false, 32728, 16) {}
+    short ReadFirstSample()
+    {
+        void *ptr = NULL;
+        DWORD bytes = 0;
+        if (!m_pDirectSoundBuffer || m_pDirectSoundBuffer->Lock(0, 2, &ptr, &bytes, NULL, NULL, 0) < 0 || !ptr)
+            return -32768;
+        short value = 0;
+        memcpy(&value, ptr, sizeof(value));
+        m_pDirectSoundBuffer->Unlock(ptr, bytes, NULL, 0);
+        return value;
+    }
+};
+
+static void TestStaticBufferTagReuseAndFadeFastPath()
+{
+    const unsigned int SOUND_BYTES = 8 * 1024;
+    static short soundA[SOUND_BYTES / 2];
+    static short soundB[SOUND_BYTES / 2];
+    for (unsigned int i = 0; i < SOUND_BYTES / 2; i++) {
+        soundA[i] = 4000;
+        soundB[i] = 6000;
+    }
+
+    ResetHostStubs(0);
+    memset(fakeBankSlotGen, 0, sizeof(fakeBankSlotGen));
+    fakeBankSlotGen[3] = 1u;
+
+    LPDIRECTSOUND8 device = NULL;
+    CHECK(DirectSoundCreate8(NULL, &device, NULL) == DS_OK);
+    AESmoothFadeThread.SetSmoothFadeLimit(8);
+    CHECK(AESmoothFadeThread.Initialise());
+    AESmoothFadeThread.Start();
+
+    InspectStaticChannel ch(device, 5);
+    CHECK(ch.SetAudioData(soundA, SOUND_BYTES, 12, 3, -1, 32728));
+    CHECK(ch.ReadFirstSample() == 4000);
+
+    // Mutate source in place with identical tag; natural park + replay skips copy and keeps cached PCM.
+    soundA[0] = 1234;
+    ch.Service();
+    CHECK(ch.SetAudioData(soundA, SOUND_BYTES, 12, 3, -1, 32728));
+    CHECK(ch.ReadFirstSample() == 4000);
+
+    // Bumping the bank slot generation invalidates the cached tag and refills from source.
+    ch.Service();
+    fakeBankSlotGen[3]++;
+    CHECK(ch.SetAudioData(soundA, SOUND_BYTES, 12, 3, -1, 32728));
+    CHECK(ch.ReadFirstSample() == 1234);
+
+    // Different sound data pointer invalidates the cached tag and refills from soundB.
+    ch.Service();
+    CHECK(ch.SetAudioData(soundB, SOUND_BYTES, 12, 3, -1, 32728));
+    CHECK(ch.ReadFirstSample() == 6000);
+
+    // Explicit Stop invalidates the cached tag even for identical sound parameters.
+    soundB[0] = 2345;
+    ch.Stop();
+    CHECK(ch.SetAudioData(soundB, SOUND_BYTES, 12, 3, -1, 32728));
+    CHECK(ch.ReadFirstSample() == 2345);
+
+    // Lock-free static volume update applies directly when no fades are active.
+    ch.SetVolume(-6.0f);
+    CHECK(ch.GetVolume() == -6.0f);
+    ch.Stop();
+
+    AESmoothFadeThread.Stop();
+    AESmoothFadeThread.WaitForExit();
+    device->Release();
+}
+
 static void TestStreamReadScopeNesting()
 {
     CHECK(!PortAudioStreamReading());
@@ -1472,6 +1553,7 @@ int main()
     TestHeardTime();
     TestReplaceAllChannelsInOnePass();
     TestFrameCallbackWakeFiltering();
+    TestStaticBufferTagReuseAndFadeFastPath();
     if (failures) {
         printf("%d checks failed\n", failures);
         return 1;

@@ -135,6 +135,29 @@ void CheckEdge()
     CHECK(soft[SOFT - 2] >= 254.0f && soft[1] == 0.0f);
 }
 
+void CheckResolutionsAndDaylightTint()
+{
+    CHECK(PortSharpShadowSilRes(false) == 6 && PortSharpShadowSoftRes(false) == 5);
+    CHECK(PortSharpShadowSilRes(true) == 7 && PortSharpShadowSoftRes(true) == 6);
+
+    CHECK(PortSharpShadowDaylightFactor(-0.2f, 236) == 0.0f);
+    CHECK(PortSharpShadowDaylightFactor(0.05f, 236) == 0.0f);
+    CHECK(PortSharpShadowDaylightFactor(0.85f, 0) == 0.0f);
+    const float lowSun = PortSharpShadowDaylightFactor(0.20f, 180);
+    CHECK(lowSun > 0.25f && lowSun < 0.35f);
+    CHECK(PortSharpShadowDaylightFactor(0.85f, 236) == 1.0f);
+
+    uint8_t r = 0, g = 0, b = 0;
+    PortSharpShadowTintedShade(236, 0.0f, 0.0f, &r, &g, &b);
+    CHECK(r == 118 && g == 118 && b == 118);
+    PortSharpShadowTintedShade(236, 0.0f, 1.0f, &r, &g, &b);
+    CHECK(r > g && g > b);
+    CHECK(r == 125 && g == 118 && b == 104);
+    // High daylight attenuation clamps cleanly without wrapping 8-bit channels.
+    PortSharpShadowTintedShade(255, 0.0f, 1.5f, &r, &g, &b);
+    CHECK(r == 136 && g == 128 && b == 113);
+}
+
 } // namespace
 
 int main()
@@ -142,6 +165,7 @@ int main()
     CheckStrength();
     CheckCopies();
     CheckEdge();
+    CheckResolutionsAndDaylightTint();
     if (failures)
         return 1;
     printf("sharp_shadow_3ds: ok\n");

@@ -21,6 +21,7 @@ CTaskManager::CTaskManager(CPed *pPed)
         m_tasksSecondary[i] = NULL;
     }
 #ifdef PLATFORM_3DS
+    m_nPrimaryMask = 0;
     m_nSecondaryMask = 0;
 #endif
 }
@@ -39,6 +40,7 @@ CTaskManager::~CTaskManager()
         m_tasksSecondary[i] = NULL;
     }
 #ifdef PLATFORM_3DS
+    m_nPrimaryMask = 0;
     m_nSecondaryMask = 0;
 #endif
 }
@@ -49,6 +51,9 @@ void CTaskManager::SetTask(CTask *pTask, const int iPriority, const bool bForceN
     {
         delete m_tasks[iPriority];
         m_tasks[iPriority] = NULL;
+#ifdef PLATFORM_3DS
+        m_nPrimaryMask = PortPedSecondaryUpdateMask(m_nPrimaryMask, iPriority, false);
+#endif
     }
     else if (m_tasks[iPriority] != pTask)
     {
@@ -65,11 +70,19 @@ void CTaskManager::SetTask(CTask *pTask, const int iPriority, const bool bForceN
                 m_tasks[iPriority] = NULL;
             }
         }
+#ifdef PLATFORM_3DS
+        m_nPrimaryMask = PortPedSecondaryUpdateMask(m_nPrimaryMask, iPriority, m_tasks[iPriority] != NULL);
+#endif
     }
 }
 
 CTask *CTaskManager::GetActiveTask() const
 {
+#ifdef PLATFORM_3DS
+    if (!m_nPrimaryMask)
+        return NULL;
+    return m_tasks[__builtin_ctz((unsigned int)m_nPrimaryMask)];
+#else
     int i;
     for (i = 0; i < TASK_PRIORITY_MAX; i++)
     {
@@ -79,6 +92,7 @@ CTask *CTaskManager::GetActiveTask() const
         }
     }
     return NULL;
+#endif
 }
 
 CTask *CTaskManager::GetSimplestActiveTask() const
@@ -228,6 +242,23 @@ void CTaskManager::ManageTasks()
     const bool bCheckSkip = PortPedSkipCheck();
 #endif
 
+#ifdef PLATFORM_3DS
+    if (m_nPrimaryMask)
+        iPriority = __builtin_ctz((unsigned int)m_nPrimaryMask);
+#ifdef GTASA_3DS_PED_SKIP_RUNTIME
+    if (bCheckSkip)
+    {
+        const uint8 actualPrimary = PortPedSecondaryComputeMask((const void *const *)m_tasks, TASK_PRIORITY_MAX);
+        if (actualPrimary != m_nPrimaryMask)
+        {
+            char detail[64];
+            snprintf(detail, sizeof(detail), "pri-mask cached=%u actual=%u", (unsigned)m_nPrimaryMask,
+                     (unsigned)actualPrimary);
+            PortPedSkipMismatch(PORT_PED_SKIP_TASK_MGR, detail);
+        }
+    }
+#endif
+#else
     for (i = 0; i < TASK_PRIORITY_MAX; i++)
     {
         if (m_tasks[i])
@@ -236,6 +267,7 @@ void CTaskManager::ManageTasks()
             break;
         }
     }
+#endif
 
     if (iPriority > -1)
     {
@@ -257,6 +289,7 @@ void CTaskManager::ManageTasks()
             {
                 delete m_tasks[iPriority];
                 m_tasks[iPriority] = NULL;
+                m_nPrimaryMask = PortPedSecondaryUpdateMask(m_nPrimaryMask, iPriority, false);
                 return;
             }
 
@@ -271,7 +304,7 @@ void CTaskManager::ManageTasks()
                 }
 
                 CTask *pCurRoot = m_tasks[iPriority];
-                CTask *pLeaf = ParentsControlChildrenLeaf(pCurRoot);
+                CTask *pLeaf = pCurRoot->IsSimpleTask() ? pCurRoot : ParentsControlChildrenLeaf(pCurRoot);
                 if (pLeaf && m_tasks[iPriority] == pCurRoot)
                 {
                     pSimplestTask = pLeaf;
@@ -297,6 +330,7 @@ void CTaskManager::ManageTasks()
                         {
                             delete m_tasks[iPriority];
                             m_tasks[iPriority] = NULL;
+                            m_nPrimaryMask = PortPedSecondaryUpdateMask(m_nPrimaryMask, iPriority, false);
                             break;
                         }
                     }
@@ -317,6 +351,7 @@ void CTaskManager::ManageTasks()
                     {
                         delete m_tasks[iPriority];
                         m_tasks[iPriority] = NULL;
+                        m_nPrimaryMask = PortPedSecondaryUpdateMask(m_nPrimaryMask, iPriority, false);
                         break;
                     }
                 }
@@ -334,6 +369,9 @@ void CTaskManager::ManageTasks()
             {
                 delete m_tasks[iPriority];
                 m_tasks[iPriority] = NULL;
+#ifdef PLATFORM_3DS
+                m_nPrimaryMask = PortPedSecondaryUpdateMask(m_nPrimaryMask, iPriority, false);
+#endif
                 return;
             }
 
@@ -358,6 +396,9 @@ void CTaskManager::ManageTasks()
                     {
                         delete m_tasks[iPriority];
                         m_tasks[iPriority] = NULL;
+#ifdef PLATFORM_3DS
+                        m_nPrimaryMask = PortPedSecondaryUpdateMask(m_nPrimaryMask, iPriority, false);
+#endif
                         break;
                     }
                 }
@@ -370,6 +411,9 @@ void CTaskManager::ManageTasks()
                     {
                         delete m_tasks[iPriority];
                         m_tasks[iPriority] = NULL;
+#ifdef PLATFORM_3DS
+                        m_nPrimaryMask = PortPedSecondaryUpdateMask(m_nPrimaryMask, iPriority, false);
+#endif
                         break;
                     }
                 }
@@ -416,7 +460,8 @@ void CTaskManager::ManageTasks()
 #ifdef PLATFORM_3DS
                 if (bUseSkip)
                 {
-                    CTask *pLeaf = ParentsControlChildrenLeaf(pTaskSecondary);
+                    CTask *pLeaf =
+                        pTaskSecondary->IsSimpleTask() ? pTaskSecondary : ParentsControlChildrenLeaf(pTaskSecondary);
                     if (pLeaf)
                     {
                         pSimplestTask = pLeaf;
@@ -515,6 +560,7 @@ void CTaskManager::Flush()
         m_tasksSecondary[i] = NULL;
     }
 #ifdef PLATFORM_3DS
+    m_nPrimaryMask = 0;
     m_nSecondaryMask = 0;
 #endif
 }
@@ -530,6 +576,9 @@ void CTaskManager::FlushImmediately()
             {
                 delete m_tasks[i];
                 m_tasks[i] = NULL;
+#ifdef PLATFORM_3DS
+                m_nPrimaryMask = PortPedSecondaryUpdateMask(m_nPrimaryMask, i, false);
+#endif
             }
         }
     }
@@ -628,6 +677,15 @@ CTask *CTaskManager::ParentsControlChildrenLeaf(CTask *pTask)
 
 void CTaskManager::StopTimers(const CEvent *pEvent)
 {
+#ifdef PLATFORM_3DS
+    unsigned int mask = m_nPrimaryMask;
+    while (mask)
+    {
+        const int i = __builtin_ctz(mask);
+        mask &= mask - 1u;
+        m_tasks[i]->StopTimer(pEvent);
+    }
+#else
     int i;
     for (i = 0; i < TASK_PRIORITY_MAX; i++)
     {
@@ -637,4 +695,5 @@ void CTaskManager::StopTimers(const CEvent *pEvent)
             pTask->StopTimer(pEvent);
         }
     }
+#endif
 }

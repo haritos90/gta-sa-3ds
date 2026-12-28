@@ -29,6 +29,7 @@
 #include "skin_palette_3ds.h"
 #include "vehicle_batch_3ds.h"
 #include "vehicle_lod_3ds.h"
+#include "vehicle_pipe_3ds.h"
 #include "vfx_settings_3ds.h"
 #include "visibility_3ds.h"
 #include "Pipes/MBR/CustomPipelinesCommon.h"
@@ -175,37 +176,33 @@ struct CachedDirLight {
     RwV3d toward;
 };
 CachedDirLight cachedDirLights[PORT_MAX_DIRECTIONALS];
+PortLocalLightCacheEntry localLightCache[PORT_LOCAL_CACHE_SIZE];
 
-bool CollectLights(RwUInt32 flag, PortWorldLights *lights)
+// Cache global Scene.world ambient and directional lights regardless of local light presence.
+const PortWorldLights *CollectGlobalLightsCached(RpWorld *world, RwUInt32 flag, uint32 *outGen, bool *outLit,
+                                                   PortWorldLights *scratch)
 {
-    RpWorld *world = (RpWorld *)RWSRCGLOBAL(curWorld);
-    if (!world)
-        return false;
-    // Cache global Scene.world lights across draws until light state or local light membership changes.
-    const bool canCache = (world == Scene.world) && rwLinkListEmpty(&world->lightList);
+    const bool canCache = (world == Scene.world);
     const uint32 generation = canCache ? PortLightsGeneration() : 0u;
+    if (outGen)
+        *outGen = generation;
     if (canCache && cachedGlobalLights.valid && cachedGlobalLights.world == world &&
         cachedGlobalLights.flag == flag && cachedGlobalLights.generation == generation) {
-        const PortWorldLights &src = cachedGlobalLights.lights;
-        lights->ambient = src.ambient;
-        lights->directionals = src.directionals;
-        for (int i = 0; i < src.directionals; i++) {
-            lights->direction[i] = src.direction[i];
-            lights->color[i] = src.color[i];
-        }
-        lights->locals = 0;
-        lights->directionalsDropped = src.directionalsDropped;
-        lights->localsDropped = 0;
-        return cachedGlobalLights.lit;
+        if (outLit)
+            *outLit = cachedGlobalLights.lit;
+        return &cachedGlobalLights.lights;
     }
-    lights->ambient.red = 0.0f;
-    lights->ambient.green = 0.0f;
-    lights->ambient.blue = 0.0f;
-    lights->ambient.alpha = 0.0f;
-    lights->directionals = 0;
-    lights->locals = 0;
-    lights->directionalsDropped = 0;
-    lights->localsDropped = 0;
+    PortWorldLights *dst = canCache ? &cachedGlobalLights.lights : scratch;
+    dst->ambient.red = 0.0f;
+    dst->ambient.green = 0.0f;
+    dst->ambient.blue = 0.0f;
+    dst->ambient.alpha = 0.0f;
+    dst->directionals = 0;
+    dst->hasSunDir = false;
+    dst->sunIndex = -1;
+    dst->locals = 0;
+    dst->directionalsDropped = 0;
+    dst->localsDropped = 0;
     bool lighting = false;
     RwLLLink *current = rwLinkListGetFirstLLLink(&world->directionalLightList);
     RwLLLink *end = rwLinkListGetTerminator(&world->directionalLightList);
@@ -215,17 +212,17 @@ bool CollectLights(RwUInt32 flag, PortWorldLights *lights)
             if (RpLightGetType(light) == rpLIGHTDIRECTIONAL) {
                 // Skip black directional lights so dark interiors and nights do not consume hardware slots.
                 if (light->color.red > 0.0001f || light->color.green > 0.0001f || light->color.blue > 0.0001f) {
-                    if (lights->directionals < PORT_MAX_DIRECTIONALS) {
+                    if (dst->directionals < PORT_MAX_DIRECTIONALS) {
                         RwFrame *frame = RpLightGetFrame(light);
                         const RwMatrix *ltm =
                             rwObjectTestPrivateFlags(frame->root, rwFRAMEPRIVATEHIERARCHYSYNCLTM)
                                 ? RwFrameGetLTM(frame)
                                 : &frame->ltm;
                         const RwV3d *at = RwMatrixGetAt(ltm);
-                        CachedDirLight &slot = cachedDirLights[lights->directionals];
+                        CachedDirLight &slot = cachedDirLights[dst->directionals];
                         if (slot.light == light && slot.frame == frame && slot.atX == at->x && slot.atY == at->y &&
                             slot.atZ == at->z) {
-                            lights->direction[lights->directionals] = slot.toward;
+                            dst->direction[dst->directionals] = slot.toward;
                         } else {
                             RwV3d toward = {-at->x, -at->y, -at->z};
                             RwReal length = RwV3dLength(&toward);
@@ -237,17 +234,21 @@ bool CollectLights(RwUInt32 flag, PortWorldLights *lights)
                             slot.atY = at->y;
                             slot.atZ = at->z;
                             slot.toward = toward;
-                            lights->direction[lights->directionals] = toward;
+                            dst->direction[dst->directionals] = toward;
                         }
-                        lights->color[lights->directionals] = light->color;
-                        lights->directionals++;
+                        dst->color[dst->directionals] = light->color;
+                        if (light == pDirect) {
+                            dst->hasSunDir = true;
+                            dst->sunIndex = dst->directionals;
+                        }
+                        dst->directionals++;
                     } else
-                        lights->directionalsDropped++;
+                        dst->directionalsDropped++;
                 }
             } else {
-                lights->ambient.red += light->color.red;
-                lights->ambient.green += light->color.green;
-                lights->ambient.blue += light->color.blue;
+                dst->ambient.red += light->color.red;
+                dst->ambient.green += light->color.green;
+                dst->ambient.blue += light->color.blue;
             }
             lighting = true;
         }
@@ -259,63 +260,106 @@ bool CollectLights(RwUInt32 flag, PortWorldLights *lights)
         cachedGlobalLights.world = world;
         cachedGlobalLights.flag = flag;
         cachedGlobalLights.generation = generation;
-        cachedGlobalLights.lights.ambient = lights->ambient;
-        cachedGlobalLights.lights.directionals = lights->directionals;
-        for (int i = 0; i < lights->directionals; i++) {
-            cachedGlobalLights.lights.direction[i] = lights->direction[i];
-            cachedGlobalLights.lights.color[i] = lights->color[i];
-        }
-        cachedGlobalLights.lights.locals = 0;
-        cachedGlobalLights.lights.directionalsDropped = lights->directionalsDropped;
-        cachedGlobalLights.lights.localsDropped = 0;
     } else {
         cachedGlobalLights.valid = false;
     }
-    return lighting;
+    if (outLit)
+        *outLit = lighting;
+    return dst;
 }
 
-// Append one eligible point or spot light in world space.
-bool AppendLocalLight(RpLight *light, PortWorldLights *lights)
+inline void CopyGlobalLights(PortWorldLights *dst, const PortWorldLights *src)
 {
-    float radius = RpLightGetRadius(light);
+    if (!src) {
+        dst->ambient.red = 0.0f;
+        dst->ambient.green = 0.0f;
+        dst->ambient.blue = 0.0f;
+        dst->ambient.alpha = 0.0f;
+        dst->directionals = 0;
+        dst->hasSunDir = false;
+        dst->sunIndex = -1;
+        dst->locals = 0;
+        dst->directionalsDropped = 0;
+        dst->localsDropped = 0;
+        return;
+    }
+    dst->ambient = src->ambient;
+    dst->directionals = src->directionals;
+    dst->hasSunDir = src->hasSunDir;
+    dst->sunIndex = src->sunIndex;
+    for (int i = 0; i < src->directionals; i++) {
+        dst->direction[i] = src->direction[i];
+        dst->color[i] = src->color[i];
+    }
+    dst->locals = 0;
+    dst->directionalsDropped = src->directionalsDropped;
+    dst->localsDropped = 0;
+}
+
+const PortLocalLightCacheEntry *LookupOrBuildLocalLight(RpLight *light, unsigned viewSerial, unsigned generation,
+                                                        bool *haveView, float viewOrigin[3], float viewRot[3][3])
+{
+    const PortLocalLightCacheEntry *cached =
+        PortLocalLightCacheFind(localLightCache, light, viewSerial, generation);
+    if (cached)
+        return cached;
+    const float radius = RpLightGetRadius(light);
     if (radius <= 0.0f)
-        return false;
-    int type = RpLightGetType(light);
+        return NULL;
+    const int type = RpLightGetType(light);
     if (type != rpLIGHTPOINT && type != rpLIGHTSPOT && type != rpLIGHTSPOTSOFT)
-        return false;
+        return NULL;
     const RwMatrix *ltm = RwFrameGetLTM(RpLightGetFrame(light));
-    PortLocalLight local = {};
-    local.position[0] = ltm->pos.x;
-    local.position[1] = ltm->pos.y;
-    local.position[2] = ltm->pos.z;
-    local.position[3] = 1.0f / radius;
+    const float worldPos[3] = {ltm->pos.x, ltm->pos.y, ltm->pos.z};
+    PortLocalLight worldLight = {};
+    worldLight.position[0] = worldPos[0];
+    worldLight.position[1] = worldPos[1];
+    worldLight.position[2] = worldPos[2];
+    worldLight.position[3] = 1.0f / radius;
     float angle = 0.0f;
     if (type != rpLIGHTPOINT) {
-        local.direction[0] = ltm->at.x;
-        local.direction[1] = ltm->at.y;
-        local.direction[2] = ltm->at.z;
+        worldLight.direction[0] = ltm->at.x;
+        worldLight.direction[1] = ltm->at.y;
+        worldLight.direction[2] = ltm->at.z;
         angle = RpLightGetConeAngle(light);
     }
-    PortLocalCone(type == rpLIGHTSPOT, angle, &local.direction[3], &local.color[3]);
-    local.color[0] = light->color.red;
-    local.color[1] = light->color.green;
-    local.color[2] = light->color.blue;
-    int before = lights->locals;
-    PortAppendLocal(lights->local, lights->locals, lights->localsDropped, local);
-    return lights->locals != before;
+    PortLocalCone(type == rpLIGHTSPOT, angle, &worldLight.direction[3], &worldLight.color[3]);
+    worldLight.color[0] = light->color.red;
+    worldLight.color[1] = light->color.green;
+    worldLight.color[2] = light->color.blue;
+    if (!*haveView) {
+        const RwV3d *origin = PortRenderViewOrigin();
+        viewOrigin[0] = origin->x;
+        viewOrigin[1] = origin->y;
+        viewOrigin[2] = origin->z;
+        PortRenderGetViewRotation(viewRot);
+        *haveView = true;
+    }
+    PortLocalLight camLight;
+    PortLocalLightTransformCamera(viewRot, viewOrigin, worldLight, &camLight);
+    return PortLocalLightCacheStore(localLightCache, light, viewSerial, generation, worldPos, radius, camLight);
 }
 
-bool CollectAtomicLocalLights(RpAtomic *atomic, PortWorldLights *lights)
+bool CollectAtomicLocalLights(RpAtomic *atomic, RpWorld *world, unsigned viewSerial, unsigned generation,
+                              const PortWorldLights *global, PortWorldLights *outWithLocals,
+                              const PortWorldLights **outActive)
 {
-    RpWorld *world = (RpWorld *)RWSRCGLOBAL(curWorld);
+    *outActive = global;
     if (!world || rwLinkListEmpty(&world->lightList))
         return false;
     if (!(RpAtomicGetGeometry(atomic)->flags & rpGEOMETRYNORMALS))
         return false;
-    bool lighting = false;
-    RWSRCGLOBAL(lightFrame)++;
     RwLLLink *sector = rwLinkListGetFirstLLLink(&atomic->llWorldSectorsInAtomic);
     RwLLLink *endSector = rwLinkListGetTerminator(&atomic->llWorldSectorsInAtomic);
+    if (sector == endSector)
+        return false;
+    const RwSphere *sphere = RpAtomicGetWorldBoundingSphere(atomic);
+    bool lighting = false;
+    bool copied = false;
+    bool haveView = false;
+    float viewOrigin[3] = {0.0f, 0.0f, 0.0f};
+    float viewRot[3][3];
+    RWSRCGLOBAL(lightFrame)++;
     while (sector != endSector) {
         RpTie *tie = rwLLLinkGetData(sector, RpTie, lWorldSectorInAtomic);
         RwLLLink *current = rwLinkListGetFirstLLLink(&tie->worldSector->lightsInWorldSector);
@@ -326,13 +370,25 @@ bool CollectAtomicLocalLights(RpAtomic *atomic, PortWorldLights *lights)
             if (light && rwObjectTestFlags(light, rpLIGHTLIGHTATOMICS) &&
                 light->lightFrame != RWSRCGLOBAL(lightFrame)) {
                 light->lightFrame = RWSRCGLOBAL(lightFrame);
-                const RwV3d *position = RwMatrixGetPos(RwFrameGetLTM(RpLightGetFrame(light)));
-                const RwSphere *sphere = RpAtomicGetWorldBoundingSphere(atomic);
-                RwV3d difference;
-                RwV3dSub(&difference, &sphere->center, position);
-                float distance = RpLightGetRadius(light) + sphere->radius;
-                if (RwV3dDotProduct(&difference, &difference) < distance * distance)
-                    lighting |= AppendLocalLight(light, lights);
+                const PortLocalLightCacheEntry *cached =
+                    LookupOrBuildLocalLight(light, viewSerial, generation, &haveView, viewOrigin, viewRot);
+                if (cached) {
+                    const float dx = sphere->center.x - cached->worldPos[0];
+                    const float dy = sphere->center.y - cached->worldPos[1];
+                    const float dz = sphere->center.z - cached->worldPos[2];
+                    const float distance = cached->radius + sphere->radius;
+                    if (dx * dx + dy * dy + dz * dz < distance * distance) {
+                        if (!copied) {
+                            CopyGlobalLights(outWithLocals, global);
+                            *outActive = outWithLocals;
+                            copied = true;
+                        }
+                        const int before = outWithLocals->locals;
+                        PortAppendLocal(outWithLocals->local, outWithLocals->locals, outWithLocals->localsDropped,
+                                        cached->camLight);
+                        lighting |= (outWithLocals->locals != before);
+                    }
+                }
             }
             current = rwLLLinkGetNext(current);
         }
@@ -341,12 +397,18 @@ bool CollectAtomicLocalLights(RpAtomic *atomic, PortWorldLights *lights)
     return lighting;
 }
 
-bool CollectSectorLocalLights(RpWorldSector *sector, PortWorldLights *lights)
+bool CollectSectorLocalLights(RpWorldSector *sector, RpWorld *world, unsigned viewSerial, unsigned generation,
+                              const PortWorldLights *global, PortWorldLights *outWithLocals,
+                              const PortWorldLights **outActive)
 {
-    RpWorld *world = (RpWorld *)RWSRCGLOBAL(curWorld);
+    *outActive = global;
     if (!world || rwLinkListEmpty(&world->lightList))
         return false;
     bool lighting = false;
+    bool copied = false;
+    bool haveView = false;
+    float viewOrigin[3] = {0.0f, 0.0f, 0.0f};
+    float viewRot[3][3];
     RWSRCGLOBAL(lightFrame)++;
     RwLLLink *current = rwLinkListGetFirstLLLink(&sector->lightsInWorldSector);
     RwLLLink *end = rwLinkListGetTerminator(&sector->lightsInWorldSector);
@@ -356,7 +418,19 @@ bool CollectSectorLocalLights(RpWorldSector *sector, PortWorldLights *lights)
         if (light && rwObjectTestFlags(light, rpLIGHTLIGHTWORLD) &&
             light->lightFrame != RWSRCGLOBAL(lightFrame)) {
             light->lightFrame = RWSRCGLOBAL(lightFrame);
-            lighting |= AppendLocalLight(light, lights);
+            const PortLocalLightCacheEntry *cached =
+                LookupOrBuildLocalLight(light, viewSerial, generation, &haveView, viewOrigin, viewRot);
+            if (cached) {
+                if (!copied) {
+                    CopyGlobalLights(outWithLocals, global);
+                    *outActive = outWithLocals;
+                    copied = true;
+                }
+                const int before = outWithLocals->locals;
+                PortAppendLocal(outWithLocals->local, outWithLocals->locals, outWithLocals->localsDropped,
+                                cached->camLight);
+                lighting |= (outWithLocals->locals != before);
+            }
         }
         current = rwLLLinkGetNext(current);
     }
@@ -408,10 +482,47 @@ void RenderInstance(const GeometryInstance *instance, RwUInt32 flags, PortAtomic
     PortWorldMesh mesh;
     InitMeshCommon(mesh, instance, lit, vertices, drawClass);
     const MeshInstance *meshes = (const MeshInstance *)(instance + 1);
-    for (RwUInt16 i = 0; i < instance->numMeshes; i++)
-        counted = SubmitMeshItem(mesh, instance, meshes[i], prelit, textured, modulate, unlitBuilding, unlitNotPrelit,
-                                 render, counted, matfxAtomic, allowMatfx, fadeAlpha) ||
-                  counted;
+    PortWorldBatchDraw batch[32];
+    int batchCount = 0;
+    for (RwUInt16 i = 0; i < instance->numMeshes; i++) {
+        const MeshInstance &source = meshes[i];
+        const u32 indexPhys =
+            instance->indicesPhysAddr ? instance->indicesPhysAddr + source.firstIndex * sizeof(RwUInt16) : 0;
+        if (!PrepareMeshRange(mesh, instance, source, instance->indices + source.firstIndex, indexPhys,
+                              source.numIndices, true, textured, modulate, unlitBuilding, unlitNotPrelit,
+                              counted || batchCount > 0, fadeAlpha))
+            continue;
+        if (allowMatfx) {
+            PortRenderPass matfxPass;
+            if (PortMatFXSetupPass(render, matfxAtomic, source.material, &matfxPass)) {
+                if (batchCount > 0) {
+                    counted = PortRenderDrawWorldBatch(mesh, batch, batchCount) || counted;
+                    batchCount = 0;
+                }
+                PortRenderSetPass(&matfxPass);
+                counted = PortRenderDrawMesh(mesh) || counted;
+                PortRenderSetPass(NULL);
+                continue;
+            }
+        }
+        PortWorldBatchDraw &dst = batch[batchCount++];
+        dst.indices = mesh.indices;
+        dst.indexPhysAddr = mesh.indexPhysAddr;
+        dst.numVertices = mesh.numVertices;
+        dst.numIndices = mesh.numIndices;
+        dst.primitive = mesh.primitive;
+        dst.texture = mesh.texture;
+        dst.color = mesh.color;
+        dst.surfaceAmbient = mesh.surfaceAmbient;
+        dst.surfaceDiffuse = mesh.surfaceDiffuse;
+        dst.vertexAlpha = mesh.vertexAlpha;
+        if (batchCount == 32) {
+            counted = PortRenderDrawWorldBatch(mesh, batch, batchCount) || counted;
+            batchCount = 0;
+        }
+    }
+    if (batchCount > 0)
+        PortRenderDrawWorldBatch(mesh, batch, batchCount);
 }
 
 // Expand strip or fan into triangle list indices; NULL counts:
@@ -632,6 +743,13 @@ struct CallbackDraw {
     const PortWorldVertex *vertices;
     bool counted;
     bool batchCounted;
+    bool batchValid;
+    bool batchAlphaOnly;
+    bool batchHasUnmerged;
+    int batchOpaqueBegin;
+    int batchOpaqueEnd;
+    int batchAlphaBegin;
+    int batchAlphaEnd;
 };
 CallbackDraw callbackDraw;
 
@@ -889,38 +1007,74 @@ RwBool AtomicNode(RxPipelineNode *self, const RxPipelineNodeParam *params)
     unsigned long long stage = timing ? PortCountersNow() : 0;
     bool lit = false;
     if (geometry->flags & rpGEOMETRYLIGHT) {
-        PortWorldLights lights;
-        lit = CollectLights(rpLIGHTLIGHTATOMICS, &lights);
-        lit = CollectAtomicLocalLights(atomic, &lights) || lit;
-        // GPU-skinned atomics upload camera-space lights and bone palettes directly.
-        if (gpuSkin) {
-            PortRenderSetSkinLights(lit ? &lights : NULL);
-            if (timing)
-                PortCountersStage(PORT_STAGE_LIGHTS, stage);
-            RenderGpuSkinInstance(mutableInstance, gpuSkin, geometry->flags, render, lit, AtomicDrawClass(render));
-            return TRUE;
+        RpWorld *world = (RpWorld *)RWSRCGLOBAL(curWorld);
+        if (!world) {
+            if (gpuSkin) {
+                PortRenderSetSkinLightsCamera(NULL);
+                if (timing)
+                    PortCountersStage(PORT_STAGE_LIGHTS, stage);
+                RenderGpuSkinInstance(mutableInstance, gpuSkin, geometry->flags, render, false, AtomicDrawClass(render));
+                return TRUE;
+            }
+            PortRenderSetLightsCamera(NULL);
+        } else if (!gpuSkin && rwLinkListEmpty(&world->lightList) && !PortRenderFarRecording() &&
+                   world == Scene.world) {
+            const uint32 gen = PortLightsGeneration();
+            if (!PortRenderGlobalLightsCurrent(gen, rpLIGHTLIGHTATOMICS, &lit)) {
+                PortWorldLights scratch;
+                const PortWorldLights *global = CollectGlobalLightsCached(world, rpLIGHTLIGHTATOMICS, NULL, &lit,
+                                                                          &scratch);
+                PortRenderSetGlobalLights(lit ? global : NULL, gen, rpLIGHTLIGHTATOMICS);
+            }
+        } else {
+            PortWorldLights scratch;
+            PortWorldLights localBuf;
+            uint32 gen = 0u;
+            const PortWorldLights *global = CollectGlobalLightsCached(world, rpLIGHTLIGHTATOMICS, &gen, &lit,
+                                                                      &scratch);
+            const PortWorldLights *activeLights = lit ? global : NULL;
+            if (!rwLinkListEmpty(&world->lightList)) {
+                const bool hasLocal = CollectAtomicLocalLights(atomic, world, PortRenderViewSerial(), gen,
+                                                               lit ? global : NULL, &localBuf, &activeLights);
+                lit = hasLocal || lit;
+            }
+            if (gpuSkin) {
+                PortRenderSetSkinLightsCamera(lit ? activeLights : NULL);
+                if (timing)
+                    PortCountersStage(PORT_STAGE_LIGHTS, stage);
+                RenderGpuSkinInstance(mutableInstance, gpuSkin, geometry->flags, render, lit, AtomicDrawClass(render));
+                return TRUE;
+            }
+            PortRenderSetLightsCamera(lit ? activeLights : NULL);
         }
-        PortRenderSetLights(lit ? &lights : NULL);
     } else if (gpuSkin) {
-        PortRenderSetSkinLights(NULL);
+        PortRenderSetSkinLightsCamera(NULL);
         if (timing)
             PortCountersStage(PORT_STAGE_LIGHTS, stage);
         RenderGpuSkinInstance(mutableInstance, gpuSkin, geometry->flags, render, false, AtomicDrawClass(render));
         return TRUE;
     } else if (PortRenderFarRecording()) {
-        PortRenderSetLights(NULL);
+        PortRenderSetLightsCamera(NULL);
     }
     if (timing)
         stage = PortCountersStage(PORT_STAGE_LIGHTS, stage);
     const GeometryInstance *instance = (const GeometryInstance *)(entry + 1);
     RwResEntry *batchEntry = NULL;
+    bool batchAlphaOnly = false;
+    bool batchHasUnmerged = true;
+    int batchOB = 0;
+    int batchOE = 0;
+    int batchAB = 0;
+    int batchAE = 0;
     bool useBatchPackInitial = false;
-    if (data && data->callback && !skinned && !wheels && !instance->pack.packed) {
+    if (data && data->callback && !skinned && !wheels) {
         batchEntry = PortVehiclePanelBatchGetRenderEntry(atomic);
-        if (batchEntry && ((const GeometryInstance *)(batchEntry + 1))->pack.packed) {
-            int ob = 0, oe = 0, ab = 0, ae = 0;
-            PortVehiclePanelBatchGetMeshRanges(atomic, &ob, &oe, &ab, &ae);
-            useBatchPackInitial = (oe > ob) || (ae > ab);
+        if (batchEntry) {
+            batchAlphaOnly = PortVehiclePanelBatchIsAlphaOnly();
+            PortVehiclePanelBatchGetMeshRanges(atomic, &batchOB, &batchOE, &batchAB, &batchAE);
+            batchHasUnmerged = batchAlphaOnly ? false : PortVehiclePanelBatchHasUnmergedMeshes(atomic);
+            if (!instance->pack.packed && ((const GeometryInstance *)(batchEntry + 1))->pack.packed)
+                useBatchPackInitial = (batchOE > batchOB) || (batchAE > batchAB);
         }
     }
     const RwMatrix *atomicLtm = (!skinned && !wheels) ? RwFrameGetLTM(RpAtomicGetFrame(atomic)) : NULL;
@@ -952,13 +1106,29 @@ RwBool AtomicNode(RxPipelineNode *self, const RxPipelineNodeParam *params)
     }
     PortRenderSetDayNight(balance);
     if (data && data->callback) {
-        CallbackDraw draw = {entry, batchEntry, atomicLtm, matrixPacked, render, lit, skinned, false, false};
+        CallbackDraw draw = {entry,
+                             batchEntry,
+                             atomicLtm,
+                             matrixPacked,
+                             render,
+                             lit,
+                             skinned,
+                             false,
+                             false,
+                             true,
+                             batchAlphaOnly,
+                             batchHasUnmerged,
+                             batchOB,
+                             batchOE,
+                             batchAB,
+                             batchAE};
         callbackDraw = draw;
         data->callback(entry, atomic, rpATOMIC, geometry->flags);
         callbackDraw.entry = NULL;
         callbackDraw.batchEntry = NULL;
         callbackDraw.ltm = NULL;
         callbackDraw.matrixPacked = false;
+        callbackDraw.batchValid = false;
         // Clear per-pass car pipeline state after callback rendering finishes.
         PortRenderEndPasses();
     } else {
@@ -1009,11 +1179,21 @@ RwBool WorldSectorNode(const RxPipelineNodeParam *params)
     }
     bool timing = PortCountersTiming();
     unsigned long long stage = timing ? PortCountersNow() : 0;
-    PortWorldLights lights;
-    bool lit = (flags & rpWORLDLIGHT) && CollectLights(rpLIGHTLIGHTWORLD, &lights);
-    if (flags & rpWORLDLIGHT)
-        lit = CollectSectorLocalLights(sector, &lights) || lit;
-    PortRenderSetLights(lit ? &lights : NULL);
+    PortWorldLights scratch;
+    PortWorldLights localBuf;
+    uint32 gen = 0u;
+    bool lit = false;
+    const PortWorldLights *activeLights = NULL;
+    if (flags & rpWORLDLIGHT) {
+        const PortWorldLights *global = CollectGlobalLightsCached(world, rpLIGHTLIGHTWORLD, &gen, &lit, &scratch);
+        activeLights = lit ? global : NULL;
+        if (!rwLinkListEmpty(&world->lightList)) {
+            const bool hasLocal = CollectSectorLocalLights(sector, world, PortRenderViewSerial(), gen,
+                                                           lit ? global : NULL, &localBuf, &activeLights);
+            lit = hasLocal || lit;
+        }
+    }
+    PortRenderSetLightsCamera(lit ? activeLights : NULL);
     if (timing)
         stage = PortCountersStage(PORT_STAGE_LIGHTS, stage);
     const GeometryInstance *instance = (const GeometryInstance *)(entry + 1);
@@ -1699,6 +1879,102 @@ RwBool PortPipeLightingEnabled()
     return callbackDraw.lit;
 }
 
+bool PortPipeGetCallbackBatch(RwResEntry **outEntry, bool *outAlphaOnly, bool *outHasUnmerged,
+                              int *outOpaqueBegin, int *outOpaqueEnd, int *outAlphaBegin, int *outAlphaEnd)
+{
+    if (!callbackDraw.batchValid)
+        return false;
+    *outEntry = callbackDraw.batchEntry;
+    *outAlphaOnly = callbackDraw.batchAlphaOnly;
+    *outHasUnmerged = callbackDraw.batchHasUnmerged;
+    *outOpaqueBegin = callbackDraw.batchOpaqueBegin;
+    *outOpaqueEnd = callbackDraw.batchOpaqueEnd;
+    *outAlphaBegin = callbackDraw.batchAlphaBegin;
+    *outAlphaEnd = callbackDraw.batchAlphaEnd;
+    return true;
+}
+
+void PortPipeDrawMeshBatch(RwResEntry *repEntry, const RwInt32 *meshes, const bool *zeroColor, int count,
+                           RwUInt32 flags)
+{
+    if (!repEntry || !meshes || count <= 0)
+        return;
+    const bool isMain = repEntry == callbackDraw.entry;
+    const bool isBatch = callbackDraw.batchEntry && repEntry == callbackDraw.batchEntry;
+    if (!isMain && !isBatch)
+        return;
+    const GeometryInstance *instance = (const GeometryInstance *)(repEntry + 1);
+    EnsureCallbackDrawMatrix(instance);
+    const RwInt32 numMeshes = instance->numMeshes;
+    const bool textured = (flags & (rpGEOMETRYTEXTURED | rpGEOMETRYTEXTURED2)) != 0;
+    const bool modulate = (flags & rpGEOMETRYMODULATEMATERIALCOLOR) != 0;
+    const bool prelit = (flags & rpGEOMETRYPRELIT) != 0;
+    const bool unlitBuilding = callbackDraw.render != PORT_ATOMIC_RENDER_DEFAULT && !callbackDraw.lit;
+    const bool unlitNotPrelit = !callbackDraw.lit && !prelit;
+    PortWorldMesh proto;
+    InitMeshCommon(proto, instance, callbackDraw.lit, callbackDraw.vertices, AtomicDrawClass(callbackDraw.render));
+    const MeshInstance *meshList = (const MeshInstance *)(instance + 1);
+    bool &countedRef = isMain ? callbackDraw.counted : callbackDraw.batchCounted;
+    PortWorldBatchDraw batch[32];
+    int batchCount = 0;
+    for (int k = 0; k < count; k++) {
+        const RwInt32 meshIdx = meshes[k];
+        if (meshIdx < 0 || meshIdx >= numMeshes)
+            continue;
+        if (isBatch) {
+            const PanelBatch *panelBatch = NULL;
+            RwUInt32 activeMask = 0u;
+            const RwUInt16 idx = (RwUInt16)meshIdx;
+            if (!ActivePanelBatchMeshMask(idx, &panelBatch, &activeMask))
+                continue;
+            const PanelBatchBucket &bucket = panelBatch->buckets[idx];
+            if ((activeMask & bucket.panelMask) != bucket.panelMask) {
+                if (batchCount > 0) {
+                    countedRef = PortRenderDrawWorldBatch(proto, batch, batchCount) || countedRef;
+                    batchCount = 0;
+                }
+                countedRef = RenderPanelBatchMesh(instance, panelBatch, idx, activeMask, flags, callbackDraw.render,
+                                                  callbackDraw.lit, callbackDraw.vertices, countedRef,
+                                                  AtomicDrawClass(callbackDraw.render)) ||
+                             countedRef;
+                continue;
+            }
+        }
+        const MeshInstance &source = meshList[meshIdx];
+        const u32 indexPhys =
+            instance->indicesPhysAddr ? instance->indicesPhysAddr + source.firstIndex * sizeof(RwUInt16) : 0;
+        if (!PrepareMeshRange(proto, instance, source, instance->indices + source.firstIndex, indexPhys,
+                              source.numIndices, true, textured, modulate, unlitBuilding, unlitNotPrelit,
+                              countedRef || batchCount > 0))
+            continue;
+        if (zeroColor && zeroColor[k] && !unlitBuilding && !unlitNotPrelit) {
+            RwRGBA matColor = source.material->color;
+            matColor.red = 0;
+            matColor.green = 0;
+            matColor.blue = 0;
+            const bool white = *(const RwUInt32 *)&matColor == *(const RwUInt32 *)&WHITE;
+            proto.color = (modulate && !white) ? matColor : WHITE;
+        }
+        PortWorldBatchDraw &dst = batch[batchCount++];
+        dst.indices = proto.indices;
+        dst.indexPhysAddr = proto.indexPhysAddr;
+        dst.numVertices = proto.numVertices;
+        dst.numIndices = proto.numIndices;
+        dst.primitive = proto.primitive;
+        dst.texture = proto.texture;
+        dst.color = proto.color;
+        dst.surfaceAmbient = proto.surfaceAmbient;
+        dst.surfaceDiffuse = proto.surfaceDiffuse;
+        dst.vertexAlpha = proto.vertexAlpha;
+        if (batchCount == 32) {
+            countedRef = PortRenderDrawWorldBatch(proto, batch, batchCount) || countedRef;
+            batchCount = 0;
+        }
+    }
+    if (batchCount > 0)
+        countedRef = PortRenderDrawWorldBatch(proto, batch, batchCount) || countedRef;
+}
+
 void PortPipeDrawMesh(RwResEntry *repEntry, RwInt32 mesh, RwUInt32 flags)
 {
     if (mesh < 0 || !repEntry || mesh >= PortPipeGetNumMeshes(repEntry))
@@ -1843,11 +2119,22 @@ int PortPipeTryQueueFarLodAtomic(RpAtomic *atomic, bool cullBackface)
     if (entry->link.next != NULL)
         RwResourcesUseResEntry(entry);
 
-    PortWorldLights lights;
-    bool lit = (geometry->flags & rpGEOMETRYLIGHT) && CollectLights(rpLIGHTLIGHTATOMICS, &lights);
-    if (geometry->flags & rpGEOMETRYLIGHT)
-        lit = CollectAtomicLocalLights(atomic, &lights) || lit;
-    PortRenderSetLights(lit ? &lights : NULL);
+    RpWorld *world = (RpWorld *)RWSRCGLOBAL(curWorld);
+    PortWorldLights scratch;
+    PortWorldLights localBuf;
+    uint32 gen = 0u;
+    bool lit = false;
+    const PortWorldLights *activeLights = NULL;
+    if ((geometry->flags & rpGEOMETRYLIGHT) && world) {
+        const PortWorldLights *global = CollectGlobalLightsCached(world, rpLIGHTLIGHTATOMICS, &gen, &lit, &scratch);
+        activeLights = lit ? global : NULL;
+        if (!rwLinkListEmpty(&world->lightList)) {
+            const bool hasLocal = CollectAtomicLocalLights(atomic, world, PortRenderViewSerial(), gen,
+                                                           lit ? global : NULL, &localBuf, &activeLights);
+            lit = hasLocal || lit;
+        }
+    }
+    PortRenderSetLightsCamera(lit ? activeLights : NULL);
     if (!PortRenderFarCanSubmitAtomic())
         return PORT_FAR_ATOMIC_REJECTED;
 

@@ -180,7 +180,7 @@ public:
                                               CColModel &bldgColModel, uint16 triIdx, CColPoint &outColPoint,
                                               float &outRatio);
     static bool PortCheckPedGroundClearance(const CMatrix &pedMat, const CMatrix &bldgMat, CColModel &bldgColModel,
-                                            uint16 skipTriIdx, float groundZ, float margin);
+                                            uint16 skipTriIdx, float groundZ, float &inOutMargin, float minMargin);
 #endif
     static bool CameraConeCastVsWorldCollision(CColSphere *pA, CColSphere *pB, float *pDist, float minDist);
     static bool CheckCameraCollisionObjects(int32 X, int32 Y, CColBox *pBox, CColSphere *pSph, CColSphere *pA,

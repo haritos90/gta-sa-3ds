@@ -69,6 +69,7 @@ public:
     // libGTASA's DWARF declares this (AESmoothFadeThread.h:88); no libGTASA unit defines it
     uint64 GetTimeInMilliseconds();
 #ifdef PLATFORM_3DS
+    void PortSetStaticBufferVolume(IDirectSoundBuffer *oalSource, float volume);
     void PortTickFromMixer();
     void PortShiftActiveFadeTimes(UInt32 pauseDelta, UInt32 resumedAt);
 #endif

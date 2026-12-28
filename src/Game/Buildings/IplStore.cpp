@@ -279,6 +279,47 @@ static void CountIplNeed(const CFileObjectInstance *pObjects, int32 num, PortIpl
     }
 }
 
+static void PortInvalidateLodTransitionSectors(CEntity *pLod, int32 oldChildren)
+{
+    if (!pLod || (oldChildren != 0 && oldChildren != 1))
+        return;
+    CRect rect = pLod->GetBoundRect();
+    if (rect.left < -WORLD_HALF_SIZE)
+        rect.left = -WORLD_HALF_SIZE;
+    if (rect.right >= WORLD_HALF_SIZE)
+        rect.right = WORLD_HALF_SIZE - 1.0f;
+    if (rect.bottom < -WORLD_HALF_SIZE)
+        rect.bottom = -WORLD_HALF_SIZE;
+    if (rect.top > WORLD_HALF_SIZE)
+        rect.top = WORLD_HALF_SIZE - 1.0f;
+
+    if (pLod->m_nFlags.bIsBIGBuilding)
+    {
+        const int32 nLeft = (int32)WORLD_TO_LOD_SECTOR(rect.left);
+        const int32 nBottom = (int32)WORLD_TO_LOD_SECTOR(rect.bottom);
+        const int32 nRight = (int32)WORLD_TO_LOD_SECTOR(rect.right);
+        const int32 nTop = (int32)WORLD_TO_LOD_SECTOR(rect.top);
+        for (int32 y = nBottom; y <= nTop; y++)
+            for (int32 x = nLeft; x <= nRight; x++)
+                CRenderer::PortInvalidateLodSector(x, y);
+    }
+    if (!pLod->m_nFlags.bIsBIGBuilding || oldChildren == 1)
+    {
+        const int32 nLeft = SECTOR_FROM_COORD(rect.left);
+        const int32 nBottom = SECTOR_FROM_COORD(rect.bottom);
+        const int32 nRight = SECTOR_FROM_COORD(rect.right);
+        const int32 nTop = SECTOR_FROM_COORD(rect.top);
+        for (int32 y = nBottom; y <= nTop; y++)
+        {
+            for (int32 x = nLeft; x <= nRight; x++)
+            {
+                CRenderer::PortInvalidateNearSector(x, y);
+                CRenderer::PortInvalidateDummySector(x, y);
+            }
+        }
+    }
+}
+
 static void LogIplWait(const char *pName, int32 pool, const PortIplNeed &need)
 {
     static const char *const poolNames[PORT_IPL_POOLS] = {"buildings", "dummies", "single nodes", "double nodes",
@@ -497,7 +538,13 @@ bool CIplStore::LoadIpl(int32 index, uint8 *pData, int32 size)
                 {
                     CEntity *pLod = pEntityArray[pEntity->GetLodIndex()];
                     pEntity->SetLod(pLod);
+#ifdef PLATFORM_3DS
+                    const int32 oldChildren = pLod->GetNumLodChildren();
                     pLod->AddLodChild();
+                    PortInvalidateLodTransitionSectors(pLod, oldChildren);
+#else
+                    pLod->AddLodChild();
+#endif
                 }
                 else
                 {
@@ -547,7 +594,13 @@ bool CIplStore::LoadIpl(int32 index, uint8 *pData, int32 size)
                         {
                             CEntity *pLod = pEntityArray[pEntity->GetLodIndex()];
                             pEntity->SetLod(pLod);
+#ifdef PLATFORM_3DS
+                            const int32 oldChildren = pLod->GetNumLodChildren();
                             pLod->AddLodChild();
+                            PortInvalidateLodTransitionSectors(pLod, oldChildren);
+#else
+                            pLod->AddLodChild();
+#endif
                         }
                         else
                         {
@@ -566,7 +619,7 @@ bool CIplStore::LoadIpl(int32 index, uint8 *pData, int32 size)
     pIplDef->loaded = true;
 #ifdef PLATFORM_3DS
     IplMaskSet(gIplLoadedMask, index);
-    CRenderer::PortInvalidateVisCaches();
+    CRenderer::PortBumpVisWorldGen();
     if (IsWaitingForRoom(index))
     {
         memset(&gIplWaits[index], 0, sizeof(gIplWaits[index]));
@@ -621,7 +674,13 @@ bool CIplStore::LoadIplBoundingBox(int32 index, uint8 *pData, int32 size)
                 {
                     CEntity *pLod = pEntityArray[pEntity->GetLodIndex()];
                     pEntity->SetLod(pLod);
+#ifdef PLATFORM_3DS
+                    const int32 oldChildren = pLod->GetNumLodChildren();
                     pLod->AddLodChild();
+                    PortInvalidateLodTransitionSectors(pLod, oldChildren);
+#else
+                    pLod->AddLodChild();
+#endif
 
                     if (ppEntityArrayToUpdate)
                     {
@@ -675,7 +734,13 @@ bool CIplStore::LoadIplBoundingBox(int32 index, uint8 *pData, int32 size)
                         {
                             CEntity *pLod = pEntityArray[pEntity->GetLodIndex()];
                             pEntity->SetLod(pLod);
+#ifdef PLATFORM_3DS
+                            const int32 oldChildren = pLod->GetNumLodChildren();
                             pLod->AddLodChild();
+                            PortInvalidateLodTransitionSectors(pLod, oldChildren);
+#else
+                            pLod->AddLodChild();
+#endif
 
                             if (ppEntityArrayToUpdate)
                             {
@@ -704,7 +769,7 @@ bool CIplStore::LoadIplBoundingBox(int32 index, uint8 *pData, int32 size)
     }
 
 #ifdef PLATFORM_3DS
-    CRenderer::PortInvalidateVisCaches();
+    CRenderer::PortBumpVisWorldGen();
 #endif
     return true;
 }
@@ -720,6 +785,7 @@ void CIplStore::RemoveIpl(int32 index)
 
     pIplDef->loaded = false;
 #ifdef PLATFORM_3DS
+    bool bFullInvalidate = false;
     IplMaskClear(gIplLoadedMask, index);
     InvalidateIplHysteresis();
 #endif
@@ -729,6 +795,11 @@ void CIplStore::RemoveIpl(int32 index)
         pEntity = buildingPool.GetSlot(i);
         if (pEntity && pEntity->GetIplIndex() == index)
         {
+#ifdef PLATFORM_3DS
+            CEntity *pLod = pEntity->GetLod();
+            if (pLod && pLod->GetNumLodChildren() <= 2)
+                bFullInvalidate = true;
+#endif
             CWorld::Remove(pEntity);
             delete pEntity;
         }
@@ -740,6 +811,11 @@ void CIplStore::RemoveIpl(int32 index)
         if (pEntity && pEntity->GetIplIndex() == index)
         {
             CObject *pObject = (CObject *)pEntity;
+#ifdef PLATFORM_3DS
+            CEntity *pLod = pObject->GetLod();
+            if (pLod && pLod->GetNumLodChildren() <= 2)
+                bFullInvalidate = true;
+#endif
             if (pObject->GetRelatedDummy())
                 CWorld::Add(pObject->GetRelatedDummy());
             CWorld::Remove(pObject);
@@ -752,6 +828,11 @@ void CIplStore::RemoveIpl(int32 index)
         pEntity = dummyPool.GetSlot(i);
         if (pEntity && pEntity->GetIplIndex() == index)
         {
+#ifdef PLATFORM_3DS
+            CEntity *pLod = pEntity->GetLod();
+            if (pLod && pLod->GetNumLodChildren() <= 2)
+                bFullInvalidate = true;
+#endif
             CWorld::Remove(pEntity);
             delete pEntity;
         }
@@ -759,7 +840,10 @@ void CIplStore::RemoveIpl(int32 index)
 
     CTheCarGenerators::RemoveCarGenerators(index);
 #ifdef PLATFORM_3DS
-    CRenderer::PortInvalidateVisCaches();
+    if (bFullInvalidate)
+        CRenderer::PortInvalidateVisCaches();
+    else
+        CRenderer::PortBumpVisWorldGen();
 #endif
 }
 

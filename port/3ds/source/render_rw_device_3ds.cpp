@@ -182,11 +182,13 @@ void InvalidateStereo2DState()
     mainContext.direct.stageValid = 0;
     mainContext.direct.bufferValid = false;
     mainContext.direct.componentsValid = false;
+    mainContext.direct.fixedNormalValid = false;
     mainContext.direct.boolsPending = true;
     mainContext.direct.cachePending = true;
     mainContext.direct.farDirty = true;
     mainContext.direct.units = 0xff;
     mainContext.objectValid = false;
+    mainContext.objectLtmPtr = NULL;
     mainContext.passUniforms = true;
     mainContext.activeProgram = PROGRAM_NONE;
     mainContext.projectionProgram = PROGRAM_NONE;

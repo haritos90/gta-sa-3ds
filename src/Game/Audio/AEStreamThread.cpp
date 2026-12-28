@@ -194,8 +194,9 @@ bool CAEStreamThread::Initialise(CAEStreamingChannel *pStreamingChannel)
 
 #ifdef PLATFORM_3DS
     const SIZE_T stackSize = GTASA_3DS_DECODER_STACK_SIZE;
-    // Run stream decoding on Core 1 below mixer and CD reads, falling back to Core 2.
-    m_thread = PortCreateThreadCore2(stackSize, MainLoop, this, CREATE_SUSPENDED, &field_4, 0x2f, PORT_THREAD_STREAM);
+    // Run stream decoding on New 3DS Core 3 below worker2, falling back to Core 1.
+    m_thread = PortCreateThreadCore3OrCore1(stackSize, MainLoop, this, CREATE_SUSPENDED, &field_4, 0x31, 0x2f,
+                                            PORT_THREAD_STREAM);
 #else
     const SIZE_T stackSize = 0;
     m_thread = CreateThread(NULL, stackSize, MainLoop, this, CREATE_SUSPENDED, &field_4);

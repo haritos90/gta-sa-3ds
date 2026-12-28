@@ -339,6 +339,8 @@ void ReplayFarRecords(RenderContext &c, const PortFarRecords &records, u32 stopW
                     PortWorldLights lights;
                     lights.ambient = hdr.ambient;
                     lights.directionals = dirCount;
+                    lights.hasSunDir = false;
+                    lights.sunIndex = -1;
                     lights.locals = locCount;
                     lights.directionalsDropped = 0;
                     lights.localsDropped = 0;
@@ -387,7 +389,10 @@ void ReplayFarRecords(RenderContext &c, const PortFarRecords &records, u32 stopW
             c.view.fogOffset = projRec.fogOffset;
             c.view.perspective = projRec.projection.r[3].x == 0.0f && projRec.projection.r[3].y == 0.0f &&
                                  projRec.projection.r[3].z == 1.0f && projRec.projection.r[3].w == 0.0f;
+            UpdateViewProj(c.view);
             c.objectValid = false;
+            c.objectLtmPtr = NULL;
+            c.objectModelViewValid = false;
             c.objectModelViewUploaded = false;
             c.objectMvpUploaded = false;
             c.objectNormalsValid = false;

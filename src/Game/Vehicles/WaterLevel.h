@@ -357,6 +357,7 @@ public:
     static void ScriptWaterFogToggle(bool n) { m_bWaterFogScript = n; }
 #ifdef PLATFORM_3DS
     static bool PortIsDryForPed(const CVector &pos, bool inWater, bool forceFullCheck, bool hasSwimTask);
+    static bool PortGetDryCeilingForPed(const CVector &pos, int16_t *outCeilZ, uint32 *outGen);
     static bool PortHasVisibleWaterThisFrame();
 #endif
 };

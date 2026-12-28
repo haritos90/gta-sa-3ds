@@ -25,7 +25,8 @@ void PortRenderSetOffscreenScissor(int left, int top, int right, int bottom);
 void PortRenderClearOffscreenTile();
 bool PortRenderIsOffscreenPass();
 // Enable or disable single-pass two-layer cross-rippling water sampling on texture unit 2.
-void PortRenderBeginWaterDualLayer(RwTexture *waterTexture, float secondScale, float shiftSecondU, float shiftSecondV);
+void PortRenderBeginWaterDualLayer(RwTexture *waterTexture, float secondScale, float shiftSecondU, float shiftSecondV,
+                                   uint32_t sparkleColor = 0u);
 void PortRenderEndWaterDualLayer();
 
 // Control stereoscopic rendering and query live top-screen frame rate telemetry.

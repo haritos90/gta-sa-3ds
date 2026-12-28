@@ -114,6 +114,13 @@ struct AnimBlendUpdateData
 {
     int32 includePartial;
     CAnimBlendNode *apAnimBlendNodeArrays[MAX_BLENDED_ANIMATIONS];
+#ifdef PLATFORM_3DS
+    uint32 partialMask;
+    int32 partialIndices[MAX_BLENDED_ANIMATIONS];
+    float partialAmounts[MAX_BLENDED_ANIMATIONS];
+    int32 partialCount;
+    uint32 partialUser3Mask;
+#endif
 };
 
 static CAnimBlendClumpData *gpAnimBlendClump;
@@ -321,6 +328,11 @@ void RpAnimBlendClumpUpdateAnimations(RpClump *pClump, float fTimeStep, bool bOn
         return;
 
     animBlendUpdateData.includePartial = FALSE;
+#ifdef PLATFORM_3DS
+    animBlendUpdateData.partialMask = 0u;
+    animBlendUpdateData.partialCount = 0;
+    animBlendUpdateData.partialUser3Mask = 0u;
+#endif
     index = 0;
 
     do
@@ -334,7 +346,21 @@ void RpAnimBlendClumpUpdateAnimations(RpClump *pClump, float fTimeStep, bool bOn
             {
                 CAnimManager::UncompressAnimation(pAssociation->GetAnimHierarchy());
                 if (index < MAX_BLENDED_ANIMATIONS - 1)
+                {
+#ifdef PLATFORM_3DS
+                    if (pAssociation->IsFlagSet(ABA_FLAG_ISPARTIAL))
+                    {
+                        animBlendUpdateData.partialMask |= (1u << index);
+                        animBlendUpdateData.partialIndices[animBlendUpdateData.partialCount] = index;
+                        animBlendUpdateData.partialAmounts[animBlendUpdateData.partialCount] =
+                            pAssociation->GetBlendAmount();
+                        if (pAssociation->IsFlagSet(ABA_FLAG_USER3))
+                            animBlendUpdateData.partialUser3Mask |= (1u << index);
+                        animBlendUpdateData.partialCount++;
+                    }
+#endif
                     animBlendUpdateData.apAnimBlendNodeArrays[index++] = pAssociation->GetNode(0);
+                }
                 if (pAssociation->IsFlagSet(ABA_FLAG_ISSYNCRONISED))
                 {
                     averageTime +=
@@ -457,6 +483,14 @@ static void FrameUpdateCallBackSkinned(AnimBlendFrameData *pFrameData, void *pDa
 
     if (pAnimBlendUpdateData->includePartial)
     {
+#ifdef PLATFORM_3DS
+        for (int32 p = 0; p < pAnimBlendUpdateData->partialCount; p++)
+        {
+            const int32 slot = pAnimBlendUpdateData->partialIndices[p];
+            if (pAnimBlendUpdateData->apAnimBlendNodeArrays[slot]->GetSequence())
+                partialBlend += pAnimBlendUpdateData->partialAmounts[p];
+        }
+#else
         CAnimBlendNode **ppAnimBlendNode = pAnimBlendUpdateData->apAnimBlendNodeArrays;
         do
         {
@@ -464,6 +498,7 @@ static void FrameUpdateCallBackSkinned(AnimBlendFrameData *pFrameData, void *pDa
                 (*ppAnimBlendNode)->GetAssociation()->IsFlagSet(ABA_FLAG_ISPARTIAL))
                 partialBlend += (*ppAnimBlendNode)->GetAssociation()->GetBlendAmount();
         } while (*++ppAnimBlendNode);
+#endif
     }
 
     CAnimBlendNode **ppAnimBlendNode = pAnimBlendUpdateData->apAnimBlendNodeArrays;
@@ -534,6 +569,15 @@ static void FrameUpdateCallBackWithVelocityExtractionSkinned(AnimBlendFrameData 
 
     if (pAnimBlendUpdateData->includePartial)
     {
+#ifdef PLATFORM_3DS
+        for (int32 p = 0; p < pAnimBlendUpdateData->partialCount; p++)
+        {
+            const int32 slot = pAnimBlendUpdateData->partialIndices[p];
+            if (!(pAnimBlendUpdateData->partialUser3Mask & (1u << slot)) &&
+                pAnimBlendUpdateData->apAnimBlendNodeArrays[slot]->GetSequence())
+                partialBlend += pAnimBlendUpdateData->partialAmounts[p];
+        }
+#else
         CAnimBlendNode **ppAnimBlendNode = pAnimBlendUpdateData->apAnimBlendNodeArrays;
         do
         {
@@ -544,6 +588,7 @@ static void FrameUpdateCallBackWithVelocityExtractionSkinned(AnimBlendFrameData 
                     partialBlend += (*ppAnimBlendNode)->GetAssociation()->GetBlendAmount();
             }
         } while (*++ppAnimBlendNode);
+#endif
     }
 
     CAnimBlendNode **ppAnimBlendNode = pAnimBlendUpdateData->apAnimBlendNodeArrays;
@@ -648,6 +693,15 @@ static void FrameUpdateCallBackWith3dVelocityExtractionSkinned(AnimBlendFrameDat
 
     if (pAnimBlendUpdateData->includePartial)
     {
+#ifdef PLATFORM_3DS
+        for (int32 p = 0; p < pAnimBlendUpdateData->partialCount; p++)
+        {
+            const int32 slot = pAnimBlendUpdateData->partialIndices[p];
+            if (!(pAnimBlendUpdateData->partialUser3Mask & (1u << slot)) &&
+                pAnimBlendUpdateData->apAnimBlendNodeArrays[slot]->GetSequence())
+                partialBlend += pAnimBlendUpdateData->partialAmounts[p];
+        }
+#else
         CAnimBlendNode **ppAnimBlendNode = pAnimBlendUpdateData->apAnimBlendNodeArrays;
         do
         {
@@ -658,6 +712,7 @@ static void FrameUpdateCallBackWith3dVelocityExtractionSkinned(AnimBlendFrameDat
                     partialBlend += (*ppAnimBlendNode)->GetAssociation()->GetBlendAmount();
             }
         } while (*++ppAnimBlendNode);
+#endif
     }
 
     CAnimBlendNode **ppAnimBlendNode = pAnimBlendUpdateData->apAnimBlendNodeArrays;
@@ -740,6 +795,14 @@ static void FrameUpdateCallBackCompressedSkinned(AnimBlendFrameData *pFrameData,
 
     if (pAnimBlendUpdateData->includePartial)
     {
+#ifdef PLATFORM_3DS
+        for (int32 p = 0; p < pAnimBlendUpdateData->partialCount; p++)
+        {
+            const int32 slot = pAnimBlendUpdateData->partialIndices[p];
+            if (pAnimBlendUpdateData->apAnimBlendNodeArrays[slot]->GetSequence())
+                partialBlend += pAnimBlendUpdateData->partialAmounts[p];
+        }
+#else
         CAnimBlendNode **ppAnimBlendNode = pAnimBlendUpdateData->apAnimBlendNodeArrays;
         do
         {
@@ -747,6 +810,7 @@ static void FrameUpdateCallBackCompressedSkinned(AnimBlendFrameData *pFrameData,
                 (*ppAnimBlendNode)->GetAssociation()->IsFlagSet(ABA_FLAG_ISPARTIAL))
                 partialBlend += (*ppAnimBlendNode)->GetAssociation()->GetBlendAmount();
         } while (*++ppAnimBlendNode);
+#endif
     }
 
     CAnimBlendNode **ppAnimBlendNode = pAnimBlendUpdateData->apAnimBlendNodeArrays;

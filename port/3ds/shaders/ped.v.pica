@@ -23,11 +23,10 @@
 .alias pone pedConstants.yyyy
 .alias phalf pedConstants.zzzz
 .alias pnormScale pedConstants.wwww
-; x normal-length floor, y antiparallel half-sum floor (n.z <= -0.999), z 1/255
-.constf pedLimits(0.000001, 0.0005, 0.00392156862745098, 0.0)
+; x normal-length floor, y antiparallel half-sum floor (n.z <= -0.999)
+.constf pedLimits(0.000001, 0.0005, 0.0, 0.0)
 .alias pfloor pedLimits.xxxx
 .alias pquatFloor pedLimits.yyyy
-.alias pbyteScale pedLimits.zzzz
 
 .out outpos position
 .out outclr color
@@ -96,10 +95,9 @@ pedDegenerate:
 		mad r10.x, r1.z, r11.y, r11.z
 	.end
 
-	; Prelit colour modulated by material colour, keeping material alpha
+	; Black, to which the combiner adds the light of the fragment, and the material alpha
 	mov r9, materialColor
-	mul r3.xyz, pbyteScale, inclr
-	mul r3.xyz, r3.xyz, r9.xyz
+	mov r3.xyz, pzero
 	mov r3.w, r9.w
 
 	; Unpack UV coordinates in r6

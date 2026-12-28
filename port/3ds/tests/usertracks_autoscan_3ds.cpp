@@ -155,6 +155,11 @@ void PortDiagEvent(const char *event, const char *detail)
 }
 void PortDiagFailure(const char *, const char *, int) {}
 Thread PortThreadCreate(PortThread, ThreadFunc, void *, size_t, int, bool, PortWorkerStackWatermark *) { return NULL; }
+Thread PortThreadCreateCore3Only(PortThread, ThreadFunc, void *, size_t, int, bool, PortWorkerStackWatermark *)
+{
+    return NULL;
+}
+bool PortThreadsIsOldCoreMode() { return true; }
 bool PortThreadRetire(Thread) { return true; }
 void PortThreadReap(Thread) {}
 

@@ -1854,7 +1854,7 @@ void CAEVehicleAudioEntity::Service()
     m_bPlayerOnlyAttached = bNowPlayerOnlyAttached;
 
 #ifdef PLATFORM_3DS
-    // Silence distant AI cars beyond 75 m and stagger mid-range updates under Old 3DS limits.
+    // Silence distant AI cars beyond 60 m and stagger mid-range updates under Old 3DS limits.
     if (PortStreamOldLimitsActive() && !m_bPlayerDriven && !m_bPlayerOnlyAttached &&
         !pVehicle->m_nVehicleFlags.bSirenOrAlarm && !m_bHornOn && !m_SirenSoundPtr && !m_FastSirenSoundPtr &&
         !m_HornSoundPtr)
@@ -1864,7 +1864,7 @@ void CAEVehicleAudioEntity::Service()
         {
             const CVector delta = pVehicle->GetPosition() - TheCamera.GetPosition();
             const float distSq = delta.MagnitudeSqr();
-            if (distSq > 75.0f * 75.0f)
+            if (distSq > 60.0f * 60.0f)
             {
                 PlayRoadNoiseSound(-1, 1.0f, AE_VOLUME_SILENT);
                 PlayFlatTyreSound(-1, 1.0f, AE_VOLUME_SILENT);
@@ -1874,7 +1874,22 @@ void CAEVehicleAudioEntity::Service()
                     m_State = AE_STATE_CAR_OFF;
                 return;
             }
-            if (distSq > 25.0f * 25.0f)
+            if (pVehicle->GetStatus() == STATUS_SIMPLE)
+            {
+                if (distSq > 45.0f * 45.0f)
+                {
+                    const u_native slot = ((u_native)pVehicle >> 4) & 3u;
+                    if ((CTimer::m_FrameCounter & 3u) != slot)
+                        return;
+                }
+                else if (distSq > 20.0f * 20.0f)
+                {
+                    const u_native parity = ((u_native)pVehicle >> 4) & 1u;
+                    if ((CTimer::m_FrameCounter & 1u) != parity)
+                        return;
+                }
+            }
+            else if (distSq > 25.0f * 25.0f)
             {
                 const u_native parity = ((u_native)pVehicle >> 4) & 1u;
                 if ((CTimer::m_FrameCounter & 1u) != parity)

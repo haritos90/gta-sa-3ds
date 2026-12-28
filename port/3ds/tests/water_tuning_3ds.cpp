@@ -101,6 +101,41 @@ static void CheckDualLayerWaterUvOffsetAndCombiner()
     }
 }
 
+static void CheckSparkleAndSkyTint()
+{
+    CHECK(Port3dsWaterSparkleColor(255.0f, 240.0f, 200.0f, 80.0f, 140.0f, 220.0f, -0.2f) == 0u);
+    CHECK(Port3dsWaterSparkleColor(255.0f, 240.0f, 200.0f, 80.0f, 140.0f, 220.0f, -0.05f) == 0u);
+
+    const uint32_t noon = Port3dsWaterSparkleColor(255.0f, 250.0f, 235.0f, 80.0f, 140.0f, 220.0f, 0.85f);
+    CHECK((noon >> 24) == 0xffu);
+    const uint32_t nr = noon & 0xffu;
+    const uint32_t ng = (noon >> 8) & 0xffu;
+    const uint32_t nb = (noon >> 16) & 0xffu;
+    CHECK(nr > 20u && ng > 20u && nb > nr && nb < 60u);
+
+    const uint32_t sunset = Port3dsWaterSparkleColor(255.0f, 160.0f, 80.0f, 200.0f, 110.0f, 70.0f, 0.15f);
+    const uint32_t sr = sunset & 0xffu;
+    const uint32_t sg = (sunset >> 8) & 0xffu;
+    const uint32_t sb = (sunset >> 16) & 0xffu;
+    CHECK(sr > sg && sg > sb && sb > 0u);
+
+    uint8_t r = 0, g = 0, b = 0;
+    Port3dsWaterModulateVertexColor(48.0f, 96.0f, 98.0f, 60.0f, 120.0f, 220.0f, 0.85f, false, &r, &g, &b);
+    CHECK(r == 48 && g == 96 && b == 98);
+
+    Port3dsWaterModulateVertexColor(48.0f, 96.0f, 98.0f, 60.0f, 120.0f, 220.0f, 0.85f, true, &r, &g, &b);
+    CHECK(b > 98 && r <= 48);
+    const float baseLuma = 0.299f * 48.0f + 0.587f * 96.0f + 0.114f * 98.0f;
+    const float noonLuma = 0.299f * r + 0.587f * g + 0.114f * b;
+    CHECK(fabsf(noonLuma - baseLuma) < 2.0f);
+
+    Port3dsWaterModulateVertexColor(48.0f, 82.0f, 92.0f, 220.0f, 125.0f, 75.0f, 0.15f, true, &r, &g, &b);
+    CHECK(r > 48 && b < 92);
+
+    Port3dsWaterModulateVertexColor(0.0f, 0.0f, 0.0f, 255.0f, 255.0f, 255.0f, 0.85f, true, &r, &g, &b);
+    CHECK(r == 0 && g == 0 && b == 0);
+}
+
 int main()
 {
     CheckDetailedWaterDist();
@@ -108,6 +143,7 @@ int main()
     CheckSingleLayerAlphaClamping();
     CheckExteriorOceanGuard();
     CheckDualLayerWaterUvOffsetAndCombiner();
+    CheckSparkleAndSkyTint();
     if (failures)
         return 1;
     printf("water tuning 3ds ok\n");

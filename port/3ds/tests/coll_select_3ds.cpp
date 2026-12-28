@@ -84,34 +84,52 @@ static int Scan(const Model &model, const Sphere &a, int *picked)
 
 static int Listed(const Model &model, const void *mover, const Sphere &a, int *picked)
 {
-    PortCollSelectEntry *entry;
-    PortCollSelectUse use = PortCollSelectFind(&table, mover, &model, &model, a.x, a.y, a.z, a.radius, &entry);
+    PortCollSelectTag *tag;
+    PortCollSelectPool *pool;
+    PortCollSelectUse use = PortCollSelectFind(&table, mover, &model, &model, a.x, a.y, a.z, a.radius, &tag, &pool);
     used[use]++;
     if (use == PORT_COLL_SELECT_SCAN)
         return -1;
     if (use == PORT_COLL_SELECT_FILL) {
+        bool overflow = false;
+        int count = 0;
         Sphere wide = a;
-        wide.radius = entry->reach + PORT_COLL_SELECT_SLACK;
-        for (int s = 0; s < SECTIONS; s++)
-            if (TouchesBox(model, s, wide))
-                for (int i = model.first[s]; i < model.first[s + 1]; i++)
-                    if (Touches(model.piece[i], wide) && !PortCollSelectAdd(entry, s, i))
-                        return -1;
+        wide.radius = tag->reach + PORT_COLL_SELECT_SLACK;
+        for (int s = 0; s < SECTIONS; s++) {
+            if (!TouchesBox(model, s, wide))
+                continue;
+            const bool hitsQuery = TouchesBox(model, s, a);
+            if (overflow && !hitsQuery)
+                continue;
+            for (int i = model.first[s]; i < model.first[s + 1]; i++) {
+                if (!overflow) {
+                    if (!Touches(model.piece[i], wide))
+                        continue;
+                    if (!PortCollSelectAdd(tag, pool, s, i))
+                        overflow = true;
+                    if (hitsQuery && Touches(model.piece[i], a))
+                        picked[count++] = i;
+                } else if (hitsQuery && Touches(model.piece[i], a)) {
+                    picked[count++] = i;
+                }
+            }
+        }
+        return count;
     }
     int count = 0, next = 0;
-    for (int run = 0; run < entry->sections; run++) {
-        if (TouchesBox(model, entry->section[run], a))
-            for (int i = next; i < entry->end[run]; i++)
-                if (Touches(model.piece[entry->triangle[i]], a))
-                    picked[count++] = entry->triangle[i];
-        next = entry->end[run];
+    for (int run = 0; run < tag->sections; run++) {
+        if (TouchesBox(model, pool->section[run], a))
+            for (int i = next; i < pool->end[run]; i++)
+                if (Touches(model.piece[pool->triangle[i]], a))
+                    picked[count++] = pool->triangle[i];
+        next = pool->end[run];
     }
     return count;
 }
 
 static void Compare(const Model &model, const void *mover, const Sphere &a)
 {
-    int scanned[PIECES], listed[PORT_COLL_SELECT_TRIANGLES];
+    int scanned[PIECES], listed[PIECES];
     const int count = Scan(model, a, scanned);
     const int short_ = Listed(model, mover, a, listed);
     if (short_ < 0)
@@ -130,7 +148,7 @@ static void TestSameAsScan()
     static char movers[MOVERS][64];
     Sphere at[MOVERS];
     for (int m = 0; m < MOVERS; m++) {
-        Sphere start = {Random(-10.0f, 10.0f), Random(-10.0f, 10.0f), 0.0f, m % 2 ? 1.3f : 3.0f};
+        Sphere start = {Random(-10.0f, 10.0f), Random(-10.0f, 10.0f), 0.0f, m % 2 ? 1.0f : 3.0f};
         at[m] = start;
     }
     for (int frame = 0; frame < 6000; frame++) {
@@ -155,61 +173,87 @@ static void TestSameAsScan()
     CHECK(used[PORT_COLL_SELECT_SCAN] > 1000);
 }
 
-static PortCollSelectUse Ask(float x, float radius, PortCollSelectEntry **entry, const void *planes = &models[0])
+static PortCollSelectUse Ask(float x, float radius, PortCollSelectTag **tag, PortCollSelectPool **pool,
+                             const void *planes = &models[0])
 {
-    return PortCollSelectFind(&table, &used, &models[0], planes, x, 0.0f, 0.0f, radius, entry);
+    return PortCollSelectFind(&table, &used, &models[0], planes, x, 0.0f, 0.0f, radius, tag, pool);
+}
+
+static void TestLayoutAndMargins()
+{
+    CHECK(PORT_COLL_SELECT_SETS == 32);
+    CHECK(PORT_COLL_SELECT_WAYS == 2);
+    CHECK(PORT_COLL_SELECT_TRIANGLES == 32);
+    const size_t tagBytes32 = 3u * 4u + 4u * sizeof(float) + 4u;
+    const size_t tableBytes32 =
+        (size_t)(PORT_COLL_SELECT_SETS * PORT_COLL_SELECT_WAYS) * (tagBytes32 + sizeof(PortCollSelectPool)) +
+        (size_t)PORT_COLL_SELECT_SETS;
+    CHECK(tagBytes32 <= 40u);
+    CHECK(tableBytes32 <= 8192u);
+    if (sizeof(void *) == 4) {
+        CHECK(sizeof(PortCollSelectTag) <= 40u);
+        CHECK(sizeof(PortCollSelectTable) <= 8192u);
+    }
+    CHECK(PortCollSelectMargin(0.5f) == 0.5f);
+    CHECK(PortCollSelectMargin(1.2f) == 0.5f);
+    CHECK(PortCollSelectMargin(1.21f) == 1.0f);
+    CHECK(PortCollSelectMargin(3.0f) == 1.0f);
 }
 
 static void TestUses()
 {
     memset(&table, 0, sizeof(table));
-    PortCollSelectEntry *entry;
-    // A list is taken at the second visit to a place and serves from then on.
-    CHECK(Ask(0.0f, 1.0f, &entry) == PORT_COLL_SELECT_SCAN);
-    CHECK(Ask(0.5f, 1.0f, &entry) == PORT_COLL_SELECT_FILL);
-    CHECK(Ask(1.4f, 1.0f, &entry) == PORT_COLL_SELECT_REUSE);
-    // A larger radius leaves less room to move.
-    CHECK(Ask(0.6f, 1.8f, &entry) == PORT_COLL_SELECT_REUSE);
-    CHECK(Ask(1.4f, 1.8f, &entry) == PORT_COLL_SELECT_FILL);
+    PortCollSelectTag *tag;
+    PortCollSelectPool *pool;
+    // Small radii use a 0.5 m margin; larger radii use 1.0 m.
+    CHECK(Ask(0.0f, 1.0f, &tag, &pool) == PORT_COLL_SELECT_SCAN);
+    CHECK(Ask(0.5f, 1.0f, &tag, &pool) == PORT_COLL_SELECT_FILL);
+    CHECK(Ask(0.95f, 1.0f, &tag, &pool) == PORT_COLL_SELECT_REUSE);
+    CHECK(Ask(0.6f, 1.3f, &tag, &pool) == PORT_COLL_SELECT_REUSE);
+    CHECK(Ask(1.4f, 1.8f, &tag, &pool) == PORT_COLL_SELECT_FILL);
+    CHECK(Ask(2.3f, 1.8f, &tag, &pool) == PORT_COLL_SELECT_REUSE);
     // A list left after one use is not worth another at once.
-    CHECK(Ask(1.4f, 1.8f, &entry) == PORT_COLL_SELECT_REUSE);
-    CHECK(Ask(9.0f, 1.8f, &entry) == PORT_COLL_SELECT_SCAN);
-    CHECK(Ask(9.0f, 1.8f, &entry) == PORT_COLL_SELECT_FILL);
+    CHECK(Ask(9.0f, 1.8f, &tag, &pool) == PORT_COLL_SELECT_SCAN);
+    CHECK(Ask(9.0f, 1.8f, &tag, &pool) == PORT_COLL_SELECT_FILL);
     // Other planes, a forgotten model and odd numbers never meet an old list.
-    CHECK(Ask(9.0f, 1.8f, &entry, &models[1]) == PORT_COLL_SELECT_SCAN);
-    CHECK(Ask(9.0f, 1.8f, &entry) == PORT_COLL_SELECT_REUSE);
+    CHECK(Ask(9.0f, 1.8f, &tag, &pool, &models[1]) == PORT_COLL_SELECT_SCAN);
+    CHECK(Ask(9.0f, 1.8f, &tag, &pool) == PORT_COLL_SELECT_REUSE);
     PortCollSelectForget(&table, &models[0]);
-    CHECK(Ask(9.0f, 1.8f, &entry) == PORT_COLL_SELECT_SCAN);
-    CHECK(Ask(9.0f, 1.8f, &entry) == PORT_COLL_SELECT_FILL);
-    CHECK(Ask(NAN, 1.8f, &entry) == PORT_COLL_SELECT_SCAN);
-    CHECK(Ask(NAN, 1.8f, &entry) == PORT_COLL_SELECT_SCAN);
-    CHECK(Ask(9.0f, NAN, &entry) == PORT_COLL_SELECT_SCAN && !entry);
-    CHECK(Ask(9.0f, 65.0f, &entry) == PORT_COLL_SELECT_SCAN && !entry);
+    CHECK(Ask(9.0f, 1.8f, &tag, &pool) == PORT_COLL_SELECT_SCAN);
+    CHECK(Ask(9.0f, 1.8f, &tag, &pool) == PORT_COLL_SELECT_FILL);
+    CHECK(Ask(NAN, 1.8f, &tag, &pool) == PORT_COLL_SELECT_SCAN);
+    CHECK(Ask(NAN, 1.8f, &tag, &pool) == PORT_COLL_SELECT_SCAN);
+    CHECK(Ask(9.0f, NAN, &tag, &pool) == PORT_COLL_SELECT_SCAN && !tag && !pool);
+    CHECK(Ask(9.0f, 65.0f, &tag, &pool) == PORT_COLL_SELECT_SCAN && !tag && !pool);
 }
 
 static void TestFull()
 {
     memset(&table, 0, sizeof(table));
-    PortCollSelectEntry *entry;
-    Ask(0.0f, 1.0f, &entry);
-    CHECK(Ask(0.0f, 1.0f, &entry) == PORT_COLL_SELECT_FILL);
+    PortCollSelectTag *tag;
+    PortCollSelectPool *pool;
+    Ask(0.0f, 1.0f, &tag, &pool);
+    CHECK(Ask(0.0f, 1.0f, &tag, &pool) == PORT_COLL_SELECT_FILL);
     for (int i = 0; i < PORT_COLL_SELECT_TRIANGLES; i++)
-        CHECK(PortCollSelectAdd(entry, i / 10, i));
-    CHECK(entry->sections == 4 && entry->end[0] == 10 && entry->end[3] == PORT_COLL_SELECT_TRIANGLES);
-    CHECK(!PortCollSelectAdd(entry, 3, 99));
+        CHECK(PortCollSelectAdd(tag, pool, i / 10, i));
+    CHECK(tag->sections == 4 && pool->end[0] == 10 && pool->end[3] == PORT_COLL_SELECT_TRIANGLES);
+    CHECK(!PortCollSelectAdd(tag, pool, 3, 99));
+    CHECK(tag->state == PORT_COLL_SELECT_FULL);
     // A place with too many triangles stays with the full scan.
-    CHECK(Ask(0.0f, 1.0f, &entry) == PORT_COLL_SELECT_SCAN);
-    CHECK(Ask(5.0f, 1.0f, &entry) == PORT_COLL_SELECT_SCAN);
-    CHECK(Ask(5.0f, 1.0f, &entry) == PORT_COLL_SELECT_FILL);
+    CHECK(Ask(0.0f, 1.0f, &tag, &pool) == PORT_COLL_SELECT_SCAN);
+    CHECK(Ask(5.0f, 1.0f, &tag, &pool) == PORT_COLL_SELECT_SCAN);
+    CHECK(Ask(5.0f, 1.0f, &tag, &pool) == PORT_COLL_SELECT_FILL);
     for (int i = 0; i < PORT_COLL_SELECT_SECTIONS; i++)
-        CHECK(PortCollSelectAdd(entry, i, i));
-    CHECK(!PortCollSelectAdd(entry, PORT_COLL_SELECT_SECTIONS, 7));
-    CHECK(Ask(5.0f, 1.0f, &entry) == PORT_COLL_SELECT_SCAN);
+        CHECK(PortCollSelectAdd(tag, pool, i, i));
+    CHECK(!PortCollSelectAdd(tag, pool, PORT_COLL_SELECT_SECTIONS, 7));
+    CHECK(tag->state == PORT_COLL_SELECT_FULL);
+    CHECK(Ask(5.0f, 1.0f, &tag, &pool) == PORT_COLL_SELECT_SCAN);
 }
 
 int main()
 {
     srand(1);
+    TestLayoutAndMargins();
     TestSameAsScan();
     TestUses();
     TestFull();

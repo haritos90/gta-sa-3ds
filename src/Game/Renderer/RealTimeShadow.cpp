@@ -1046,7 +1046,8 @@ bool CRealTimeShadow::Create(bool bResampleRaster, int NumBlurPass, bool bGradie
     RpLightSetFrame(m_pDirectionalLight, RwFrameCreate());
 
 #ifdef PLATFORM_3DS
-    if (!m_ShadowCamera.Create(REALTIME_SHADOW_RESAMPLE_RES))
+    const bool newModel = !PortVfxGetOldModelLimits();
+    if (!m_ShadowCamera.Create(PortSharpShadowSilRes(newModel)))
 #else
     if (!m_ShadowCamera.Create(REALTIME_SHADOW_CAMERA_RES))
 #endif
@@ -1060,7 +1061,7 @@ bool CRealTimeShadow::Create(bool bResampleRaster, int NumBlurPass, bool bGradie
     m_bGradientDistDisappear = bGradientDistDisappear;
 
 #ifdef PLATFORM_3DS
-    if (m_bAAResample && !m_ResampleCamera.Create(PORT_SHARP_SHADOW_SOFT_RES))
+    if (m_bAAResample && !m_ResampleCamera.Create(PortSharpShadowSoftRes(newModel)))
 #else
     if (m_bAAResample && !m_ResampleCamera.Create(REALTIME_SHADOW_RESAMPLE_RES))
 #endif
@@ -1610,6 +1611,8 @@ CRealTimeShadowManager::CRealTimeShadowManager()
     m_initialised = false;
     m_needReinit = false;
 #ifdef PLATFORM_3DS
+    m_bAtlasNewModel = false;
+    m_bStandaloneNewModel = false;
     m_nNumAtlasCandidates = 0;
 #endif
 
@@ -1629,11 +1632,13 @@ void CRealTimeShadowManager::Init()
         return;
 
 #ifdef PLATFORM_3DS
+    const bool newModel = !PortVfxGetOldModelLimits();
     // Allocate slot 0 for standalone mode and lightweight slots 1..5 for the shared atlas.
     m_pRealTimeShadows[0] = new CRealTimeShadow;
     m_pRealTimeShadows[0]->Create(true, 0, false);
     PortRenderMarkOffscreenTarget(m_pRealTimeShadows[0]->m_ShadowCamera.GetRwRenderRaster(), true);
     PortRenderMarkOffscreenTarget(m_pRealTimeShadows[0]->m_ResampleCamera.GetRwRenderRaster(), false);
+    m_bStandaloneNewModel = newModel;
 
     for (int32 i = 1; i < PORT_SHADOW_ATLAS_MAX_SLOTS; i++)
     {
@@ -1641,10 +1646,11 @@ void CRealTimeShadowManager::Init()
         m_pRealTimeShadows[i]->CreateAtlasSlot();
     }
 
-    if (m_AtlasSilCamera.Create(PORT_SHADOW_ATLAS_SIL_RES))
+    if (m_AtlasSilCamera.Create(PortShadowAtlasSilRes(newModel)))
         PortRenderMarkOffscreenTarget(m_AtlasSilCamera.GetRwRenderRaster(), true);
-    if (m_AtlasSoftCamera.Create(PORT_SHADOW_ATLAS_SOFT_RES))
+    if (m_AtlasSoftCamera.Create(PortShadowAtlasSoftRes(newModel)))
         PortRenderMarkOffscreenTarget(m_AtlasSoftCamera.GetRwRenderRaster(), false);
+    m_bAtlasNewModel = newModel;
     m_nNumAtlasCandidates = 0;
 #else
     for (int32 i = 0; i < MAX_NUM_REALTIME_SHADOWS; i++)
@@ -1742,6 +1748,45 @@ void CRealTimeShadowManager::ReleaseAtlasTargets3ds()
     if (m_AtlasSoftCamera.GetRwCamera())
         PortRenderReleaseOffscreenTarget(m_AtlasSoftCamera.GetRwRenderRaster());
 }
+
+void CRealTimeShadowManager::EnsureStandaloneTargets3ds(bool newModel)
+{
+    CRealTimeShadow *pSlot0 = m_pRealTimeShadows[0];
+    if (!pSlot0 || (m_bStandaloneNewModel == newModel && pSlot0->m_ShadowCamera.GetRwCamera()))
+        return;
+    if (pSlot0->m_pPhysical)
+        ReturnRealTimeShadow(pSlot0);
+    ReleaseStandaloneTargets3ds();
+    pSlot0->Destroy();
+    pSlot0->Create(true, 0, false);
+    if (pSlot0->m_ShadowCamera.GetRwCamera())
+        PortRenderMarkOffscreenTarget(pSlot0->m_ShadowCamera.GetRwRenderRaster(), true);
+    if (pSlot0->m_ResampleCamera.GetRwCamera())
+        PortRenderMarkOffscreenTarget(pSlot0->m_ResampleCamera.GetRwRenderRaster(), false);
+    m_bStandaloneNewModel = newModel;
+}
+
+void CRealTimeShadowManager::EnsureAtlasTargets3ds(bool newModel)
+{
+    if (m_bAtlasNewModel == newModel && m_AtlasSilCamera.GetRwCamera() && m_AtlasSoftCamera.GetRwCamera())
+        return;
+    for (int32 i = 0; i < PORT_SHADOW_ATLAS_MAX_SLOTS; i++)
+    {
+        if (m_pRealTimeShadows[i])
+        {
+            m_pRealTimeShadows[i]->m_pAtlasTexture = NULL;
+            m_pRealTimeShadows[i]->m_atlasSlotIndex = -1;
+        }
+    }
+    ReleaseAtlasTargets3ds();
+    m_AtlasSilCamera.Destroy();
+    m_AtlasSoftCamera.Destroy();
+    if (m_AtlasSilCamera.Create(PortShadowAtlasSilRes(newModel)))
+        PortRenderMarkOffscreenTarget(m_AtlasSilCamera.GetRwRenderRaster(), true);
+    if (m_AtlasSoftCamera.Create(PortShadowAtlasSoftRes(newModel)))
+        PortRenderMarkOffscreenTarget(m_AtlasSoftCamera.GetRwRenderRaster(), false);
+    m_bAtlasNewModel = newModel;
+}
 #endif
 
 void CRealTimeShadowManager::Update()
@@ -1788,8 +1833,13 @@ void CRealTimeShadowManager::Update()
         return;
     }
 
+    const bool wantNewModel = !PortVfxGetOldModelLimits();
+    if (useAtlas)
+        EnsureAtlasTargets3ds(wantNewModel);
+
     if (useAtlas && m_AtlasSilCamera.GetRwCamera() && m_AtlasSoftCamera.GetRwCamera())
     {
+        const bool atlasNewModel = m_bAtlasNewModel;
         // Keep standalone slot 0 VRAM released while the shared atlas is resident.
         ReleaseStandaloneTargets3ds();
 
@@ -1944,7 +1994,7 @@ void CRealTimeShadowManager::Update()
                 {
                     const int32 s = activeSlots[a];
                     CRealTimeShadow *pSlot = m_pRealTimeShadows[s];
-                    const PortShadowAtlasTile tile = PortShadowAtlasGetTile(s);
+                    const PortShadowAtlasTile tile = PortShadowAtlasGetTileForModel(s, atlasNewModel);
                     m_AtlasSilCamera.SetLight(pSlot->m_pDirectionalLight);
                     m_AtlasSilCamera.SetFrustum(slotFrustum[s]);
                     m_AtlasSilCamera.SetCenter(&slotCenter[s]);
@@ -1962,12 +2012,12 @@ void CRealTimeShadowManager::Update()
             PortUpdateShadowDrawn(begunBefore);
 #endif
 
-            // Pass 2: soften all active atlas tiles into the 64x64 atlas in one split.
+            // Pass 2: soften all active atlas tiles into the soft shadow atlas in one split.
             if (softActive)
             {
                 static const RwImVertexIndex corners[6] = {0, 2, 1, 1, 2, 3};
                 RwRaster *pSilRaster = m_AtlasSilCamera.GetRwRenderRaster();
-                const float invSil = 1.0f / (float)PORT_SHADOW_ATLAS_SIL_SIZE;
+                const float invSil = 1.0f / (float)PortShadowAtlasSilSize(atlasNewModel);
                 const float recipCamZ = 1.0f / RwCameraGetNearClipPlane(m_AtlasSoftCamera.GetRwCamera());
                 const float screenZ = RwIm2DGetNearScreenZ();
 
@@ -1984,7 +2034,7 @@ void CRealTimeShadowManager::Update()
                     for (int32 a = 0; a < numActive; a++)
                     {
                         const int32 s = activeSlots[a];
-                        const PortShadowAtlasTile tile = PortShadowAtlasGetTile(s);
+                        const PortShadowAtlasTile tile = PortShadowAtlasGetTileForModel(s, atlasNewModel);
                         PortRenderSetOffscreenScissor(tile.softX + 1, tile.softY + 1, tile.softX + tile.softSize - 1,
                                                       tile.softY + tile.softSize - 1);
 
@@ -2037,8 +2087,8 @@ void CRealTimeShadowManager::Update()
                 CRealTimeShadow *pSlot = m_pRealTimeShadows[s];
                 pSlot->m_atlasSlotIndex = (int8)s;
                 pSlot->m_pAtlasTexture = pAtlasTex;
-                PortShadowAtlasTileUvRect(s, softActive, &pSlot->m_fUvMinU, &pSlot->m_fUvMinV, &pSlot->m_fUvMaxU,
-                                          &pSlot->m_fUvMaxV);
+                PortShadowAtlasTileUvRectForModel(s, softActive, atlasNewModel, &pSlot->m_fUvMinU, &pSlot->m_fUvMinV,
+                                                  &pSlot->m_fUvMaxU, &pSlot->m_fUvMaxV);
                 CShadows::StoreRealTimeShadow(pSlot->m_pPhysical,
                                               CTimeCycle::m_fShadowDisplacementX[CTimeCycle::m_CurrentStoredValue],
                                               CTimeCycle::m_fShadowDisplacementY[CTimeCycle::m_CurrentStoredValue],
@@ -2066,6 +2116,7 @@ void CRealTimeShadowManager::Update()
     }
     ReleaseAtlasTargets3ds();
     ClearAtlasCandidates();
+    EnsureStandaloneTargets3ds(wantNewModel);
 
     if (CTimeCycle::GetShadowStrength() == 0)
     {

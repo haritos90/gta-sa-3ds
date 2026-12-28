@@ -2404,6 +2404,17 @@ void CShadows::CastShadowEntityXY(CEntity *pEntity, float XMin, float YMin, floa
                                                     uint8 colR, colG, colB;
                                                     AffectColourWithLightingCached(ShadowType, *lightingMult, Red,
                                                                                    Green, Blue, &colR, &colG, &colB);
+#ifdef PLATFORM_3DS
+                                                    const float shadowDaylight =
+                                                        (ShadowType == SHAD_TYPE_MASKCOLOR &&
+                                                         !CTimeCycle::m_bExtraColourOn)
+                                                            ? PortSharpShadowDaylightFactor(
+                                                                  CTimeCycle::m_VectorToSun
+                                                                      [CTimeCycle::m_CurrentStoredValue]
+                                                                          .z,
+                                                                  CTimeCycle::GetShadowStrength())
+                                                            : 0.0f;
+#endif
                                                     for (int32 C = 0; C < PointsOnToList; C++)
                                                     {
                                                         float outU = pToTexture[C].x * TextureScale;
@@ -2416,7 +2427,8 @@ void CShadows::CastShadowEntityXY(CEntity *pEntity, float XMin, float YMin, floa
                                                                                   s_activeRealTimeShadow->m_bUniformShade)
                                                                                      ? 0.25f
                                                                                      : pToTexture[C].y;
-                                                            colR = colG = colB = PortSharpShadowShade(Red, shadeV);
+                                                            PortSharpShadowTintedShade(Red, shadeV, shadowDaylight,
+                                                                                       &colR, &colG, &colB);
                                                             if (s_activeRealTimeShadow &&
                                                                 s_activeRealTimeShadow->m_atlasSlotIndex >= 0)
                                                             {
