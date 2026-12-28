@@ -286,11 +286,12 @@ target_include_directories(radio_tuned_3ds_test PRIVATE ../../linux/include ../i
                            ../../../src/RenderWare/include)
 add_test(NAME radio_tuned_3ds COMMAND radio_tuned_3ds_test)
 
-# Test relative directory cache behavior across chdir calls
+# Test relative directory cache behavior across chdir calls and concurrent workers
 add_executable(paths_3ds_test paths_3ds.cpp ../source/paths_3ds.cpp)
 target_compile_features(paths_3ds_test PRIVATE cxx_std_98)
 target_compile_definitions(paths_3ds_test PRIVATE GTASA_3DS_TEST_HARNESS=1)
 target_include_directories(paths_3ds_test PRIVATE ../include ../source ../../linux)
+target_link_libraries(paths_3ds_test PRIVATE Threads::Threads)
 add_test(NAME paths_3ds COMMAND paths_3ds_test)
 
 # Test GitHub Releases updater core and atomic 3dsx replacement
@@ -1315,3 +1316,30 @@ add_test(NAME pathfind_int_prune_3ds COMMAND pathfind_int_prune_3ds_test)
 add_executable(anim_blend_3ds_test anim_blend_3ds.cpp)
 set_property(TARGET anim_blend_3ds_test PROPERTY CXX_STANDARD 98)
 add_test(NAME anim_blend_3ds COMMAND anim_blend_3ds_test)
+
+# Verify cheat submission reports unavailable state separately from invalid codes
+extract_functions(Control/cheat.cpp cheat_submit/cheat_submit_source.inc
+  "CCheat::eCheatSubmitResult CCheat::SubmitCheatCode(")
+add_executable(cheat_submit_3ds_test cheat_submit_3ds.cpp)
+set_property(TARGET cheat_submit_3ds_test PROPERTY CXX_STANDARD 98)
+target_include_directories(cheat_submit_3ds_test PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/cheat_submit)
+add_test(NAME cheat_submit_3ds COMMAND cheat_submit_3ds_test)
+
+# Verify mission pack scanning stops at array capacity and closes opened files
+extract_functions(../../port/3ds/source/frontend_3ds.cpp mission_packs/mission_packs_source.inc
+  "bool8 PortFrontendScanMissionPacks(")
+add_executable(mission_packs_3ds_test mission_packs_3ds.cpp)
+set_property(TARGET mission_packs_3ds_test PROPERTY CXX_STANDARD 98)
+target_include_directories(mission_packs_3ds_test PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/mission_packs)
+add_test(NAME mission_packs_3ds COMMAND mission_packs_3ds_test)
+
+# Verify photo saving reports I/O errors, cleans temp files, and catches libjpeg fatal exits
+extract_parts(jpeg/jpeg.cpp photo_save/photo_save_source.inc
+  "#ifdef PLATFORM_3DS\nstatic bool g_jpegWriteFailed;" "static int32 gBufferId;"
+  "void InitDestination(j_compress_ptr cinfo)" "void JPegCompressScreen("
+  "void JPegCompressScreenToFile(RwCamera *pCamera, const char *pFilename)"
+  "#if defined(PLATFORM_3DS) && defined(GTASA_PORT_IJG_JPEGLIB)")
+add_executable(photo_save_3ds_test photo_save_3ds.cpp)
+set_property(TARGET photo_save_3ds_test PROPERTY CXX_STANDARD 98)
+target_include_directories(photo_save_3ds_test PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/photo_save)
+add_test(NAME photo_save_3ds COMMAND photo_save_3ds_test)

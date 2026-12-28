@@ -31,6 +31,8 @@ static_assert(SAVE_FILE_NAME_LENGTH == PORT_SAVE_SLOT_MAX_NAME_LEN, "save slot c
 static_assert(SAVE_SLOT_DATE_LENGTH == PORT_SAVE_SLOT_MAX_DATE_LEN, "save slot cache date size mismatch");
 // A slot of the last listing may hold a save that could not be read.
 static bool s_slotUnread;
+// Run backup recovery on the first listing and after any failed save.
+static bool s_recoveryPending = true;
 
 // Returns false only for a slot without a file; a failed answer leaves size and time at zero.
 static bool SlotFileMayExist(const char *pFileName, struct stat *pStat)
@@ -74,6 +76,9 @@ Int8 C_PcSave::SaveSlot(int8 SlotNum)
     if (CGenericGameStorage::GenericSave(0))
         return NO_ERR_SUCCESS;
 
+#ifdef PLATFORM_3DS
+    s_recoveryPending = true;
+#endif
     return SAVE_NOT_SUCCESS_WRITE_ERR;
 }
 
@@ -140,44 +145,57 @@ void C_PcSave::PopulateSlotInfo()
 
 #ifdef PLATFORM_3DS
     bool recoveredUserFiles = false;
+    if (s_recoveryPending)
+    {
+        s_recoveryPending = false;
+        recoveredUserFiles = true;
+        PortPersistRecoverUserFiles();
+    }
     s_slotUnread = false;
 #endif
     for (SlotIndex = 0; SlotIndex < NUM_SAVE_SLOTS; SlotIndex++)
     {
-        GenerateGameFilename(SlotIndex, FileToOpen);
-
 #ifdef PLATFORM_3DS
+        // Reuse cached occupied and free slots without re-probing the SD card.
+        int cachedState = SLOT_FREE;
+        if (PortSaveSlotCacheLoad(&s_slotCache, SlotIndex, &cachedState,
+                                  CGenericGameStorage::GetSlotFileNamePC(SlotIndex), SAVE_FILE_NAME_LENGTH,
+                                  CGenericGameStorage::ms_SlotSaveDate[SlotIndex], SAVE_SLOT_DATE_LENGTH))
+        {
+            *CGenericGameStorage::GetSlotPC(SlotIndex) = cachedState;
+            continue;
+        }
+        GenerateGameFilename(SlotIndex, FileToOpen);
         struct stat slotStat;
         bool slotExists = SlotFileMayExist(FileToOpen, &slotStat);
+        int statErr = errno;
         if (!slotExists && !recoveredUserFiles)
         {
             // Recover stranded .bak files if an earlier save failed between renames.
             recoveredUserFiles = true;
             PortPersistRecoverUserFiles();
             slotExists = SlotFileMayExist(FileToOpen, &slotStat);
+            statErr = errno;
         }
         if (!slotExists)
         {
             *CGenericGameStorage::GetSlotPC(SlotIndex) = SLOT_FREE;
             CGenericGameStorage::GetSlotFileNamePC(SlotIndex)[0] = 0;
             CGenericGameStorage::ms_SlotSaveDate[SlotIndex][0] = 0;
-            PortSaveSlotCacheInvalidate(&s_slotCache, SlotIndex);
+            if (statErr == ENOENT)
+                PortSaveSlotCacheStore(&s_slotCache, SlotIndex, false, 0, 0, SLOT_FREE, "", "");
+            else
+            {
+                PortSaveSlotCacheInvalidate(&s_slotCache, SlotIndex);
+                s_slotUnread = true;
+            }
             continue;
         }
         unsigned long long slotSize = (unsigned long long)slotStat.st_size;
         long long slotMtime = (long long)slotStat.st_mtime;
-        if (PortSaveSlotCacheMatches(&s_slotCache, SlotIndex, true, slotSize, slotMtime))
-        {
-            int cachedState = SLOT_FREE;
-            if (PortSaveSlotCacheLoad(&s_slotCache, SlotIndex, &cachedState,
-                                      CGenericGameStorage::GetSlotFileNamePC(SlotIndex), SAVE_FILE_NAME_LENGTH,
-                                      CGenericGameStorage::ms_SlotSaveDate[SlotIndex], SAVE_SLOT_DATE_LENGTH))
-            {
-                *CGenericGameStorage::GetSlotPC(SlotIndex) = cachedState;
-                continue;
-            }
-        }
         bool headerRead = false;
+#else
+        GenerateGameFilename(SlotIndex, FileToOpen);
 #endif
 
         FileHandle = CFileMgr::OpenFile(FileToOpen, "rb");
@@ -304,5 +322,11 @@ void C_PcSave::RetryUnreadSlots()
 {
     if (s_slotUnread)
         PopulateSlotInfo();
+}
+
+void C_PcSave::InvalidateSlotCache()
+{
+    PortSaveSlotCacheInvalidateAll(&s_slotCache);
+    s_slotUnread = true;
 }
 #endif

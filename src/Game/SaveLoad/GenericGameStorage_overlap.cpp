@@ -38,6 +38,7 @@
 #ifdef PLATFORM_3DS
 #include "memory_3ds.h"
 #include "paths_public_3ds.h"
+#include <errno.h>
 #include <unistd.h>
 #endif
 
@@ -52,6 +53,8 @@
 static char SaveTempName[MAX_PATH + 4];
 #ifdef PLATFORM_3DS
 static bool s_SaveFileForWriting = false;
+static const int SAVE_READ_ATTEMPTS = 4;
+static const unsigned SAVE_READ_RETRY_US = 25000;
 
 // Uses the block held back for emergencies when a full heap has no room for the work buffer:
 // - CloseFile takes the block back once the buffer is gone
@@ -247,6 +250,9 @@ bool CGenericGameStorage::GenericLoad(bool &bWrongVersion)
 
     bWrongVersion = false;
     ms_bFailed = false;
+#ifdef PLATFORM_3DS
+    PcSaveHelper.SetErrorCode(NO_ERR_SUCCESS);
+#endif
 
     ms_CheckSum = 0;
 
@@ -264,6 +270,9 @@ bool CGenericGameStorage::GenericLoad(bool &bWrongVersion)
         if (!LoadDataFromWorkBuffer(tag, SAVE_BLOCK_TAG_LENGTH))
         {
             CloseFile();
+#ifdef PLATFORM_3DS
+            ms_bLoading = false;
+#endif
             return false;
         }
 
@@ -399,6 +408,9 @@ void CGenericGameStorage::ReportError(eBlocks block, eSaveLoadError error)
 {
     char blockName[40];
     char message[100];
+#ifdef PLATFORM_3DS
+    blockName[0] = '\0';
+#endif
 
     switch (block)
     {
@@ -477,6 +489,14 @@ void CGenericGameStorage::ReportError(eBlocks block, eSaveLoadError error)
     case BLOCK_STUNTJUMPS:
         strcpy(blockName, "STUNTJUMPS");
         break;
+#ifdef PLATFORM_3DS
+    case BLOCK_ENTRYEXIT:
+        strcpy(blockName, "ENTRYEXIT");
+        break;
+    case BLOCK_RADIO:
+        strcpy(blockName, "RADIO");
+        break;
+#endif
     case BLOCK_USER_3DMARKERS:
         strcpy(blockName, "USER3DMARKERS");
         break;
@@ -640,9 +660,32 @@ bool CGenericGameStorage::LoadWorkBuffer()
         return false;
 
     {
+#ifdef PLATFORM_3DS
+        // Retry transient card read failures after rewinding to the chunk start.
+        int32 AmountRead = 0;
+        bool readOk = false;
+        for (int attempt = 1; attempt <= SAVE_READ_ATTEMPTS; attempt++)
+        {
+            if (attempt > 1)
+            {
+                clearerr((FILE *)((u_native)ms_FileHandle << 1));
+                usleep(SAVE_READ_RETRY_US);
+                if (CFileMgr::Seek(ms_FileHandle, (int32)ms_FilePos, SEEK_SET))
+                    continue;
+            }
+            AmountRead = CFileMgr::Read(ms_FileHandle, (char *)ms_WorkBuffer, SizeOfData);
+            if (!CFileMgr::GetErrorReadWrite(ms_FileHandle) && AmountRead == (int32)SizeOfData)
+            {
+                readOk = true;
+                break;
+            }
+        }
+        if (!readOk)
+#else
         int32 AmountRead = CFileMgr::Read(ms_FileHandle, (char *)ms_WorkBuffer, SizeOfData);
 
         if (CFileMgr::GetErrorReadWrite(ms_FileHandle) || AmountRead != SizeOfData)
+#endif
         {
             PcSaveHelper.SetErrorCode(LOAD_NOT_SUCCESS_READ_ERR);
             if (!CloseFile())
@@ -671,7 +714,19 @@ bool CGenericGameStorage::OpenFileForReading(char *FileName, UInt32 SlotNumber)
                  SlotNumber + 1, ".b");
     }
 
+#ifdef PLATFORM_3DS
+    ms_FileHandle = 0;
+    for (int attempt = 1; attempt <= SAVE_READ_ATTEMPTS; attempt++)
+    {
+        errno = 0;
+        ms_FileHandle = CFileMgr::OpenFile(ms_LoadFileName, "rb");
+        if (ms_FileHandle != 0 || errno == ENOENT || attempt == SAVE_READ_ATTEMPTS)
+            break;
+        usleep(SAVE_READ_RETRY_US);
+    }
+#else
     ms_FileHandle = CFileMgr::OpenFile(ms_LoadFileName, "rb");
+#endif
 
     if (ms_FileHandle == 0)
     {
@@ -799,7 +854,13 @@ bool CGenericGameStorage::CheckSlotDataValid(int SlotNumber)
         return true;
     }
 
+#ifdef PLATFORM_3DS
+    // Preserve open or read failures instead of reporting a good save as corrupt.
+    if (PcSaveHelper.GetErrorCode() == NO_ERR_SUCCESS)
+        PcSaveHelper.SetErrorCode(LOAD_NOT_SUCCESS_FILE_CORRUPT);
+#else
     PcSaveHelper.SetErrorCode(LOAD_NOT_SUCCESS_FILE_CORRUPT);
+#endif
     return false;
 }
 

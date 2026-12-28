@@ -429,6 +429,9 @@ void CMenuManager::InitialiseChangedLanguageSettings(bool ReInitControls)
         if (MissionTextToReload[0])
             TheText.LoadMissionText(MissionTextToReload);
         CTimer::Update();
+#ifdef PLATFORM_3DS
+        PcSaveHelper.InvalidateSlotCache();
+#endif
 
         if (m_SystemLanguage != LANGUAGE_FRENCH && m_SystemLanguage != LANGUAGE_GERMAN)
         {
@@ -3805,7 +3808,18 @@ void CMenuManager::ProcessFileActions()
                 WantsToLoad = true;
             }
             else
+#ifdef PLATFORM_3DS
+            {
+                int err = PcSaveHelper.GetErrorCode();
+                if (err == LOAD_NOT_SUCCESS_OPEN_ERR || err == LOAD_NOT_SUCCESS_READ_ERR ||
+                    err == LOAD_NOT_SUCCESS_CLOSE_ERR)
+                    JumpToGenericMessageScreen(SCR_LOAD_INFO, "FET_LG", "3DS_LRD");
+                else
+                    JumpToGenericMessageScreen(SCR_LOAD_INFO, "FET_LG", "FES_LCE");
+            }
+#else
                 JumpToGenericMessageScreen(SCR_LOAD_INFO, "FET_LG", "FES_LCE");
+#endif
             CurrentlyLoading = false;
         }
         break;

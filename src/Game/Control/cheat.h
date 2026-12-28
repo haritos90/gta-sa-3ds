@@ -143,6 +143,7 @@ public:
         CHEAT_SUBMIT_INVALID = 0,
         CHEAT_SUBMIT_ACTIVATED,
         CHEAT_SUBMIT_DEACTIVATED,
+        CHEAT_SUBMIT_UNAVAILABLE,
     };
     static eCheatSubmitResult SubmitCheatCode(const char *code);
 #endif

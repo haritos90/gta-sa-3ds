@@ -686,10 +686,12 @@ void CCheat::AddToCheatString(char NewChar)
 #ifdef PLATFORM_3DS
 CCheat::eCheatSubmitResult CCheat::SubmitCheatCode(const char *code)
 {
-    if (!code || !code[0] || CCutsceneMgr::IsCutsceneRunning() || CCutsceneMgr::IsCutsceneProcessing() ||
+    if (!code || !code[0])
+        return CHEAT_SUBMIT_INVALID;
+    if (CCutsceneMgr::IsCutsceneRunning() || CCutsceneMgr::IsCutsceneProcessing() ||
         CReplay::Mode == REPLAY_MODE_PLAYBACK ||
         CWorld::Players[0].PlayerState != CPlayerInfo::PLAYERSTATE_PLAYING || !FindPlayerPed())
-        return CHEAT_SUBMIT_INVALID;
+        return CHEAT_SUBMIT_UNAVAILABLE;
 
     char clean[CHEAT_STRING_LEN];
     int32 len = 0;

@@ -1941,7 +1941,7 @@ bool8 PortFrontendScanMissionPacks(CMenuManager *menu)
         struct stat mpackStat;
         if (PortStatPath("MPACK", &mpackStat) && S_ISDIR(mpackStat.st_mode))
         {
-            for (uint8 d = 0; d < NUM_MISSION_PACKS; d++)
+            for (uint8 d = 0; d < NUM_MISSION_PACKS && currentMissionPackNum < NUM_MISSION_PACKS; d++)
             {
                 sprintf(gString, "MPACK//MPACK%d//MPACK.DAT", d);
                 s_native fid = CFileMgr::OpenFile(gString, "rb");
@@ -1955,9 +1955,10 @@ bool8 PortFrontendScanMissionPacks(CMenuManager *menu)
                     char tempname;
                     uint8 count = 0;
 
-                    for (int32 c = 0; c < ends; c++)
+                    for (int32 c = 0; c < ends && currentMissionPackNum < NUM_MISSION_PACKS; c++)
                     {
-                        CFileMgr::Read(fid, &tempname, 1);
+                        if (CFileMgr::Read(fid, &tempname, 1) != 1)
+                            break;
 
                         if (tempname == '#')
                         {
@@ -1977,7 +1978,7 @@ bool8 PortFrontendScanMissionPacks(CMenuManager *menu)
                                 count = 0;
                             }
                         }
-                        else if (tempname != '\n' && tempname != '\r')
+                        else if (tempname != '\n' && tempname != '\r' && count < sizeof(mpname) - 1)
                         {
                             mpname[count] = tempname;
                             count++;
@@ -2100,10 +2101,11 @@ char *PortFrontendGetTextOverride(const char *textKey)
 {
     if (!textKey)
         return NULL;
-    // Replace PC-specific User Track prompts with New 3DS SD path and button instructions.
+    // Replace PC-specific User Track prompts and add SD save-read error text.
     static const PortTextOverride kTextOverrides[] = {
         {"FEA_SUB", "Put OGG, MP3, or WAV files in /3ds/gtasa/user/User Tracks/"},
         {"FEA_SMP", "SCANNING USER TRACKS - PLEASE WAIT~n~~n~Press B to cancel"},
+        {"3DS_LRD", "Could not read saved game from SD card. Try again."},
     };
     for (size_t i = 0; i < sizeof(kTextOverrides) / sizeof(kTextOverrides[0]); i++)
     {
@@ -3034,6 +3036,14 @@ void CMenuManager::DrawCheatsScreen()
             titleCol = CRGBA(255, 228, 152, 255);
             gxtMessage = TheText.Get("CHEAT8");
         }
+        else if (state.status == PORT_CHEAT_KB_STATUS_UNAVAILABLE)
+        {
+            fill = CRGBA(44, 34, 16, 235);
+            edge = CRGBA(226, 192, 99, 255);
+            titleCol = CRGBA(255, 228, 152, 255);
+            AsciiToGxtChar("Not possible now", fallbackGxt);
+            gxtMessage = fallbackGxt;
+        }
         else if (state.status == PORT_CHEAT_KB_STATUS_INVALID)
         {
             fill = CRGBA(48, 20, 20, 235);
@@ -3170,6 +3180,11 @@ void CMenuManager::ProcessCheatsScreenInput(bool8 GoDownMenu, bool8 GoUpMenu, bo
                 PortCheatKbSetStatus(&gCheatKbState, PORT_CHEAT_KB_STATUS_DEACTIVATED, submitted, nowMs);
                 PortCheatKbClear(&gCheatKbState);
                 AudioEngine.ReportFrontendAudioEvent(AUDIO_EVENT_FRONTEND_SELECT, 0.0f, 1.0f);
+            }
+            else if (result == CCheat::CHEAT_SUBMIT_UNAVAILABLE)
+            {
+                PortCheatKbSetStatus(&gCheatKbState, PORT_CHEAT_KB_STATUS_UNAVAILABLE, submitted, nowMs);
+                AudioEngine.ReportFrontendAudioEvent(AUDIO_EVENT_FRONTEND_ERROR, 0.0f, 1.0f);
             }
             else
             {

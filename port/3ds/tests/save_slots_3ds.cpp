@@ -83,6 +83,10 @@ struct Fault {
 Fault fault;
 std::string openName;
 int openedToRead;
+int statCalls;
+int textLanguage;
+bool failEntryExitLoad;
+bool failRadioLoad;
 
 bool heapFull;
 bool reserveHeld = true;
@@ -226,8 +230,28 @@ EMPTY_BLOCK(CIplStore)
 EMPTY_BLOCK(CShopping)
 EMPTY_BLOCK(CGangWars)
 EMPTY_BLOCK(CStuntJumpManager)
-EMPTY_BLOCK(CEntryExitManager)
-EMPTY_BLOCK(CAERadioTrackManager)
+bool CEntryExitManager::Save() { return true; }
+bool CEntryExitManager::Load()
+{
+    if (failEntryExitLoad)
+    {
+        char dummy[4];
+        CGenericGameStorage::LoadDataFromWorkBuffer(dummy, sizeof(dummy));
+        return false;
+    }
+    return true;
+}
+bool CAERadioTrackManager::Save() { return true; }
+bool CAERadioTrackManager::Load()
+{
+    if (failRadioLoad)
+    {
+        char dummy[4];
+        CGenericGameStorage::LoadDataFromWorkBuffer(dummy, sizeof(dummy));
+        return false;
+    }
+    return true;
+}
 bool CPools::SavePedPool() { return true; }
 bool CPools::LoadPedPool() { return true; }
 bool CPools::SaveObjectPool() { return true; }
@@ -254,7 +278,19 @@ CText TheText;
 char *CText::Get(const char *key)
 {
     static char text[32];
-    snprintf(text, sizeof(text), "%s", key);
+    if (textLanguage == 1)
+    {
+        if (strcmp(key, "MONTH12") == 0)
+            snprintf(text, sizeof(text), "MOIS12");
+        else if (strcmp(key, "FEC_SLC") == 0)
+            snprintf(text, sizeof(text), "ENDOMMAGE");
+        else
+            snprintf(text, sizeof(text), "FR_%s", key);
+    }
+    else
+    {
+        snprintf(text, sizeof(text), "%s", key);
+    }
     return text;
 }
 char *GxtCharToAsciiForSaveLoad(char *text) { return text; }
@@ -268,8 +304,12 @@ s_native CFileMgr::OpenFile(const char *name, const char *mode)
 {
     openName = HostPath(name);
     openedToRead += mode[0] == 'r';
+    // A transient open failure fails silently in errno unless a fault sets it.
     if (Fails(OPERATION_OPEN, openName))
+    {
+        errno = EIO;
         return 0;
+    }
     return (s_native)((u_native)fopen(openName.c_str(), mode) >> 1);
 }
 int32 CFileMgr::CloseFile(s_native file) { return fclose(Stream(file)); }
@@ -294,6 +334,7 @@ int32 CFileMgr::GetTotalSize(s_native file)
 
 bool PortStatPath(const char *path, struct stat *info)
 {
+    statCalls++;
     std::string host = HostPath(path);
     if (Fails(OPERATION_STAT, host)) {
         errno = EIO;
@@ -384,12 +425,24 @@ void CheckSaveListLoad()
     CHECK(Lists(0, "Game 1") && Lists(1, "Game 2") && Lists(2, "Game 3") && ListsFree(3) && ListsFree(7));
     CHECK(strcmp(GetSavedGameDateAndTime(1), "02 MONTH12 2026 00:00:00") == 0);
 
-    // A second listing opens no file, and neither does a page that shows it.
+    // A second listing makes no card stat or open calls for occupied or free slots.
     openedToRead = 0;
+    statCalls = 0;
     PcSaveHelper.PopulateSlotInfo();
     PcSaveHelper.RetryUnreadSlots();
+    CHECK(statCalls == 0);
     CHECK(openedToRead == 0);
     CHECK(Lists(1, "Game 2"));
+    CHECK(ListsFree(3) && ListsFree(7));
+
+    // Saving one slot re-probes only that slot on the next listing.
+    CHECK(Save(1, 5));
+    openedToRead = 0;
+    statCalls = 0;
+    PcSaveHelper.PopulateSlotInfo();
+    CHECK(statCalls == 1);
+    CHECK(openedToRead == 2);
+    CHECK(Lists(1, "Game 5"));
 
     deletedWorlds = 0;
     CHECK(CGenericGameStorage::CheckSlotDataValid(2));
@@ -443,17 +496,25 @@ void CheckPassingFailure(Operation operation, int after, int times, bool byMenuP
 void CheckPassingFailures()
 {
     for (int page = 0; page < 2; page++) {
-        // The header, then each of the four pieces of the check.
-        for (int read = 0; read < 5; read++)
-            CheckPassingFailure(OPERATION_READ, read, 1, page != 0);
+        // Header read fails once; work-buffer reads and retries fail across all attempts.
+        CheckPassingFailure(OPERATION_READ, 0, 1, page != 0);
+        for (int read = 1; read < 5; read++)
+            CheckPassingFailure(OPERATION_READ, read, 4, page != 0);
         CheckPassingFailure(OPERATION_OPEN, 0, 1, page != 0);
-        CheckPassingFailure(OPERATION_OPEN, 1, 1, page != 0);
+        CheckPassingFailure(OPERATION_OPEN, 1, 4, page != 0);
         CheckPassingFailure(OPERATION_SIZE, 0, 1, page != 0);
     }
 
-    // The slot can be loaded even while the list still calls it damaged.
+    // A single transient work-buffer read failure during listing recovers on retry.
     SaveThree();
-    SetFault(OPERATION_READ, "GTASAsf2.b", 2);
+    SetFault(OPERATION_READ, "GTASAsf2.b", 2, 1);
+    PcSaveHelper.PopulateSlotInfo();
+    CHECK(fault.times == 0);
+    CHECK(Lists(0, "Game 1") && Lists(1, "Game 2") && Lists(2, "Game 3"));
+
+    // A slot listed as damaged after persistent read errors can still be loaded later.
+    SaveThree();
+    SetFault(OPERATION_READ, "GTASAsf2.b", 2, 4);
     PcSaveHelper.PopulateSlotInfo();
     CHECK(Lists(1, "FEC_SLC 2"));
     CHECK(CGenericGameStorage::CheckSlotDataValid(1));
@@ -497,6 +558,55 @@ void CheckFullHeap()
     CHECK(reserveHeld);
 }
 
+void CheckLoadReadFailures()
+{
+    SaveThree();
+    PcSaveHelper.PopulateSlotInfo();
+
+    // A single transient read failure during check or load succeeds after retry.
+    SetFault(OPERATION_READ, "GTASAsf2.b", 0, 1);
+    deletedWorlds = 0;
+    CHECK(CGenericGameStorage::CheckSlotDataValid(1));
+    CHECK(fault.times == 0);
+    CHECK(deletedWorlds == 1);
+    CHECK(PcSaveHelper.GetErrorCode() == NO_ERR_SUCCESS);
+
+    bool wrongVersion = false;
+    loadedNumber = 0;
+    SetFault(OPERATION_READ, "GTASAsf2.b", 0, 1);
+    CHECK(CGenericGameStorage::GenericLoad(wrongVersion));
+    CHECK(fault.times == 0);
+    CHECK(loadedNumber == 2);
+    CHECK(PcSaveHelper.GetErrorCode() == NO_ERR_SUCCESS);
+
+    // Persistent read failures are never misclassified as a corrupt save file.
+    SetFault(OPERATION_READ, "GTASAsf2.b", 0, 4);
+    deletedWorlds = 0;
+    CHECK(!CGenericGameStorage::CheckSlotDataValid(1));
+    CHECK(fault.times == 0);
+    CHECK(deletedWorlds == 0);
+    CHECK(PcSaveHelper.GetErrorCode() == LOAD_NOT_SUCCESS_READ_ERR);
+
+    SetFault(OPERATION_READ, "GTASAsf2.b", 0, 4);
+    CHECK(!CGenericGameStorage::GenericLoad(wrongVersion));
+    CHECK(fault.times == 0);
+    CHECK(PcSaveHelper.GetErrorCode() == LOAD_NOT_SUCCESS_READ_ERR);
+
+    // A single transient open failure retries; persistent open failures report open error.
+    SetFault(OPERATION_OPEN, "GTASAsf2.b", 0, 1);
+    deletedWorlds = 0;
+    CHECK(CGenericGameStorage::CheckSlotDataValid(1));
+    CHECK(fault.times == 0);
+    CHECK(deletedWorlds == 1);
+
+    SetFault(OPERATION_OPEN, "GTASAsf2.b", 0, 4);
+    deletedWorlds = 0;
+    CHECK(!CGenericGameStorage::CheckSlotDataValid(1));
+    CHECK(fault.times == 0);
+    CHECK(deletedWorlds == 0);
+    CHECK(PcSaveHelper.GetErrorCode() == LOAD_NOT_SUCCESS_OPEN_ERR);
+}
+
 void CheckFailedSaveKeepsOldOne()
 {
     SaveThree();
@@ -518,6 +628,40 @@ void CheckFailedSaveKeepsOldOne()
     CHECK(Lists(1, "Game 9") && Lists(2, "Game 3"));
 }
 
+void CheckLanguageRefresh()
+{
+    textLanguage = 0;
+    SaveThree();
+    Damage(1);
+    PcSaveHelper.PopulateSlotInfo();
+    CHECK(Lists(0, "Game 1") && Lists(1, "FEC_SLC 2") && Lists(2, "Game 3"));
+    CHECK(strcmp(GetSavedGameDateAndTime(0), "01 MONTH12 2026 00:00:00") == 0);
+
+    // Changing language invalidates cached month names and damaged-slot labels.
+    textLanguage = 1;
+    PcSaveHelper.InvalidateSlotCache();
+    PcSaveHelper.RetryUnreadSlots();
+    CHECK(Lists(0, "Game 1") && Lists(1, "ENDOMMAGE 2") && Lists(2, "Game 3"));
+    CHECK(strcmp(GetSavedGameDateAndTime(0), "01 MOIS12 2026 00:00:00") == 0);
+    textLanguage = 0;
+}
+
+void CheckReportErrorBlocks()
+{
+    // Trigger GenericLoad failure inside BLOCK_ENTRYEXIT and BLOCK_RADIO to exercise ReportError.
+    SaveThree();
+    bool wrongVersion = false;
+    failEntryExitLoad = true;
+    CHECK(CGenericGameStorage::CheckSlotDataValid(0));
+    CHECK(!CGenericGameStorage::GenericLoad(wrongVersion));
+    failEntryExitLoad = false;
+
+    failRadioLoad = true;
+    CHECK(CGenericGameStorage::CheckSlotDataValid(0));
+    CHECK(!CGenericGameStorage::GenericLoad(wrongVersion));
+    failRadioLoad = false;
+}
+
 void CheckBackupIsPutBack()
 {
     SaveThree();
@@ -525,12 +669,14 @@ void CheckBackupIsPutBack()
     PcSaveHelper.PopulateSlotInfo();
     CHECK(Lists(0, "Game 1") && Lists(1, "Game 2") && Lists(2, "Game 3"));
 
-    // A slot that cannot be asked about keeps its backup, too.
+    // Force a fresh card probe after simulating an external crash between renames.
     CHECK(rename(SlotPath(1).c_str(), SlotPath(1, ".bak").c_str()) == 0);
+    PcSaveHelper.InvalidateSlotCache();
     SetFault(OPERATION_STAT, "GTASAsf2.b");
     PcSaveHelper.PopulateSlotInfo();
     PcSaveHelper.PopulateSlotInfo();
     CHECK(Lists(1, "Game 2"));
+    CHECK(Exists(SlotPath(1)) && !Exists(SlotPath(1, ".bak")));
 }
 
 }  // namespace
@@ -553,7 +699,10 @@ int main()
     CheckPassingFailures();
     CheckUnknownSlotIsNotFree();
     CheckFullHeap();
+    CheckLoadReadFailures();
     CheckFailedSaveKeepsOldOne();
+    CheckLanguageRefresh();
+    CheckReportErrorBlocks();
     CheckBackupIsPutBack();
 
     Clear();

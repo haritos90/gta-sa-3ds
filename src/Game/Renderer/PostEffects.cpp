@@ -1135,17 +1135,21 @@ void CPostEffects::Render()
             // the game's (CFileMgr::SetDirMyDocuments)
             if (CFileMgr::SetDirMyDocuments())
             {
-                uint32 file_count = 1;
-                sprintf(gString, "Gallery\\gallery%d.jpg", file_count);
 #ifdef PLATFORM_3DS
-                // Probe existing filenames via stat to avoid TextReader allocations and miss logs.
+                // Resume from the last free photo index to avoid rescanning older shots.
+                static uint32 s_nextPhotoIndex = 1;
+                uint32 file_count = s_nextPhotoIndex;
+                sprintf(gString, "Gallery\\gallery%u.jpg", file_count);
                 struct stat st;
                 while (PortStatPath(gString, &st))
                 {
                     file_count++;
-                    sprintf(gString, "Gallery\\gallery%d.jpg", file_count);
+                    sprintf(gString, "Gallery\\gallery%u.jpg", file_count);
                 }
+                s_nextPhotoIndex = file_count;
 #else
+                uint32 file_count = 1;
+                sprintf(gString, "Gallery\\gallery%d.jpg", file_count);
                 // the file is opened in the `while` test, as libGTASA has it: fp's declaration line (DWARF 3106) has no
                 // code, and both of the loop's fopen calls sit on the test's row (3107:18, the test at :5)
                 FILE *fp;

@@ -34,6 +34,8 @@ public:
 #ifdef PLATFORM_3DS
     // Lists the slots again when the last listing could not read one of them.
     void RetryUnreadSlots();
+    // Drops cached slot strings so the next listing rebuilds localized labels.
+    void InvalidateSlotCache();
 #endif
     bool DeleteSlot(int8 SlotNumber);
     static void SetSaveDirectory(const char *pDirName);

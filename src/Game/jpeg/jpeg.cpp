@@ -14,6 +14,9 @@
 #include "../Core/Camera.h"
 #include "../Vehicles/handlingMgr.h"
 #ifdef PLATFORM_3DS
+#include "diag_hooks_3ds.h"
+#include <errno.h>
+#include <setjmp.h>
 #include <windows.h>
 #endif
 
@@ -25,6 +28,19 @@ static unsigned char jpegBuffer[JPEG_BUFFER_SIZE];
 static s_native gFileId;
 #ifdef PLATFORM_3DS
 static bool g_jpegWriteFailed;
+static int g_jpegWriteErrno;
+
+struct PortJpegErrorMgr
+{
+    jpeg_error_mgr pub;
+    jmp_buf env;
+};
+
+static void PortJpegErrorExit(j_common_ptr cinfo)
+{
+    PortJpegErrorMgr *err = (PortJpegErrorMgr *)cinfo->err;
+    longjmp(err->env, 1);
+}
 #endif
 static int32 gBufferId;
 static __declspec(align(16)) uint8 gJPegScanline[JPEG_SCANLINE_BUFFER_SIZE];
@@ -112,6 +128,7 @@ void InitDestination(j_compress_ptr cinfo)
 {
 #ifdef PLATFORM_3DS
     g_jpegWriteFailed = false;
+    g_jpegWriteErrno = 0;
 #endif
     cinfo->dest->next_output_byte = jpegBuffer;
     cinfo->dest->free_in_buffer = sizeof(jpegBuffer);
@@ -122,9 +139,13 @@ boolean HDEmptyOutputBuffer(j_compress_ptr cinfo)
 #ifdef PLATFORM_3DS
     if (!g_jpegWriteFailed)
     {
+        errno = 0;
         int32 written = CFileMgr::Write(gFileId, (char *)jpegBuffer, sizeof(jpegBuffer));
         if (written != (int32)sizeof(jpegBuffer) || CFileMgr::GetErrorReadWrite(gFileId))
+        {
             g_jpegWriteFailed = true;
+            g_jpegWriteErrno = errno;
+        }
     }
 #else
     CFileMgr::Write(gFileId, (char *)jpegBuffer, sizeof(jpegBuffer));
@@ -142,9 +163,13 @@ void HDTermDestination(j_compress_ptr cinfo)
 #ifdef PLATFORM_3DS
     if (size > 0 && !g_jpegWriteFailed)
     {
+        errno = 0;
         int32 written = CFileMgr::Write(gFileId, (char *)jpegBuffer, size);
         if (written != size || CFileMgr::GetErrorReadWrite(gFileId))
+        {
             g_jpegWriteFailed = true;
+            g_jpegWriteErrno = errno;
+        }
     }
 #else
     if (size > 0)
@@ -315,37 +340,68 @@ void JPegCompressScreenToFile(RwCamera *pCamera, const char *pFilename)
 {
 #ifdef PLATFORM_3DS
     if (!pFilename || !pFilename[0])
+    {
+        PortDiagEvent("photo save failed", "empty path");
         return;
+    }
 
     // Capture the framebuffer before opening any file so failed grabs leave nothing.
     RwImage *pImage = RsGrabScreen(pCamera);
     if (!pImage)
+    {
+        PortDiagEvent("photo save failed", "screen grab failed");
         return;
+    }
 
     char tmpPath[FILEMGR_DIR_NAME_SIZE + 8];
     int tmpLen = snprintf(tmpPath, sizeof(tmpPath), "%s.tmp", pFilename);
     if (tmpLen <= 0 || tmpLen >= (int)sizeof(tmpPath))
     {
+        PortDiagEvent("photo save failed", "path too long");
         RwImageDestroy(pImage);
         return;
     }
 
+    errno = 0;
     gFileId = CFileMgr::OpenFile(tmpPath, "wb");
     if (gFileId <= 0)
     {
+        PortDiagFailure("photo save open", tmpPath, errno);
         RwImageDestroy(pImage);
         return;
     }
 
     g_jpegWriteFailed = false;
+    g_jpegWriteErrno = 0;
     jpeg_destination_mgr dest_mgr;
     dest_mgr.init_destination = InitDestination;
     dest_mgr.empty_output_buffer = HDEmptyOutputBuffer;
     dest_mgr.term_destination = HDTermDestination;
 
     jpeg_compress_struct cinfo;
-    jpeg_error_mgr jerr;
-    cinfo.err = jpeg_std_error(&jerr);
+    PortJpegErrorMgr jerr;
+    memset(&cinfo, 0, sizeof(cinfo));
+    memset(&jerr, 0, sizeof(jerr));
+    cinfo.err = jpeg_std_error(&jerr.pub);
+    jerr.pub.error_exit = PortJpegErrorExit;
+    // Catch libjpeg allocation and fatal errors instead of exiting the game.
+    if (setjmp(jerr.env) != 0)
+    {
+        char detail[JMSG_LENGTH_MAX];
+        detail[0] = '\0';
+        if (cinfo.err && cinfo.err->format_message)
+            (*cinfo.err->format_message)((j_common_ptr)&cinfo, detail);
+        else
+            snprintf(detail, sizeof(detail), "code %d", jerr.pub.msg_code);
+        PortDiagEvent("photo save jpeg error", detail);
+        jpeg_destroy_compress(&cinfo);
+        RwImageDestroy(pImage);
+        CFileMgr::CloseFile(gFileId);
+        gFileId = 0;
+        DeleteFileA(tmpPath);
+        return;
+    }
+
     jpeg_create_compress(&cinfo);
 
     cinfo.in_color_space = JCS_RGB;
@@ -377,13 +433,28 @@ void JPegCompressScreenToFile(RwCamera *pCamera, const char *pFilename)
     jpeg_destroy_compress(&cinfo);
     RwImageDestroy(pImage);
 
+    errno = 0;
     int32 closeRes = CFileMgr::CloseFile(gFileId);
+    int closeErr = errno;
     gFileId = 0;
 
     // Publish the finished photo atomically and remove temporary data on any error.
-    if (!completed || g_jpegWriteFailed || closeRes != 0 ||
-        !MoveFileExA(tmpPath, pFilename, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
+    if (!completed || g_jpegWriteFailed)
     {
+        PortDiagFailure("photo save write", tmpPath, g_jpegWriteErrno);
+        DeleteFileA(tmpPath);
+        return;
+    }
+    if (closeRes != 0)
+    {
+        PortDiagFailure("photo save close", tmpPath, closeErr);
+        DeleteFileA(tmpPath);
+        return;
+    }
+    errno = 0;
+    if (!MoveFileExA(tmpPath, pFilename, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
+    {
+        PortDiagFailure("photo save rename", pFilename, errno);
         DeleteFileA(tmpPath);
     }
 #else

@@ -223,6 +223,16 @@ void CheckTouchAndEditing()
     const uint32_t h3 = PortCheatKbRenderHash(state, false, false);
     CHECK(h1 != h2);
     CHECK(h1 != h3);
+
+    // Unavailable status has its own feedback window and distinct render hash.
+    PortCheatKbSetStatus(&state, PORT_CHEAT_KB_STATUS_UNAVAILABLE, "HESOYAM", 2000u);
+    CHECK(PortCheatKbStatusVisible(state, 2000u));
+    CHECK(PortCheatKbStatusVisible(state, 2000u + PORT_CHEAT_KB_FEEDBACK_MS - 1u));
+    CHECK(!PortCheatKbStatusVisible(state, 2000u + PORT_CHEAT_KB_FEEDBACK_MS));
+    const uint32_t hUnavail = PortCheatKbRenderHash(state, false, true);
+    PortCheatKbSetStatus(&state, PORT_CHEAT_KB_STATUS_INVALID, "HESOYAM", 2000u);
+    const uint32_t hInvalid = PortCheatKbRenderHash(state, false, true);
+    CHECK(hUnavail != hInvalid);
 }
 
 void CheckPcCheatHashMatching()

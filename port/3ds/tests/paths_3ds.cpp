@@ -3,6 +3,7 @@
 #include "diagnostics_3ds.h"
 
 #include <errno.h>
+#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -118,6 +119,115 @@ void CheckBrokenAudioFiles(const std::string &audioDir)
 int diagEvents;
 int diagFailures;
 int diagReports;
+
+struct ConcurrentArgs {
+    std::string rootDir;
+    int workerId;
+    bool caseSensitive;
+    int errorCount;
+};
+
+static const char *const kMixedFolders[4] = {"AlphaDir", "BetaDir", "GammaDir", "DeltaDir"};
+static const char *const kMixedSubs[4] = {"SubOne", "SubTwo", "SubThree", "SubFour"};
+static const char *const kUpperFolders[4] = {"ALPHADIR", "BETADIR", "GAMMADIR", "DELTADIR"};
+static const char *const kUpperSubs[4] = {"SUBONE", "SUBTWO", "SUBTHREE", "SUBFOUR"};
+
+void *RunConcurrentResolves(void *arg)
+{
+    ConcurrentArgs *ctx = static_cast<ConcurrentArgs *>(arg);
+    char query[256];
+    char expected[256];
+    struct stat st;
+    for (int i = 0; i < 120; i++) {
+        int slot = (ctx->workerId + i) % 4;
+        snprintf(query, sizeof(query), "%s/%s/%s/file_%d_%d.dat",
+                 ctx->rootDir.c_str(), kUpperFolders[slot], kUpperSubs[slot], ctx->workerId, i);
+        snprintf(expected, sizeof(expected), "%s/%s/%s/file_%d_%d.dat",
+                 ctx->rootDir.c_str(), kMixedFolders[slot], kMixedSubs[slot], ctx->workerId, i);
+        std::string resolved = ResolvePath(query);
+        bool match = ctx->caseSensitive ? (resolved == expected) : (strcasecmp(resolved.c_str(), expected) == 0);
+        if (!match) {
+            printf("FAIL worker %d iter %d: got %s expected %s\n", ctx->workerId, i, resolved.c_str(), expected);
+            ctx->errorCount++;
+            continue;
+        }
+        // Exercise directory cache and matched-folder writes even on case-insensitive hosts.
+        snprintf(query, sizeof(query), "%s/Missing_%d/Sub_%d/nope_%d.dat",
+                 ctx->rootDir.c_str(), i % 16, ctx->workerId, i);
+        std::string missingResolved = ResolvePath(query);
+        if (missingResolved != query) {
+            printf("FAIL worker %d iter %d: missing got %s expected %s\n",
+                   ctx->workerId, i, missingResolved.c_str(), query);
+            ctx->errorCount++;
+        }
+        if ((i % 3) == 0) {
+            snprintf(query, sizeof(query), "%s/%s/%s/file_%d_%d.dat",
+                     ctx->rootDir.c_str(), kUpperFolders[slot], kUpperSubs[slot], ctx->workerId, i);
+            FILE *fp = PortOpenPath(query, "wb");
+            if (!fp) {
+                printf("FAIL worker %d iter %d: PortOpenPath returned NULL\n", ctx->workerId, i);
+                ctx->errorCount++;
+                continue;
+            }
+            fwrite("ok", 1, 2, fp);
+            fclose(fp);
+            if (!PortStatPath(query, &st) || st.st_size != 2 || stat(expected, &st) != 0) {
+                printf("FAIL worker %d iter %d: created file missing at %s\n", ctx->workerId, i, expected);
+                ctx->errorCount++;
+            }
+        } else {
+            snprintf(query, sizeof(query), "%s/%s/%s/file_%d_%d.dat",
+                     ctx->rootDir.c_str(), kUpperFolders[slot], kUpperSubs[slot], ctx->workerId, i);
+            if (PortStatPath(query, &st)) {
+                printf("FAIL worker %d iter %d: unexpected file %s\n", ctx->workerId, i, expected);
+                ctx->errorCount++;
+            }
+        }
+    }
+    return NULL;
+}
+
+void CheckConcurrentCacheAccess(const std::string &rootDir)
+{
+    for (int s = 0; s < 4; s++) {
+        std::string parent = rootDir + "/" + kMixedFolders[s];
+        std::string child = parent + "/" + kMixedSubs[s];
+        CHECK(mkdir(parent.c_str(), 0755) == 0);
+        CHECK(mkdir(child.c_str(), 0755) == 0);
+    }
+    const bool caseSensitive = access((rootDir + "/" + kUpperFolders[0]).c_str(), F_OK) != 0;
+
+    const int kWorkers = 4;
+    pthread_t threads[kWorkers];
+    ConcurrentArgs args[kWorkers];
+    for (int w = 0; w < kWorkers; w++) {
+        args[w].rootDir = rootDir;
+        args[w].workerId = w;
+        args[w].caseSensitive = caseSensitive;
+        args[w].errorCount = 0;
+        CHECK(pthread_create(&threads[w], NULL, RunConcurrentResolves, &args[w]) == 0);
+    }
+    for (int w = 0; w < kWorkers; w++) {
+        pthread_join(threads[w], NULL);
+        CHECK(args[w].errorCount == 0);
+    }
+
+    for (int w = 0; w < kWorkers; w++) {
+        for (int i = 0; i < 120; i += 3) {
+            int slot = (w + i) % 4;
+            char path[256];
+            snprintf(path, sizeof(path), "%s/%s/%s/file_%d_%d.dat",
+                     rootDir.c_str(), kMixedFolders[slot], kMixedSubs[slot], w, i);
+            unlink(path);
+        }
+    }
+    for (int s = 0; s < 4; s++) {
+        std::string parent = rootDir + "/" + kMixedFolders[s];
+        std::string child = parent + "/" + kMixedSubs[s];
+        rmdir(child.c_str());
+        rmdir(parent.c_str());
+    }
+}
 
 }  // namespace
 
@@ -247,6 +357,7 @@ int main()
 
     CHECK(gtasa_chdir(rootDir.c_str()) == 0);
     CheckBrokenAudioFiles(audioDir);
+    CheckConcurrentCacheAccess(rootDir);
 
     CHECK(chdir(originalCwd) == 0);
     unlink((galleryDir + "/gallery1.jpg").c_str());

@@ -46,6 +46,9 @@
 #endif
 #include "../Control/entryexits.h"
 #include "../SaveLoad/GenericGameStorage.h"
+#ifdef PLATFORM_3DS
+#include "../SaveLoad/pcsave.h"
+#endif
 #include "../FrontEnd/loadingscreen.h"
 #include "../Pipes/PC_PlantsMgr.h"
 #include "Pools.h"
@@ -564,6 +567,12 @@ void CGame::InitialiseWhenRestarting()
                     return;
                 if (bWrongVersion)
                     FrontEndMenuManager.MessageScreen("FES_LOC", true, false);
+#ifdef PLATFORM_3DS
+                else if (PcSaveHelper.GetErrorCode() == LOAD_NOT_SUCCESS_OPEN_ERR ||
+                         PcSaveHelper.GetErrorCode() == LOAD_NOT_SUCCESS_READ_ERR ||
+                         PcSaveHelper.GetErrorCode() == LOAD_NOT_SUCCESS_CLOSE_ERR)
+                    FrontEndMenuManager.MessageScreen("3DS_LRD", true, false);
+#endif
                 else
                     FrontEndMenuManager.MessageScreen("FED_LFL", true, false);
             }

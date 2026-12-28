@@ -4,6 +4,11 @@
 
 #include <dirent.h>
 #include <errno.h>
+#ifdef __3DS__
+#include <3ds.h>
+#else
+#include <pthread.h>
+#endif
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -113,6 +118,27 @@ MatchedFolder matchedFolders[MAX_CACHED_DIRECTORIES];
 size_t matchedFolderCount;
 // Last absolute folder entered via chdir; empty forces the next chdir to run.
 char currentFolder[MAX_CACHED_PATH_LENGTH];
+
+#ifdef __3DS__
+// Zero-initialized BSS backs libctru LightLock across worker threads.
+LightLock pathCacheLock;
+struct PathCacheLock {
+    PathCacheLock() { LightLock_Lock(&pathCacheLock); }
+    ~PathCacheLock() { LightLock_Unlock(&pathCacheLock); }
+private:
+    PathCacheLock(const PathCacheLock &);
+    PathCacheLock &operator=(const PathCacheLock &);
+};
+#else
+pthread_mutex_t pathCacheLock = PTHREAD_MUTEX_INITIALIZER;
+struct PathCacheLock {
+    PathCacheLock() { pthread_mutex_lock(&pathCacheLock); }
+    ~PathCacheLock() { pthread_mutex_unlock(&pathCacheLock); }
+private:
+    PathCacheLock(const PathCacheLock &);
+    PathCacheLock &operator=(const PathCacheLock &);
+};
+#endif
 
 uint32_t CaseFoldHash(const char *text)
 {
@@ -290,11 +316,12 @@ DirectoryCache *CacheDirectory(const char *folder)
         return NULL;
     }
     if (!dir) {
-        cached = &directoryCache[directoryCacheSize++];
+        cached = &directoryCache[directoryCacheSize];
         cached->pathHash = keyHash;
         cached->pathOffset = pathOffset;
         cached->firstEntry = (uint16_t)directoryEntryCount;
         cached->entryCount = 0;
+        directoryCacheSize++;
         return cached;
     }
 
@@ -314,12 +341,13 @@ DirectoryCache *CacheDirectory(const char *folder)
     }
     closedir(dir);
 
-    cached = &directoryCache[directoryCacheSize++];
+    cached = &directoryCache[directoryCacheSize];
     cached->pathHash = keyHash;
     cached->pathOffset = pathOffset;
     cached->firstEntry = (uint16_t)first;
     cached->entryCount = (uint16_t)newEntries;
     directoryEntryCount += newEntries;
+    directoryCacheSize++;
     return cached;
 }
 
@@ -374,10 +402,11 @@ void StoreMatchedFolder(const char *key, uint32_t keyHash, const char *resolved)
         pathArenaUsed = savedArena;
         return;
     }
-    MatchedFolder &slot = matchedFolders[matchedFolderCount++];
+    MatchedFolder &slot = matchedFolders[matchedFolderCount];
     slot.keyHash = keyHash;
     slot.keyOffset = keyOffset;
     slot.resolvedOffset = resolvedOffset;
+    matchedFolderCount++;
 }
 
 void MakeDirectory(const char *path)
@@ -387,9 +416,8 @@ void MakeDirectory(const char *path)
     mkdir(native, 0755);
 }
 
-// A normalized path's components matched by case
-// - callers have found the path as given missing
-void ResolveComponentsTo(const char *text, char *out, size_t outSize)
+// Resolve normalized path components by case while caller holds pathCacheLock.
+void ResolveComponentsToUnlocked(const char *text, char *out, size_t outSize)
 {
     out[0] = '\0';
     size_t textLen = strlen(text);
@@ -444,6 +472,23 @@ void ResolveComponentsTo(const char *text, char *out, size_t outSize)
     }
 }
 
+void ResolveComponentsTo(const char *text, char *out, size_t outSize)
+{
+    PathCacheLock lock;
+    ResolveComponentsToUnlocked(text, out, outSize);
+}
+
+void ResolvePathToUnlocked(const char *path, char *out, size_t outSize)
+{
+    char text[MAX_CACHED_PATH_LENGTH];
+    NormalizePathTo(path, text, sizeof(text));
+    if (text[0] == '\0' || access(text, F_OK) == 0) {
+        CopyStringBounded(out, outSize, text, strlen(text));
+        return;
+    }
+    ResolveComponentsToUnlocked(text, out, outSize);
+}
+
 void ResolvePathTo(const char *path, char *out, size_t outSize)
 {
     char text[MAX_CACHED_PATH_LENGTH];
@@ -486,6 +531,7 @@ bool UserFileMayExist(const char *path)
     const char *name = UserFileName(path);
     if (!name)
         return true;
+    PathCacheLock lock;
     if (userListing == 0) {
         userListing = -1;
         if (DIR *dir = opendir(USER_DIRECTORY)) {
@@ -526,7 +572,12 @@ bool UserFileExists(const char *path)
 {
     if (!UserFileMayExist(path))
         return false;
-    if (userListing == 1 && UserFileName(path))
+    bool listed = false;
+    {
+        PathCacheLock lock;
+        listed = userListing == 1;
+    }
+    if (listed && UserFileName(path))
         return true;
     return access(path, F_OK) == 0;
 }
@@ -591,12 +642,18 @@ const char *PortUserDirectory()
 bool PortSelectDataDirectory(int *, char **)
 {
     // Clear cached working folder so the next chdir refreshes it.
-    currentFolder[0] = '\0';
+    {
+        PathCacheLock lock;
+        currentFolder[0] = '\0';
+    }
     if (chdir(DATA_DIRECTORY) != 0) {
         PortDiagFailure("data chdir", DATA_DIRECTORY, errno);
         return false;
     }
-    CopyStringBounded(currentFolder, sizeof(currentFolder), DATA_DIRECTORY, strlen(DATA_DIRECTORY));
+    {
+        PathCacheLock lock;
+        CopyStringBounded(currentFolder, sizeof(currentFolder), DATA_DIRECTORY, strlen(DATA_DIRECTORY));
+    }
     bool imageReady = FoundReadable("models\\gta3.img");
     if (!imageReady)
         PortDiagFailure("data access", "models\\gta3.img", errno);
@@ -659,6 +716,7 @@ extern "C" int gtasa_chdir(const char *path)
 {
     char folder[MAX_CACHED_PATH_LENGTH];
     NormalizePathTo(path, folder, sizeof(folder));
+    PathCacheLock lock;
     if (AbsolutePath(folder) && strcmp(folder, currentFolder) == 0)
         return 0;
     currentFolder[0] = '\0';
@@ -668,7 +726,7 @@ extern "C" int gtasa_chdir(const char *path)
         return 0;
     }
     char resolved[MAX_CACHED_PATH_LENGTH];
-    ResolvePathTo(path, resolved, sizeof(resolved));
+    ResolvePathToUnlocked(path, resolved, sizeof(resolved));
     currentFolder[0] = '\0';
     if (chdir(resolved) == 0) {
         if (AbsolutePath(resolved))

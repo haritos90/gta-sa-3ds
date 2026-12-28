@@ -2780,11 +2780,15 @@ void DrawCheatsKeyboardView()
     // Top recessed input and feedback strip.
     const PortBottomRect &bar = layout.inputBar;
     const bool invalidStatus = statusVisible && state.status == PORT_CHEAT_KB_STATUS_INVALID;
+    const bool unavailableStatus = statusVisible && state.status == PORT_CHEAT_KB_STATUS_UNAVAILABLE;
     CRGBA wellBg = COL_KB_WELL_BG;
     CRGBA wellBorder = readyToSubmit ? COL_GOLD : COL_MENU_STEEL;
     if (invalidStatus) {
         wellBg = COL_KB_ERR_BG;
         wellBorder = COL_KB_ERR_EDGE;
+    } else if (unavailableStatus) {
+        wellBg = COL_WARN_BG;
+        wellBorder = COL_GOLD;
     } else if (state.inputLen == 0 && statusVisible) {
         if (state.status == PORT_CHEAT_KB_STATUS_ACTIVATED) {
             wellBg = COL_KB_OK_BG;
@@ -2799,6 +2803,9 @@ void DrawCheatsKeyboardView()
     if (state.inputLen > 0 && invalidStatus) {
         PrintPickerAscii(bar.x1 - 7, bar.y0 + 11, PORT_PICKER_FONT_TILE_COMPACT_SX, PORT_PICKER_FONT_TILE_COMPACT_SY,
                          FO_RIGHT, COL_KB_ERR_TXT, "INVALID CHEAT", 92);
+    } else if (state.inputLen > 0 && unavailableStatus) {
+        PrintPickerAscii(bar.x1 - 7, bar.y0 + 11, PORT_PICKER_FONT_TILE_COMPACT_SX, PORT_PICKER_FONT_TILE_COMPACT_SY,
+                         FO_RIGHT, COL_WARN_TXT, "NOT NOW", 92);
     } else {
         char countBuf[16];
         snprintf(countBuf, sizeof(countBuf), "%d/%d", state.inputLen, PORT_CHEAT_KB_MAX_INPUT);
@@ -2809,8 +2816,9 @@ void DrawCheatsKeyboardView()
     if (state.inputLen > 0) {
         float textSx = 0.36f;
         float textSy = 0.72f;
-        const int rightReserve = invalidStatus ? 110 : 58;
-        const int caretLimit = invalidStatus ? 98 : 46;
+        const bool showWarnBadge = invalidStatus || unavailableStatus;
+        const int rightReserve = showWarnBadge ? 110 : 58;
+        const int caretLimit = showWarnBadge ? 98 : 46;
         const float maxCodeW = (float)(bar.x1 - bar.x0 - rightReserve);
         char codeGxt[64];
         AsciiToGxtChar(state.input, codeGxt);
@@ -2834,6 +2842,9 @@ void DrawCheatsKeyboardView()
         CRGBA msgCol = COL_KB_OK_TXT;
         if (state.status == PORT_CHEAT_KB_STATUS_DEACTIVATED) {
             msg = "CHEAT DEACTIVATED";
+            msgCol = COL_WARN_TXT;
+        } else if (state.status == PORT_CHEAT_KB_STATUS_UNAVAILABLE) {
+            msg = "NOT POSSIBLE NOW";
             msgCol = COL_WARN_TXT;
         } else if (state.status == PORT_CHEAT_KB_STATUS_INVALID) {
             msg = "INVALID CHEAT";
