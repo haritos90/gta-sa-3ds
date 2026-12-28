@@ -3049,6 +3049,13 @@ static Vec3 SaToDioramaDir(const Vec3 &saDir, float yawDeg) {
   return Vec3Normalize(Vec3Make(rx, rz, -ry));
 }
 
+struct ScenePointLight {
+  Vec3 pos;
+  float r, g, b;
+  float radius;
+  float intensity;
+};
+
 static void BakeLitVertexColor(const Vec3 &n3ds,
                                uint8_t baseR,
                                uint8_t baseG,
@@ -3059,15 +3066,18 @@ static void BakeLitVertexColor(const Vec3 &n3ds,
                                uint8_t *outG,
                                uint8_t *outB,
                                uint8_t *outA) {
-  Vec3 sunDir = Vec3Normalize(Vec3Make(0.45f, 0.72f, 0.52f));
-  Vec3 fillDir = Vec3Normalize(Vec3Make(-0.60f, 0.25f, 0.75f));
+  // Three-point Los Santos golden-hour lighting keeps both sides and dark outfits legible.
+  Vec3 keyDir = Vec3Normalize(Vec3Make(0.18f, 0.72f, 0.67f));
+  Vec3 warmFillDir = Vec3Normalize(Vec3Make(-0.68f, 0.34f, 0.65f));
+  Vec3 coolFillDir = Vec3Normalize(Vec3Make(0.68f, 0.30f, 0.67f));
   float hemi = 0.5f + 0.5f * ClampF(n3ds.y, -1.0f, 1.0f);
-  float ndotl = ClampF(Vec3Dot(n3ds, sunDir), 0.0f, 1.0f);
-  float fill = ClampF(Vec3Dot(n3ds, fillDir), 0.0f, 1.0f);
+  float ndotk = ClampF(Vec3Dot(n3ds, keyDir), 0.0f, 1.0f);
+  float wfill = ClampF(Vec3Dot(n3ds, warmFillDir), 0.0f, 1.0f);
+  float cfill = ClampF(Vec3Dot(n3ds, coolFillDir), 0.0f, 1.0f);
 
-  float lr = (0.28f + 0.28f * hemi) + 0.64f * ndotl + 0.18f * fill;
-  float lg = (0.25f + 0.27f * hemi) + 0.59f * ndotl + 0.17f * fill;
-  float lb = (0.23f + 0.26f * hemi) + 0.51f * ndotl + 0.20f * fill;
+  float lr = (0.40f + 0.24f * hemi) + 0.54f * ndotk + 0.24f * wfill + 0.16f * cfill;
+  float lg = (0.37f + 0.23f * hemi) + 0.50f * ndotk + 0.20f * wfill + 0.16f * cfill;
+  float lb = (0.35f + 0.22f * hemi) + 0.43f * ndotk + 0.15f * wfill + 0.22f * cfill;
 
   float br = static_cast<float>(baseR);
   float bg = static_cast<float>(baseG);
@@ -3075,20 +3085,50 @@ static void BakeLitVertexColor(const Vec3 &n3ds,
   float spec = 0.0f;
   if (glossyPaint) {
     // Lift very dark car paint slightly so body contours stay legible in 3D.
-    if (br < 32.0f && bg < 32.0f && bb < 36.0f) {
-      br = 34.0f;
-      bg = 36.0f;
-      bb = 42.0f;
+    if (br < 36.0f && bg < 36.0f && bb < 40.0f) {
+      br = 38.0f;
+      bg = 40.0f;
+      bb = 46.0f;
     }
-    Vec3 halfVec = Vec3Normalize(Vec3Make(0.32f, 0.56f, 0.77f));
+    Vec3 halfVec = Vec3Normalize(Vec3Make(0.16f, 0.54f, 0.83f));
     float ndoth = ClampF(Vec3Dot(n3ds, halfVec), 0.0f, 1.0f);
-    spec = powf(ndoth, 10.0f) * 52.0f;
+    spec = powf(ndoth, 11.0f) * 64.0f;
   }
 
-  *outR = FloatToU8(br * ClampF(lr, 0.24f, 1.18f) + spec);
-  *outG = FloatToU8(bg * ClampF(lg, 0.24f, 1.18f) + spec * 0.96f);
-  *outB = FloatToU8(bb * ClampF(lb, 0.24f, 1.18f) + spec * 0.90f);
+  *outR = FloatToU8(br * ClampF(lr, 0.38f, 1.24f) + spec);
+  *outG = FloatToU8(bg * ClampF(lg, 0.38f, 1.24f) + spec * 0.95f);
+  *outB = FloatToU8(bb * ClampF(lb, 0.38f, 1.24f) + spec * 0.86f);
   *outA = baseA;
+}
+
+// Build a procedural 32x32 RGBA4 radial 8-spike muzzle flash starburst texture.
+static void BuildMuzzleFlashTexture(PortBannerAssetTexture *outTex) {
+  const uint16_t dim = 32u;
+  outTex->name = "fx_muzzle32";
+  outTex->width = dim;
+  outTex->height = dim;
+  outTex->formatHint = PORT_BANNER_ASSET_TEX_RGBA4;
+  outTex->rgba.assign(static_cast<size_t>(dim) * dim * 4u, 0u);
+  for (uint16_t y = 0; y < dim; ++y) {
+    float ny = (static_cast<float>(y) + 0.5f) / static_cast<float>(dim) * 2.0f - 1.0f;
+    for (uint16_t x = 0; x < dim; ++x) {
+      float nx = (static_cast<float>(x) + 0.5f) / static_cast<float>(dim) * 2.0f - 1.0f;
+      float r = sqrtf(nx * nx + ny * ny);
+      float ang = atan2f(ny, nx);
+      float spikes = 0.55f + 0.45f * powf(fabsf(cosf(4.0f * ang)), 3.0f);
+      float glow = ClampF(1.0f - r / 0.98f, 0.0f, 1.0f);
+      float core = ClampF(1.0f - r / 0.38f, 0.0f, 1.0f);
+      float alpha = ClampF(glow * glow * spikes + core * 0.95f, 0.0f, 1.0f);
+      float red = 255.0f;
+      float grn = ClampF(145.0f + 110.0f * (core + glow * 0.45f), 0.0f, 255.0f);
+      float blu = ClampF(32.0f + 223.0f * core * core, 0.0f, 255.0f);
+      size_t off = (static_cast<size_t>(y) * dim + x) * 4u;
+      outTex->rgba[off + 0u] = FloatToU8(red);
+      outTex->rgba[off + 1u] = FloatToU8(grn);
+      outTex->rgba[off + 2u] = FloatToU8(blu);
+      outTex->rgba[off + 3u] = FloatToU8(alpha * 255.0f);
+    }
+  }
 }
 
 static bool IsMagicRgb(const DffMaterial &m, uint8_t r, uint8_t g, uint8_t b) {
@@ -3102,7 +3142,8 @@ class DioramaBuilder {
                  PortBannerExtractedScene *scene)
       : gameRoot_(gameRoot),
         scene_(scene),
-        whiteTexIdx_(-1) {
+        whiteTexIdx_(-1),
+        muzzleTexIdx_(-1) {
     *scene_ = PortBannerExtractedScene();
     scene_->preset = preset;
   }
@@ -3136,7 +3177,7 @@ class DioramaBuilder {
       return false;
     }
 
-    // Reserve slot 0 for a compact 8x8 solid white fallback texture.
+    // Reserve slot 0 for 8x8 solid white and slot 1 for 32x32 muzzle starburst.
     PortBannerAssetTexture whiteTex;
     whiteTex.name = "white8x8";
     whiteTex.width = 8u;
@@ -3145,10 +3186,102 @@ class DioramaBuilder {
     whiteTex.formatHint = PORT_BANNER_ASSET_TEX_RGB565;
     whiteTexIdx_ = static_cast<int32_t>(scene_->textures.size());
     scene_->textures.push_back(whiteTex);
+
+    PortBannerAssetTexture muzzleTex;
+    BuildMuzzleFlashTexture(&muzzleTex);
+    muzzleTexIdx_ = static_cast<int32_t>(scene_->textures.size());
+    scene_->textures.push_back(muzzleTex);
     return true;
   }
 
   const CarcolsPalette &Carcols() const { return carcols_; }
+
+  void AddPointLight(const Vec3 &pos, float r, float g, float b, float radius,
+                     float intensity) {
+    ScenePointLight light;
+    light.pos = pos;
+    light.r = r;
+    light.g = g;
+    light.b = b;
+    light.radius = radius;
+    light.intensity = intensity;
+    pointLights_.push_back(light);
+  }
+
+  void AddGlowOrb(const Vec3 &pos, float halfSize, uint8_t r, uint8_t g,
+                  uint8_t b, uint8_t a) {
+    if (muzzleTexIdx_ < 0) return;
+    MatBucketKey fxKey = {muzzleTexIdx_, true, true, true};
+    size_t fxMesh = GetOrCreateMesh(fxKey, "fx_glow", false);
+    // Emit two crossed translucent glow quads visible from front and side angles.
+    EmitQuad(fxMesh,
+             MakeV(pos.x - halfSize, pos.y - halfSize, pos.z, r, g, b, a, 0.0f, 0.0f),
+             MakeV(pos.x + halfSize, pos.y - halfSize, pos.z, r, g, b, a, 1.0f, 0.0f),
+             MakeV(pos.x + halfSize, pos.y + halfSize, pos.z, r, g, b, a, 1.0f, 1.0f),
+             MakeV(pos.x - halfSize, pos.y + halfSize, pos.z, r, g, b, a, 0.0f, 1.0f));
+    EmitQuad(fxMesh,
+             MakeV(pos.x, pos.y - halfSize, pos.z - halfSize, r, g, b, a, 0.0f, 0.0f),
+             MakeV(pos.x, pos.y - halfSize, pos.z + halfSize, r, g, b, a, 1.0f, 0.0f),
+             MakeV(pos.x, pos.y + halfSize, pos.z + halfSize, r, g, b, a, 1.0f, 1.0f),
+             MakeV(pos.x, pos.y + halfSize, pos.z - halfSize, r, g, b, a, 0.0f, 1.0f));
+  }
+
+  void AddMuzzleFlashAndTracer(const Vec3 &muzzlePos, const Vec3 &aimDir,
+                               float tracerLength) {
+    Vec3 dir = Vec3Normalize(aimDir);
+    if (Vec3Dot(dir, dir) < 0.01f) dir = Vec3Make(1.0f, 0.0f, 0.0f);
+
+    // Bake bright warm gunfire point illumination onto nearby peds, cars, and asphalt.
+    AddPointLight(muzzlePos, 1.00f, 0.66f, 0.20f, 6.4f, 1.55f);
+
+    // Three intersecting starburst planes keep the flash vivid in stereoscopic 3D.
+    if (muzzleTexIdx_ >= 0) {
+      MatBucketKey fxKey = {muzzleTexIdx_, true, true, true};
+      size_t fxMesh = GetOrCreateMesh(fxKey, "fx_muzzle", false);
+      const float hs = 1.18f;
+      EmitQuad(fxMesh,
+               MakeV(muzzlePos.x - hs, muzzlePos.y - hs, muzzlePos.z, 255, 248, 208, 255, 0.0f, 0.0f),
+               MakeV(muzzlePos.x + hs, muzzlePos.y - hs, muzzlePos.z, 255, 248, 208, 255, 1.0f, 0.0f),
+               MakeV(muzzlePos.x + hs, muzzlePos.y + hs, muzzlePos.z, 255, 248, 208, 255, 1.0f, 1.0f),
+               MakeV(muzzlePos.x - hs, muzzlePos.y + hs, muzzlePos.z, 255, 248, 208, 255, 0.0f, 1.0f));
+      EmitQuad(fxMesh,
+               MakeV(muzzlePos.x - hs, muzzlePos.y, muzzlePos.z - hs, 255, 232, 172, 235, 0.0f, 0.0f),
+               MakeV(muzzlePos.x + hs, muzzlePos.y, muzzlePos.z - hs, 255, 232, 172, 235, 1.0f, 0.0f),
+               MakeV(muzzlePos.x + hs, muzzlePos.y, muzzlePos.z + hs, 255, 232, 172, 235, 1.0f, 1.0f),
+               MakeV(muzzlePos.x - hs, muzzlePos.y, muzzlePos.z + hs, 255, 232, 172, 235, 0.0f, 1.0f));
+      EmitQuad(fxMesh,
+               MakeV(muzzlePos.x, muzzlePos.y - hs, muzzlePos.z - hs, 255, 236, 180, 235, 0.0f, 0.0f),
+               MakeV(muzzlePos.x, muzzlePos.y - hs, muzzlePos.z + hs, 255, 236, 180, 235, 1.0f, 0.0f),
+               MakeV(muzzlePos.x, muzzlePos.y + hs, muzzlePos.z + hs, 255, 236, 180, 235, 1.0f, 1.0f),
+               MakeV(muzzlePos.x, muzzlePos.y + hs, muzzlePos.z - hs, 255, 236, 180, 235, 0.0f, 1.0f));
+    }
+
+    // Tapered crossed-ribbon bullet tracer streaking toward the opposing side.
+    if (tracerLength > 0.3f) {
+      MatBucketKey trKey = {whiteTexIdx_, true, true, true};
+      size_t trMesh = GetOrCreateMesh(trKey, "fx_tracer", false);
+      Vec3 up = Vec3Make(0.0f, 1.0f, 0.0f);
+      Vec3 side = Vec3Normalize(Vec3Cross(dir, up));
+      if (Vec3Dot(side, side) < 0.01f) side = Vec3Make(0.0f, 0.0f, 1.0f);
+      Vec3 p0 = Vec3Make(muzzlePos.x + dir.x * 0.25f, muzzlePos.y + dir.y * 0.25f,
+                         muzzlePos.z + dir.z * 0.25f);
+      Vec3 p1 = Vec3Make(muzzlePos.x + dir.x * tracerLength,
+                         muzzlePos.y + dir.y * tracerLength,
+                         muzzlePos.z + dir.z * tracerLength);
+      const float r0 = 0.09f;
+      const float r1 = 0.025f;
+      EmitQuad(trMesh,
+               MakeV(p0.x, p0.y - r0, p0.z, 255, 246, 192, 230, 0.5f, 0.5f),
+               MakeV(p1.x, p1.y - r1, p1.z, 255, 178, 56, 35, 0.5f, 0.5f),
+               MakeV(p1.x, p1.y + r1, p1.z, 255, 178, 56, 35, 0.5f, 0.5f),
+               MakeV(p0.x, p0.y + r0, p0.z, 255, 246, 192, 230, 0.5f, 0.5f));
+      EmitQuad(trMesh,
+               MakeV(p0.x - side.x * r0, p0.y, p0.z - side.z * r0, 255, 246, 192, 210, 0.5f, 0.5f),
+               MakeV(p1.x - side.x * r1, p1.y, p1.z - side.z * r1, 255, 178, 56, 35, 0.5f, 0.5f),
+               MakeV(p1.x + side.x * r1, p1.y, p1.z + side.z * r1, 255, 178, 56, 35, 0.5f, 0.5f),
+               MakeV(p0.x + side.x * r0, p0.y, p0.z + side.z * r0, 255, 246, 192, 210, 0.5f, 0.5f));
+    }
+  }
 
   bool AddBackdropCard(const char *const *preferredNames, size_t count) {
     const TxdEntryRef *entry = NULL;
@@ -3156,25 +3289,36 @@ class DioramaBuilder {
       entry = loadscsTxd_.FindByName(ToLowerAscii(preferredNames[i]));
       if (entry) break;
     }
-    if (!entry) entry = loadscsTxd_.FindByName("loadsc0");
+    // Prefer full-bleed loadsc artwork over the legal-text loadsc0 screen.
+    if (!entry) entry = loadscsTxd_.FindByName("loadsc2");
+    if (!entry) entry = loadscsTxd_.FindByName("loadsc7");
+    if (!entry) entry = loadscsTxd_.FindByName("loadsc1");
     if (!entry) entry = loadscsTxd_.FindByName("loadsc8");
+    if (!entry) entry = loadscsTxd_.FindByName("loadsc0");
     if (!entry) entry = loadscsTxd_.FirstEntry();
 
     int32_t texIdx = whiteTexIdx_;
     if (entry && scene_->textures.size() < PORT_BANNER_MAX_SCENE_TEXTURES) {
       PortBannerAssetTexture tex;
       bool usedPs2 = false;
-      if (loadscsTxd_.DecodeEntry(*entry, 128u, 64u, false, NULL, &tex.width,
+      // Crop loadsc0 to the upper cover mosaic (omitting legal disclaimer text),
+      // and crop full-bleed loadsc artwork to a crisp 256x128 upper frame.
+      static const uint32_t kLoadsc0MosaicCrop[4] = {46u, 14u, 420u, 254u};
+      static const uint32_t kArtWideCrop[4] = {0u, 0u, 512u, 456u};
+      const uint32_t *cropBox = (entry->lowerName == "loadsc0")
+                                    ? kLoadsc0MosaicCrop
+                                    : kArtWideCrop;
+      if (loadscsTxd_.DecodeEntry(*entry, 256u, 128u, true, cropBox, &tex.width,
                                   &tex.height, &tex.rgba, &usedPs2)) {
         if (usedPs2) scene_->usedPs2Fallback = true;
-        // Force backdrop dimensions to 128x64 and opaque RGB565.
-        if (tex.width != 128u || tex.height != 64u) {
+        // Force sharp 256x128 RGB565 backdrop card (64 KiB).
+        if (tex.width != 256u || tex.height != 128u) {
           std::vector<uint8_t> resized;
           AreaScaleRgba(tex.rgba.data(), tex.width, tex.height, 0, 0, tex.width,
-                        tex.height, 128u, 64u, &resized);
+                        tex.height, 256u, 128u, &resized);
           tex.rgba.swap(resized);
-          tex.width = 128u;
-          tex.height = 64u;
+          tex.width = 256u;
+          tex.height = 128u;
         }
         for (size_t i = 3; i < tex.rgba.size(); i += 4) tex.rgba[i] = 255u;
         tex.name = "backdrop_" + entry->lowerName;
@@ -3185,44 +3329,44 @@ class DioramaBuilder {
     }
 
     const float hw = 11.6f;
-    const float hh = 5.1f;
-    const float cy = 0.45f;
-    const float zFront = -3.65f;
-    const float zBack = -3.95f;
+    const float hh = 5.10f;
+    const float cy = 0.85f;
+    const float zFront = -3.75f;
+    const float zBack = -4.02f;
 
     MatBucketKey artKey = {texIdx, false, false, true};
-    size_t artMesh = GetOrCreateMesh(artKey, "backdrop_art");
-    // Front (+Z) and back (-Z, un-mirrored U) art card faces.
+    size_t artMesh = GetOrCreateMesh(artKey, "backdrop_art", false);
+    // Front (+Z) and back (-Z, un-mirrored U) full-bleed art card faces.
     EmitQuad(artMesh,
-             MakeV(-hw, cy - hh, zFront, 236, 232, 224, 255, 0.0f, 0.0f),
-             MakeV(hw, cy - hh, zFront, 236, 232, 224, 255, 1.0f, 0.0f),
-             MakeV(hw, cy + hh, zFront, 252, 248, 240, 255, 1.0f, 1.0f),
-             MakeV(-hw, cy + hh, zFront, 252, 248, 240, 255, 0.0f, 1.0f));
+             MakeV(-hw, cy - hh, zFront, 242, 240, 236, 255, 0.0f, 0.0f),
+             MakeV(hw, cy - hh, zFront, 242, 240, 236, 255, 1.0f, 0.0f),
+             MakeV(hw, cy + hh, zFront, 255, 254, 250, 255, 1.0f, 1.0f),
+             MakeV(-hw, cy + hh, zFront, 255, 254, 250, 255, 0.0f, 1.0f));
     EmitQuad(artMesh,
-             MakeV(hw, cy - hh, zBack, 236, 232, 224, 255, 0.0f, 0.0f),
-             MakeV(-hw, cy - hh, zBack, 236, 232, 224, 255, 1.0f, 0.0f),
-             MakeV(-hw, cy + hh, zBack, 252, 248, 240, 255, 1.0f, 1.0f),
-             MakeV(hw, cy + hh, zBack, 252, 248, 240, 255, 0.0f, 1.0f));
+             MakeV(hw, cy - hh, zBack, 242, 240, 236, 255, 0.0f, 0.0f),
+             MakeV(-hw, cy - hh, zBack, 242, 240, 236, 255, 1.0f, 0.0f),
+             MakeV(-hw, cy + hh, zBack, 255, 254, 250, 255, 1.0f, 1.0f),
+             MakeV(hw, cy + hh, zBack, 255, 254, 250, 255, 0.0f, 1.0f));
 
-    // Subtle dark metallic border rim enclosing the rear art card.
+    // Sleek dark-gold border frame flush with the asphalt road base.
     MatBucketKey rimKey = {whiteTexIdx_, false, false, true};
-    size_t rimMesh = GetOrCreateMesh(rimKey, "backdrop_frame");
-    const float bw = hw + 0.34f;
-    const float bh = hh + 0.34f;
-    EmitBox(rimMesh, -bw, bw, cy + hh, cy + bh, zBack - 0.05f, zFront + 0.06f,
-            42, 40, 48);
-    EmitBox(rimMesh, -bw, bw, cy - bh, cy - hh, zBack - 0.05f, zFront + 0.06f,
-            26, 24, 30);
-    EmitBox(rimMesh, -bw, -hw, cy - hh, cy + hh, zBack - 0.05f, zFront + 0.06f,
+    size_t rimMesh = GetOrCreateMesh(rimKey, "backdrop_frame", false);
+    const float bw = hw + 0.24f;
+    const float bh = hh + 0.24f;
+    EmitBox(rimMesh, -bw, bw, cy + hh, cy + bh, zBack - 0.04f, zFront + 0.05f,
+            172, 144, 78);
+    EmitBox(rimMesh, -bw, bw, cy - bh, cy - hh, zBack - 0.04f, zFront + 0.05f,
             34, 32, 38);
-    EmitBox(rimMesh, hw, bw, cy - hh, cy + hh, zBack - 0.05f, zFront + 0.06f,
-            34, 32, 38);
+    EmitBox(rimMesh, -bw, -hw, cy - hh, cy + hh, zBack - 0.04f, zFront + 0.05f,
+            62, 56, 48);
+    EmitBox(rimMesh, hw, bw, cy - hh, cy + hh, zBack - 0.04f, zFront + 0.05f,
+            62, 56, 48);
     return texIdx != whiteTexIdx_;
   }
 
   void AddGroundPlinth(bool turntable) {
     MatBucketKey key = {whiteTexIdx_, false, false, true};
-    size_t meshIdx = GetOrCreateMesh(key, turntable ? "plinth" : "asphalt_road");
+    size_t meshIdx = GetOrCreateMesh(key, turntable ? "plinth" : "asphalt_road", !turntable);
     if (turntable) {
       const int segs = 16;
       const float rTopX = 7.8f;
@@ -3238,29 +3382,67 @@ class DioramaBuilder {
         float c0 = cosf(a0), s0 = sinf(a0);
         float c1 = cosf(a1), s1 = sinf(a1);
         EmitTri(meshIdx,
-                MakeV(0.0f, yTop, cz, 56, 56, 62, 255, 0.5f, 0.5f),
-                MakeV(rTopX * c1, yTop, cz + rTopZ * s1, 42, 42, 48, 255, 0.5f, 0.5f),
-                MakeV(rTopX * c0, yTop, cz + rTopZ * s0, 42, 42, 48, 255, 0.5f, 0.5f));
+                MakeV(0.0f, yTop, cz, 66, 66, 74, 255, 0.5f, 0.5f),
+                MakeV(rTopX * c1, yTop, cz + rTopZ * s1, 48, 48, 56, 255, 0.5f, 0.5f),
+                MakeV(rTopX * c0, yTop, cz + rTopZ * s0, 48, 48, 56, 255, 0.5f, 0.5f));
         EmitTri(meshIdx,
-                MakeV(0.0f, yBot, cz, 24, 24, 28, 255, 0.5f, 0.5f),
-                MakeV(rBotX * c0, yBot, cz + rBotZ * s0, 24, 24, 28, 255, 0.5f, 0.5f),
-                MakeV(rBotX * c1, yBot, cz + rBotZ * s1, 24, 24, 28, 255, 0.5f, 0.5f));
+                MakeV(0.0f, yBot, cz, 26, 26, 32, 255, 0.5f, 0.5f),
+                MakeV(rBotX * c0, yBot, cz + rBotZ * s0, 26, 26, 32, 255, 0.5f, 0.5f),
+                MakeV(rBotX * c1, yBot, cz + rBotZ * s1, 26, 26, 32, 255, 0.5f, 0.5f));
         EmitQuad(meshIdx,
-                 MakeV(rBotX * c0, yBot, cz + rBotZ * s0, 140, 108, 52, 255, 0.5f, 0.5f),
-                 MakeV(rTopX * c0, yTop, cz + rTopZ * s0, 212, 174, 96, 255, 0.5f, 0.5f),
-                 MakeV(rTopX * c1, yTop, cz + rTopZ * s1, 212, 174, 96, 255, 0.5f, 0.5f),
-                 MakeV(rBotX * c1, yBot, cz + rBotZ * s1, 140, 108, 52, 255, 0.5f, 0.5f));
+                 MakeV(rBotX * c0, yBot, cz + rBotZ * s0, 152, 118, 56, 255, 0.5f, 0.5f),
+                 MakeV(rTopX * c0, yTop, cz + rTopZ * s0, 224, 186, 104, 255, 0.5f, 0.5f),
+                 MakeV(rTopX * c1, yTop, cz + rTopZ * s1, 224, 186, 104, 255, 0.5f, 0.5f),
+                 MakeV(rBotX * c1, yBot, cz + rBotZ * s1, 152, 118, 56, 255, 0.5f, 0.5f));
       }
       return;
     }
 
-    // Grounded asphalt street base strip with subtle Los Santos road markings.
-    EmitBox(meshIdx, -11.4f, 11.4f, -4.28f, -3.85f, -3.25f, 3.85f, 44, 44, 48);
-    EmitBox(meshIdx, -11.4f, 11.4f, -3.85f, -3.82f, 3.45f, 3.85f, 92, 90, 86);
+    // Subdivided asphalt top surface lets gunfire and headlights cast smooth glow pools.
+    const float xMin = -11.6f, xMax = 11.6f;
+    const float zMin = -3.60f, zMax = 3.95f;
+    const float yTop = -3.85f, yBot = -4.28f;
+    const int nx = 18;
+    const int nz = 6;
+    if (runningVerts_ + static_cast<uint32_t>((nx + 1) * (nz + 1)) <=
+        PORT_BANNER_MAX_SCENE_VERTICES) {
+      PortBannerAssetMesh &m = scene_->meshes[meshIdx];
+      std::vector<Vec3> &norms = meshNormals_[meshIdx];
+      uint16_t gridBase = static_cast<uint16_t>(m.vertices.size());
+      for (int iz = 0; iz <= nz; ++iz) {
+        float tz = static_cast<float>(iz) / static_cast<float>(nz);
+        float z = zMin + (zMax - zMin) * tz;
+        for (int ix = 0; ix <= nx; ++ix) {
+          float tx = static_cast<float>(ix) / static_cast<float>(nx);
+          float x = xMin + (xMax - xMin) * tx;
+          m.vertices.push_back(MakeV(x, yTop, z, 52, 52, 58, 255, 0.5f, 0.5f));
+          norms.push_back(Vec3Make(0.0f, 1.0f, 0.0f));
+          ++runningVerts_;
+        }
+      }
+      for (int iz = 0; iz < nz; ++iz) {
+        for (int ix = 0; ix < nx; ++ix) {
+          uint16_t a = static_cast<uint16_t>(gridBase + iz * (nx + 1) + ix);
+          uint16_t b = static_cast<uint16_t>(a + 1u);
+          uint16_t c = static_cast<uint16_t>(a + (nx + 1));
+          uint16_t d = static_cast<uint16_t>(c + 1u);
+          m.indices.push_back(a);
+          m.indices.push_back(c);
+          m.indices.push_back(d);
+          m.indices.push_back(a);
+          m.indices.push_back(d);
+          m.indices.push_back(b);
+        }
+      }
+    }
+
+    // Solid road skirt, curb, and Los Santos dashed center line.
+    EmitBox(meshIdx, xMin, xMax, yBot, yTop - 0.01f, zMin, zMax, 38, 38, 44);
+    EmitBox(meshIdx, xMin, xMax, yTop, yTop + 0.03f, 3.55f, zMax, 96, 94, 90);
     for (int i = -2; i <= 2; ++i) {
       float x0 = static_cast<float>(i) * 4.2f - 1.1f;
-      EmitBox(meshIdx, x0, x0 + 2.2f, -3.85f, -3.83f, -0.18f, 0.18f,
-              196, 168, 72);
+      EmitBox(meshIdx, x0, x0 + 2.2f, yTop, yTop + 0.02f, -0.18f, 0.18f,
+              212, 182, 78);
     }
   }
 
@@ -3403,6 +3585,13 @@ class DioramaBuilder {
         EmitGeometry(clump.geometries[instances[ii].geomIdx], grounded,
                      placement, &modelTxd, base, true, primaryRgb, secondaryRgb);
       }
+      // Cast subtle warm headlight glow onto the asphalt ahead of each car.
+      Vec3 fwd = SaToDioramaDir(Vec3Make(0.0f, 1.0f, 0.0f), placement.yawDeg);
+      float frontDist = 0.5f * (maxY - minY) * placement.scale + 0.35f;
+      Vec3 headPos = Vec3Make(placement.x + fwd.x * frontDist,
+                              placement.y + 0.95f,
+                              placement.z + fwd.z * frontDist);
+      AddPointLight(headPos, 1.0f, 0.90f, 0.62f, 4.4f, 0.72f);
       return true;
     }
     return false;
@@ -3413,7 +3602,9 @@ class DioramaBuilder {
                              const char *const *weaponCandidates,
                              size_t weaponCount,
                              PedPoseKind pose,
-                             const Placement3D &placement) {
+                             const Placement3D &placement,
+                             bool emitMuzzleFlash = false,
+                             float tracerLength = 3.2f) {
     for (size_t ci = 0; ci < pedCount; ++ci) {
       std::string base = ToLowerAscii(pedCandidates[ci]);
       std::vector<uint8_t> dffBytes;
@@ -3551,7 +3742,14 @@ class DioramaBuilder {
       if (foundRHand && weaponCandidates && weaponCount > 0) {
         Mat4 groundedHand = rHandWorld;
         groundedHand.p[2] -= minPedZ;
-        AttachWeapon(weaponCandidates, weaponCount, groundedHand, placement);
+        Vec3 muzzlePos = Vec3Make(0.0f, 0.0f, 0.0f);
+        bool haveMuzzle = AttachWeapon(weaponCandidates, weaponCount,
+                                       groundedHand, placement, &muzzlePos);
+        if (emitMuzzleFlash && haveMuzzle) {
+          Vec3 aimDir = SaToDioramaDir(Vec3Make(0.0f, 1.0f, 0.0f),
+                                       placement.yawDeg);
+          AddMuzzleFlashAndTracer(muzzlePos, aimDir, tracerLength);
+        }
       }
       return true;
     }
@@ -3559,7 +3757,44 @@ class DioramaBuilder {
   }
 
   void Finalize() {
-    // Reorder meshes so opaque surfaces render ahead of translucent glass/decals.
+    // Second-pass baked point lighting applies gunfire flashes and headlights across all meshes.
+    if (!pointLights_.empty()) {
+      for (size_t mi = 0; mi < scene_->meshes.size(); ++mi) {
+        if (mi >= meshReceiveLights_.size() || !meshReceiveLights_[mi]) continue;
+        PortBannerAssetMesh &m = scene_->meshes[mi];
+        const std::vector<Vec3> &norms = meshNormals_[mi];
+        for (size_t vi = 0; vi < m.vertices.size(); ++vi) {
+          PortBannerAssetVertex &v = m.vertices[vi];
+          Vec3 vPos = Vec3Make(v.x, v.y, v.z);
+          Vec3 vNrm = (vi < norms.size()) ? norms[vi] : Vec3Make(0.0f, 1.0f, 0.0f);
+          float addR = 0.0f, addG = 0.0f, addB = 0.0f;
+          for (size_t li = 0; li < pointLights_.size(); ++li) {
+            const ScenePointLight &pl = pointLights_[li];
+            Vec3 delta = Vec3Sub(pl.pos, vPos);
+            float distSq = Vec3Dot(delta, delta);
+            if (distSq >= pl.radius * pl.radius) continue;
+            float dist = sqrtf(distSq);
+            float atten = 1.0f - (dist / pl.radius);
+            atten *= atten;
+            Vec3 toLight = (dist > 0.001f)
+                               ? Vec3Make(delta.x / dist, delta.y / dist, delta.z / dist)
+                               : Vec3Make(0.0f, 1.0f, 0.0f);
+            float wrap = 0.42f + 0.58f * ClampF(Vec3Dot(vNrm, toLight), 0.0f, 1.0f);
+            float contrib = atten * wrap * pl.intensity;
+            addR += 225.0f * pl.r * contrib;
+            addG += 225.0f * pl.g * contrib;
+            addB += 225.0f * pl.b * contrib;
+          }
+          if (addR > 0.5f || addG > 0.5f || addB > 0.5f) {
+            v.r = FloatToU8(static_cast<float>(v.r) + addR);
+            v.g = FloatToU8(static_cast<float>(v.g) + addG);
+            v.b = FloatToU8(static_cast<float>(v.b) + addB);
+          }
+        }
+      }
+    }
+
+    // Reorder meshes so opaque surfaces render ahead of translucent glass/flashes/tracers.
     std::vector<PortBannerAssetMesh> opaqueMeshes;
     std::vector<PortBannerAssetMesh> alphaMeshes;
     for (size_t i = 0; i < scene_->meshes.size(); ++i) {
@@ -3598,11 +3833,12 @@ class DioramaBuilder {
       for (size_t i = 0; i < scene_->textures.size(); ++i) {
         const PortBannerAssetTexture &t = scene_->textures[i];
         if (t.width <= 16u && t.height <= 16u) continue;
+        if (StartsWithNoCase(t.name, "fx_")) continue;
         bool isBackdrop = StartsWithNoCase(t.name, "backdrop_");
         uint32_t bpp = (t.formatHint == PORT_BANNER_ASSET_TEX_RGB8) ? 3u : 2u;
         uint32_t bytes = static_cast<uint32_t>(t.width) * t.height * bpp;
-        // Prefer shrinking non-backdrop textures before shrinking the backdrop.
-        uint32_t score = isBackdrop ? (bytes / 2u) : bytes;
+        // Keep the 256x128 backdrop crisp by shrinking smaller model textures first.
+        uint32_t score = isBackdrop ? (bytes / 16u) : bytes;
         if (score > bestBytes) {
           bestBytes = score;
           bestIdx = static_cast<int>(i);
@@ -3632,10 +3868,12 @@ class DioramaBuilder {
   }
 
  private:
-  void AttachWeapon(const char *const *candidates,
+  bool AttachWeapon(const char *const *candidates,
                     size_t candCount,
                     const Mat4 &rHandWorld,
-                    const Placement3D &placement) {
+                    const Placement3D &placement,
+                    Vec3 *outMuzzlePos) {
+    Vec3 aimDir = SaToDioramaDir(Vec3Make(0.0f, 1.0f, 0.0f), placement.yawDeg);
     for (size_t ci = 0; ci < candCount; ++ci) {
       std::string base = ToLowerAscii(candidates[ci]);
       std::vector<uint8_t> dffBytes;
@@ -3665,6 +3903,8 @@ class DioramaBuilder {
       std::vector<Mat4> frameWorld;
       ComputeFrameWorldMats(clump.frames, &frameWorld);
       bool emitted = false;
+      float bestProj = -1e9f;
+      Vec3 bestTip = Vec3Make(0.0f, 0.0f, 0.0f);
       for (size_t ai = 0; ai < clump.atomics.size(); ++ai) {
         const DffAtomic &at = clump.atomics[ai];
         if (at.frameIndex < 0 ||
@@ -3688,13 +3928,31 @@ class DioramaBuilder {
         if (isFlash) continue;
 
         Mat4 wMat = Mat4Mul(frameWorld[at.frameIndex], rHandWorld);
-        EmitGeometry(clump.geometries[at.geomIndex], wMat, placement, &weapTxd,
+        const DffGeometry &wg = clump.geometries[at.geomIndex];
+        for (size_t vi = 0; vi < wg.positions.size(); ++vi) {
+          Vec3 saP = Mat4TransformPoint(wMat, wg.positions[vi]);
+          Vec3 d3 = SaToDioramaPos(saP, placement);
+          float proj = Vec3Dot(d3, aimDir);
+          if (proj > bestProj) {
+            bestProj = proj;
+            bestTip = d3;
+          }
+        }
+        EmitGeometry(wg, wMat, placement, &weapTxd,
                      base, false, RgbMake(255, 255, 255),
                      RgbMake(255, 255, 255));
         emitted = true;
       }
-      if (emitted) return;
+      if (emitted) {
+        if (outMuzzlePos) {
+          *outMuzzlePos = Vec3Make(bestTip.x + aimDir.x * 0.22f,
+                                   bestTip.y + 0.08f,
+                                   bestTip.z + aimDir.z * 0.22f);
+        }
+        return true;
+      }
     }
+    return false;
   }
 
   static bool IsLowPriorityVehicleTex(const std::string &lower) {
@@ -3761,9 +4019,13 @@ class DioramaBuilder {
     return idx;
   }
 
-  size_t GetOrCreateMesh(const MatBucketKey &key, const std::string &hint) {
+  size_t GetOrCreateMesh(const MatBucketKey &key, const std::string &hint,
+                         bool receiveLights = true) {
     std::map<MatBucketKey, size_t>::const_iterator it = meshMap_.find(key);
-    if (it != meshMap_.end()) return it->second;
+    if (it != meshMap_.end()) {
+      if (receiveLights) meshReceiveLights_[it->second] = true;
+      return it->second;
+    }
 
     PortBannerAssetMaterial mat;
     mat.name = "mt_" + hint + "_" + std::to_string(scene_->materials.size());
@@ -3781,6 +4043,8 @@ class DioramaBuilder {
     memset(mesh.bboxSize, 0, sizeof(mesh.bboxSize));
     size_t meshIdx = scene_->meshes.size();
     scene_->meshes.push_back(mesh);
+    meshNormals_.push_back(std::vector<Vec3>());
+    meshReceiveLights_.push_back(receiveLights);
     meshMap_[key] = meshIdx;
     return meshIdx;
   }
@@ -3906,6 +4170,7 @@ class DioramaBuilder {
             vtx.v = hasUv ? (1.0f - geom.uvs[sv * 2u + 1u]) : 0.5f;
             remap[sv] = static_cast<int32_t>(dstMesh.vertices.size());
             dstMesh.vertices.push_back(vtx);
+            meshNormals_[meshIdx].push_back(n3);
             ++runningVerts_;
           }
           outIdx[c] = static_cast<uint16_t>(remap[sv]);
@@ -3950,6 +4215,10 @@ class DioramaBuilder {
     m.vertices.push_back(a);
     m.vertices.push_back(b);
     m.vertices.push_back(c);
+    Vec3 up = Vec3Make(0.0f, 1.0f, 0.0f);
+    meshNormals_[meshIdx].push_back(up);
+    meshNormals_[meshIdx].push_back(up);
+    meshNormals_[meshIdx].push_back(up);
     m.indices.push_back(base);
     m.indices.push_back(static_cast<uint16_t>(base + 1u));
     m.indices.push_back(static_cast<uint16_t>(base + 2u));
@@ -3968,6 +4237,11 @@ class DioramaBuilder {
     m.vertices.push_back(v1);
     m.vertices.push_back(v2);
     m.vertices.push_back(v3);
+    Vec3 up = Vec3Make(0.0f, 1.0f, 0.0f);
+    meshNormals_[meshIdx].push_back(up);
+    meshNormals_[meshIdx].push_back(up);
+    meshNormals_[meshIdx].push_back(up);
+    meshNormals_[meshIdx].push_back(up);
     m.indices.push_back(base);
     m.indices.push_back(static_cast<uint16_t>(base + 1u));
     m.indices.push_back(static_cast<uint16_t>(base + 2u));
@@ -4052,9 +4326,13 @@ class DioramaBuilder {
   TxdReader vehicleTxd_;
   TxdReader loadscsTxd_;
   int32_t whiteTexIdx_;
+  int32_t muzzleTexIdx_;
   uint32_t runningVerts_ = 0;
   std::map<std::string, int32_t> texCache_;
   std::map<MatBucketKey, size_t> meshMap_;
+  std::vector<std::vector<Vec3> > meshNormals_;
+  std::vector<bool> meshReceiveLights_;
+  std::vector<ScenePointLight> pointLights_;
 };
 
 static void AppendModelNames(std::vector<std::string> *list,
@@ -4196,10 +4474,15 @@ PortBannerExtractStatus PortBannerExtractScene(
   switch (preset) {
     case PORT_BANNER_PRESET_GROVE_DRIVEBY:
       AppendModelNames(&wantedImg, kDrivebyCars, 3);
+      AppendModelNames(&wantedImg, kShootoutCar, 2);
       AppendModelNames(&wantedImg, kDrivebyPed1, 3);
       AppendModelNames(&wantedImg, kDrivebyPed2, 4);
+      AppendModelNames(&wantedImg, kShootoutBallas1, 3);
+      AppendModelNames(&wantedImg, kShootoutBallas2, 3);
+      AppendModelNames(&wantedImg, kShootoutRifle, 3);
       AppendModelNames(&wantedImg, kDrivebyWep1, 3);
       AppendModelNames(&wantedImg, kDrivebyWep2, 3);
+      AppendModelNames(&wantedImg, kShootoutPistol, 2);
       break;
     case PORT_BANNER_PRESET_GROVE_SHOOTOUT:
       AppendModelNames(&wantedImg, kShootoutCar, 2);
@@ -4234,68 +4517,84 @@ PortBannerExtractStatus PortBannerExtractScene(
 
   switch (preset) {
     case PORT_BANNER_PRESET_GROVE_DRIVEBY: {
-      static const char *const kCards[] = {"loadsc0", "loadsc4"};
-      hasBackdrop = builder.AddBackdropCard(kCards, 2);
+      // Full-bleed CJ + Los Santos skyline backdrop (no legal text) with 2-car Grove vs Ballas shootout.
+      static const char *const kCards[] = {"loadsc2", "loadsc7", "loadsc1", "loadsc13"};
+      hasBackdrop = builder.AddBackdropCard(kCards, 4);
       builder.AddGroundPlinth(false);
       RgbColor groveGreen = builder.Carcols().Get(86, RgbMake(46, 91, 32));
       RgbColor cream = builder.Carcols().Get(1, RgbMake(236, 234, 226));
-      Placement3D carPl = {-0.4f, groundY, 0.35f, -108.0f, 2.20f};
-      anyActor |= builder.AddVehicle(kDrivebyCars, 3, groveGreen, cream, carPl);
-      Placement3D p1 = {-6.8f, groundY, 1.55f, -148.0f, 2.45f};
-      anyActor |= builder.AddPosedPedWithWeapon(kDrivebyPed1, 3, kDrivebyWep1,
-                                                3, kPoseDrivebyUzi, p1);
-      Placement3D p2 = {6.9f, groundY, 1.35f, 152.0f, 2.45f};
-      anyActor |= builder.AddPosedPedWithWeapon(kDrivebyPed2, 4, kDrivebyWep2,
-                                                3, kPoseRifleAim, p2);
+      RgbColor ballasPurple = RgbMake(138, 52, 184);
+      RgbColor silver = builder.Carcols().Get(1, RgbMake(236, 232, 240));
+      Placement3D groveCar = {-5.4f, groundY, -0.45f, -115.0f, 1.72f};
+      anyActor |= builder.AddVehicle(kDrivebyCars, 3, groveGreen, cream, groveCar);
+      Placement3D ballasCar = {5.4f, groundY, -0.45f, 115.0f, 1.72f};
+      anyActor |= builder.AddVehicle(kShootoutCar, 2, ballasPurple, silver, ballasCar);
+      Placement3D g1 = {-2.8f, groundY, 1.85f, -96.0f, 2.25f};
+      anyActor |= builder.AddPosedPedWithWeapon(kDrivebyPed1, 3, kShootoutRifle,
+                                                3, kPoseRifleAim, g1, true, 3.8f);
+      Placement3D g2 = {-8.5f, groundY, 1.35f, -108.0f, 2.25f};
+      anyActor |= builder.AddPosedPedWithWeapon(kDrivebyPed2, 4, kDrivebyWep1,
+                                                3, kPoseDrivebyUzi, g2, true, 3.4f);
+      Placement3D b1 = {2.8f, groundY, 1.85f, 96.0f, 2.25f};
+      anyActor |= builder.AddPosedPedWithWeapon(kShootoutBallas1, 3, kDrivebyWep2,
+                                                3, kPoseCoverCrouch, b1, true, 3.8f);
+      Placement3D b2 = {8.5f, groundY, 1.35f, 108.0f, 2.25f};
+      anyActor |= builder.AddPosedPedWithWeapon(kShootoutBallas2, 3, kShootoutPistol,
+                                                2, kPoseRifleAim, b2, true, 3.4f);
       break;
     }
     case PORT_BANNER_PRESET_GROVE_SHOOTOUT: {
-      static const char *const kCards[] = {"loadsc3", "loadsc0"};
-      hasBackdrop = builder.AddBackdropCard(kCards, 2);
+      static const char *const kCards[] = {"loadsc1", "loadsc13", "loadsc7", "loadsc2"};
+      hasBackdrop = builder.AddBackdropCard(kCards, 4);
       builder.AddGroundPlinth(false);
-      RgbColor ballasPurple = RgbMake(118, 46, 158);
+      RgbColor ballasPurple = RgbMake(136, 52, 182);
       RgbColor silver = builder.Carcols().Get(1, RgbMake(230, 226, 236));
-      Placement3D carPl = {0.0f, groundY, -0.05f, -98.0f, 2.10f};
+      Placement3D carPl = {0.0f, groundY, -0.15f, -106.0f, 2.05f};
       anyActor |=
           builder.AddVehicle(kShootoutCar, 2, ballasPurple, silver, carPl);
-      Placement3D g1 = {-8.2f, groundY, 1.10f, -105.0f, 2.35f};
+      Placement3D g1 = {-8.2f, groundY, 1.15f, -102.0f, 2.30f};
       anyActor |= builder.AddPosedPedWithWeapon(
-          kShootoutGrove1, 3, kShootoutRifle, 3, kPoseRifleAim, g1);
-      Placement3D g2 = {-4.8f, groundY, 1.95f, -115.0f, 2.35f};
+          kShootoutGrove1, 3, kShootoutRifle, 3, kPoseRifleAim, g1, true, 3.6f);
+      Placement3D g2 = {-4.7f, groundY, 1.95f, -98.0f, 2.30f};
       anyActor |= builder.AddPosedPedWithWeapon(
-          kShootoutGrove2, 3, kShootoutShotgun, 3, kPoseCoverCrouch, g2);
-      Placement3D b1 = {4.9f, groundY, 1.90f, 112.0f, 2.35f};
+          kShootoutGrove2, 3, kShootoutShotgun, 3, kPoseCoverCrouch, g2, true, 3.2f);
+      Placement3D b1 = {4.8f, groundY, 1.90f, 98.0f, 2.30f};
       anyActor |= builder.AddPosedPedWithWeapon(
-          kShootoutBallas1, 3, kShootoutUzi, 3, kPoseDrivebyUzi, b1);
-      Placement3D b2 = {8.2f, groundY, 1.05f, 105.0f, 2.35f};
+          kShootoutBallas1, 3, kShootoutUzi, 3, kPoseDrivebyUzi, b1, true, 3.2f);
+      Placement3D b2 = {8.2f, groundY, 1.10f, 102.0f, 2.30f};
       anyActor |= builder.AddPosedPedWithWeapon(
-          kShootoutBallas2, 3, kShootoutPistol, 2, kPoseCoverCrouch, b2);
+          kShootoutBallas2, 3, kShootoutPistol, 2, kPoseCoverCrouch, b2, true, 3.6f);
       break;
     }
     case PORT_BANNER_PRESET_LSPD_CHASE: {
-      static const char *const kCards[] = {"loadsc1", "loadsc0"};
-      hasBackdrop = builder.AddBackdropCard(kCards, 2);
+      static const char *const kCards[] = {"loadsc3", "loadsc12", "loadsc7", "loadsc2"};
+      hasBackdrop = builder.AddBackdropCard(kCards, 4);
       builder.AddGroundPlinth(false);
       RgbColor black = builder.Carcols().Get(0, RgbMake(0, 0, 0));
       RgbColor white = builder.Carcols().Get(1, RgbMake(245, 245, 245));
-      Placement3D copPl = {-4.7f, groundY, 0.70f, -104.0f, 1.90f};
+      Placement3D copPl = {-4.8f, groundY, 0.55f, -108.0f, 1.88f};
       anyActor |= builder.AddVehicle(kChaseCopCar, 3, black, white, copPl);
-      RgbColor suspectCol = RgbMake(118, 46, 158);
-      Placement3D suspPl = {5.2f, groundY, 0.45f, -104.0f, 1.85f};
+      // Red and blue LSPD cruiser lightbar beacons and roof point lights.
+      builder.AddPointLight(Vec3Make(-5.1f, groundY + 3.1f, 0.25f), 1.0f, 0.14f, 0.10f, 5.8f, 1.45f);
+      builder.AddPointLight(Vec3Make(-4.2f, groundY + 3.1f, 0.85f), 0.12f, 0.42f, 1.0f, 5.8f, 1.45f);
+      builder.AddGlowOrb(Vec3Make(-5.1f, groundY + 2.85f, 0.25f), 0.72f, 255, 64, 52, 235);
+      builder.AddGlowOrb(Vec3Make(-4.2f, groundY + 2.85f, 0.85f), 0.72f, 64, 148, 255, 235);
+      RgbColor suspectCol = RgbMake(136, 52, 182);
+      Placement3D suspPl = {5.2f, groundY, 0.45f, -108.0f, 1.85f};
       anyActor |=
           builder.AddVehicle(kChaseSuspectCar, 2, suspectCol, white, suspPl);
-      Placement3D copPed = {-0.6f, groundY, 2.35f, -142.0f, 2.35f};
+      Placement3D copPed = {-0.6f, groundY, 2.30f, -102.0f, 2.30f};
       anyActor |= builder.AddPosedPedWithWeapon(kChaseOfficer, 3, kChaseWeapon,
-                                                2, kPoseLspdAim, copPed);
+                                                2, kPoseLspdAim, copPed, true, 3.4f);
       break;
     }
     case PORT_BANNER_PRESET_ICONIC_RIDE: {
-      static const char *const kCards[] = {"loadsc7", "loadsc0"};
-      hasBackdrop = builder.AddBackdropCard(kCards, 2);
+      static const char *const kCards[] = {"loadsc7", "loadsc13", "loadsc5", "loadsc2"};
+      hasBackdrop = builder.AddBackdropCard(kCards, 4);
       builder.AddGroundPlinth(true);
-      RgbColor teal = RgbMake(26, 148, 168);
-      RgbColor warmCream = RgbMake(242, 228, 186);
-      Placement3D heroPl = {0.0f, -3.75f, 0.55f, -104.0f, 2.25f};
+      RgbColor teal = RgbMake(26, 158, 178);
+      RgbColor warmCream = RgbMake(244, 230, 190);
+      Placement3D heroPl = {0.0f, -3.75f, 0.55f, -110.0f, 2.22f};
       anyActor |= builder.AddVehicle(kIconicCars, 3, teal, warmCream, heroPl);
       break;
     }

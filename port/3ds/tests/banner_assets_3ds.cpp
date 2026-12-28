@@ -793,6 +793,7 @@ static void TestPcFullPipelineAndPresets() {
   loadTex.push_back(BuildD3d9RgbaTexture("loadsc8", 256, 256, load8.data(), false));
   loadTex.push_back(BuildD3d9Dxt1SolidTexture("loadsc0", 64, 64, 0x07E0u));
   loadTex.push_back(BuildD3d9Dxt1SolidTexture("loadsc1", 64, 64, 0x001Fu));
+  loadTex.push_back(BuildD3d9Dxt1SolidTexture("loadsc2", 64, 64, 0x07FFu));
   loadTex.push_back(BuildD3d9Dxt1SolidTexture("loadsc3", 64, 64, 0xF81Fu));
   loadTex.push_back(BuildD3d9Dxt1SolidTexture("loadsc7", 64, 64, 0xFFE0u));
   WriteFile(root + "/models/txd/LOADSCS.txd", WrapTxd(loadTex));
@@ -878,8 +879,20 @@ static void TestPcFullPipelineAndPresets() {
       EXPECT_TRUE(sawGreenishNotNeon && !sawRawNeon,
                   "carcols replaced magic primary green with Grove Street green");
 
-      // Verify weapon attached to posed R Hand and dropped gunflash (2 weapons = 24 tris).
+      // Verify weapon attached to all 4 shooters and dropped raw gunflash (4 weapons = 48 tris).
       uint32_t wepTris = 0;
+      bool sawSharpBackdrop = false;
+      bool sawMuzzleFlashTex = false;
+      for (size_t ti = 0; ti < sc.textures.size(); ++ti) {
+        if (sc.textures[ti].name == "backdrop_loadsc2" &&
+            sc.textures[ti].width == 256u && sc.textures[ti].height == 128u) {
+          sawSharpBackdrop = true;
+        }
+        if (sc.textures[ti].name == "fx_muzzle32" &&
+            sc.textures[ti].formatHint == PORT_BANNER_ASSET_TEX_RGBA4) {
+          sawMuzzleFlashTex = true;
+        }
+      }
       for (size_t mi = 0; mi < sc.meshes.size(); ++mi) {
         int32_t matIdx = sc.meshes[mi].materialIndex;
         int32_t texIdx = sc.materials[matIdx].textureIndex;
@@ -888,8 +901,12 @@ static void TestPcFullPipelineAndPresets() {
           wepTris += static_cast<uint32_t>(sc.meshes[mi].indices.size() / 3u);
         }
       }
-      EXPECT_TRUE(wepTris == 24u,
-                  "two attached weapons keep body and drop gunflash atomics");
+      EXPECT_TRUE(wepTris == 48u,
+                  "four attached weapons keep body and drop raw gunflash atomics");
+      EXPECT_TRUE(sawSharpBackdrop,
+                  "default preset uses crisp 256x128 full-bleed loadsc2 backdrop");
+      EXPECT_TRUE(sawMuzzleFlashTex,
+                  "scene includes procedural RGBA4 muzzle flash starburst texture");
     }
 
     // Verify LSPD chase resolved vehiclepoldecals128 with RGBA4 + translucency.
