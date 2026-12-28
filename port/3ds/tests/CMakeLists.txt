@@ -1474,6 +1474,17 @@ set_property(TARGET mission_packs_3ds_test PROPERTY CXX_STANDARD 98)
 target_include_directories(mission_packs_3ds_test PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/mission_packs)
 add_test(NAME mission_packs_3ds COMMAND mission_packs_3ds_test)
 
+# Verify mission pack SCR.SCM reads end with a message on empty or truncated files
+extract_parts(Control/script.cpp mission_pack_script/script_init_pack.inc
+  "  if (CGame::bMissionPackGame) {" "  if (!CGame::bMissionPackGame) {")
+extract_parts(Control/script6.cpp mission_pack_script/script_mission_pack.inc
+  "    if (CGame::bMissionPackGame) {" "    CFileMgr::SetDir(\"\");")
+add_executable(mission_pack_script_3ds_test mission_pack_script_3ds.cpp)
+set_property(TARGET mission_pack_script_3ds_test PROPERTY CXX_STANDARD 17)
+target_compile_definitions(mission_pack_script_3ds_test PRIVATE PLATFORM_3DS)
+target_include_directories(mission_pack_script_3ds_test PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/mission_pack_script)
+add_test(NAME mission_pack_script_3ds COMMAND mission_pack_script_3ds_test)
+
 # Verify photo saving reports I/O errors, cleans temp files, and catches libjpeg fatal exits
 extract_parts(jpeg/jpeg.cpp photo_save/photo_save_source.inc
   "#ifdef PLATFORM_3DS\nstatic bool g_jpegWriteFailed;" "static int32 gBufferId;"

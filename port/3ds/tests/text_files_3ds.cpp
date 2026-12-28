@@ -35,6 +35,13 @@ const std::string *opened = &file;
 int packChecks;
 size_t position;
 int readsPastEnd;
+int openHandles;
+int packOpens;
+int packCloses;
+int badCloses;
+s_native nextHandle = 1;
+s_native activeHandle;
+bool activeIsPack;
 std::string message;
 
 void AddNumber(std::string *to, UInt32 number)
@@ -79,25 +86,78 @@ std::string WholeFile(size_t *missionAt)
 
 enum Outcome { OUTCOME_LOADED, OUTCOME_MESSAGE, OUTCOME_ENDLESS };
 
+void ResetFileState()
+{
+    openHandles = 0;
+    packOpens = 0;
+    packCloses = 0;
+    badCloses = 0;
+    activeHandle = 0;
+    activeIsPack = false;
+}
+
+struct GuardedText {
+    CText text;
+    unsigned char canary[64];
+};
+
+bool CanaryIntact(const GuardedText &guarded)
+{
+    for (size_t i = 0; i < sizeof(guarded.canary); i++) {
+        if (guarded.canary[i] != 0xA5)
+            return false;
+    }
+    return true;
+}
+
+// Build a GXT file whose TABL chunk declares tableCount entries and optional trailing bytes.
+std::string FileWithTableCount(size_t tableCount, size_t extraBytes, bool includeBody)
+{
+    const std::string base = Table("BASE", "base text");
+    const size_t tablBytes = tableCount * sizeof(MissionTextOffset) + extraBytes;
+    const size_t mainAt = GXT_HEADER_SIZE + sizeof(ChunkHeader) + tablBytes;
+    std::string whole("\x04\x00\x08\x00TABL", 8);
+    AddNumber(&whole, (UInt32)tablBytes);
+    if (!includeBody)
+        return whole;
+    for (size_t i = 0; i < tableCount; i++) {
+        char label[16];
+        if (i == 0)
+            snprintf(label, sizeof(label), "MAIN");
+        else
+            snprintf(label, sizeof(label), "M%04u", (unsigned)i);
+        whole += Name(label);
+        AddNumber(&whole, (UInt32)mainAt);
+    }
+    whole.append(extraBytes, '\0');
+    return whole + base;
+}
+
 // Load a language file, and a mission's text from it when a name is given.
 Outcome Load(const std::string &content, const char *mission)
 {
-    static CText text;
+    static GuardedText guarded;
+    memset(guarded.canary, 0xA5, sizeof(guarded.canary));
     file = content;
+    ResetFileState();
     message.clear();
     try {
-        text.Load(false);
+        guarded.text.Load(false);
         if (mission) {
             char name[] = "SWEET1";
-            text.LoadMissionText(name);
+            guarded.text.LoadMissionText(name);
         }
     } catch (const FatalMessage &) {
+        CHECK(CanaryIntact(guarded));
+        CHECK(openHandles == 0 && badCloses == 0);
         return OUTCOME_MESSAGE;
     } catch (const EndlessRead &) {
         return OUTCOME_ENDLESS;
     }
-    CHECK(!strcmp(text.Get("BASE"), "base text"));
-    CHECK(!strcmp(text.Get("MISSION"), mission ? "mission text" : ""));
+    CHECK(CanaryIntact(guarded));
+    CHECK(openHandles == 0 && badCloses == 0);
+    CHECK(!strcmp(guarded.text.Get("BASE"), "base text"));
+    CHECK(!strcmp(guarded.text.Get("MISSION"), mission ? "mission text" : ""));
     return OUTCOME_LOADED;
 }
 
@@ -135,6 +195,7 @@ Outcome LoadPack(const std::string &content)
     file = WholeFile(&missionAt);
     packFile = content;
     packChecks = 0;
+    ResetFileState();
     message.clear();
     CGame::bMissionPackGame = 3;
     Outcome outcome = OUTCOME_LOADED;
@@ -148,7 +209,27 @@ Outcome LoadPack(const std::string &content)
         outcome = OUTCOME_ENDLESS;
     }
     CGame::bMissionPackGame = 0;
+    CHECK(openHandles == 0 && badCloses == 0);
+    CHECK(packOpens == 1 && packCloses == 1);
     return outcome;
+}
+
+void TestMissionTextOffsetBounds()
+{
+    // Exactly MAX_MISSION_TEXT_OFFSETS entries fit without disturbing adjacent memory.
+    CHECK(Load(FileWithTableCount(MAX_MISSION_TEXT_OFFSETS, 0, true), NULL) == OUTCOME_LOADED);
+
+    // One entry past the fixed table must fail with the text error instead of overflowing.
+    CHECK(Load(FileWithTableCount(MAX_MISSION_TEXT_OFFSETS + 1, 0, true), NULL) == OUTCOME_MESSAGE);
+    CHECK(message.find("AMERICAN.GXT") != std::string::npos);
+
+    // An oversized count that would wrap a 16-bit loop counter must fail immediately.
+    CHECK(Load(FileWithTableCount(70000, 0, false), NULL) == OUTCOME_MESSAGE);
+    CHECK(message.find("AMERICAN.GXT") != std::string::npos);
+
+    // Reject a TABL chunk whose byte size is not a whole entry count.
+    CHECK(Load(FileWithTableCount(2, 4, true), NULL) == OUTCOME_MESSAGE);
+    CHECK(message.find("AMERICAN.GXT") != std::string::npos);
 }
 
 void TestCutPackFiles()
@@ -210,12 +291,30 @@ void CFileMgr::SetDir(const char *) {}
 bool CFileMgr::SetDirMyDocuments() { return true; }
 s_native CFileMgr::OpenFile(const char *name, const char *)
 {
-    opened = strstr(name, "MPACK") ? &packFile : &file;
+    const bool isPack = strstr(name, "MPACK") != NULL;
+    opened = isPack ? &packFile : &file;
     position = 0;
     readsPastEnd = 0;
-    return 1;
+    openHandles++;
+    if (isPack)
+        packOpens++;
+    activeHandle = nextHandle++;
+    activeIsPack = isPack;
+    return activeHandle;
 }
-int32 CFileMgr::CloseFile(s_native) { return 0; }
+int32 CFileMgr::CloseFile(s_native id)
+{
+    if (id <= 0 || id != activeHandle || openHandles <= 0) {
+        badCloses++;
+        return -1;
+    }
+    openHandles--;
+    if (activeIsPack)
+        packCloses++;
+    activeHandle = 0;
+    activeIsPack = false;
+    return 0;
+}
 bool CFileMgr::Seek(s_native, int32 offset, int32 origin)
 {
     position = origin == SEEK_CUR ? position + offset : offset;
@@ -236,6 +335,7 @@ int main()
 {
     TestCutFiles();
     TestCutPackFiles();
+    TestMissionTextOffsetBounds();
     TestLanguages();
     if (!failures)
         printf("text_files_3ds: ok\n");

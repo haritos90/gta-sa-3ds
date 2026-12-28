@@ -58,6 +58,7 @@
 #include <stdio.h>
 #include <string.h>
 #ifdef PLATFORM_3DS
+#include "../skeleton/platform.h"
 #include "diag_hooks_3ds.h"
 #endif
 // Maths.h's DEGTORAD: libGTASA's rows 3216:9, 3823:19 and 4210:61 put the
@@ -302,10 +303,19 @@ Int8 CRunningScript::ProcessCommands1000To1099(Int32 CurrCommand) {
         s_native id = CFileMgr::OpenFile(gString, "rb");
 
         if (id > 0) {
+#ifdef PLATFORM_3DS
+          if (!CFileMgr::Seek(id, SeekPosition, 0))
+            SizeRead = CFileMgr::Read(
+                id, (char *)&CTheScripts::ScriptSpace[SIZE_MAIN_SCRIPT],
+                SIZE_MISSION_SCRIPT);
+          else
+            SizeRead = 0;
+#else
           CFileMgr::Seek(id, SeekPosition, 0);
           SizeRead = CFileMgr::Read(
               id, (char *)&CTheScripts::ScriptSpace[SIZE_MAIN_SCRIPT],
               SIZE_MISSION_SCRIPT);
+#endif
           CFileMgr::CloseFile(id);
 
           if (SizeRead >= 1) {
@@ -322,6 +332,17 @@ Int8 CRunningScript::ProcessCommands1000To1099(Int32 CurrCommand) {
 
             CGameLogic::ClearSkip(false);
           }
+#ifdef PLATFORM_3DS
+          else {
+            char Text[256];
+            snprintf(Text, sizeof(Text),
+                     "The game's script file %s is missing or incomplete.\n\n"
+                     "Check the game's files (or copy them again).",
+                     gString);
+            psFatalErrorMessage(Text);
+            break;
+          }
+#endif
         }
       }
     }

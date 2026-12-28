@@ -93,8 +93,13 @@ public:
   UInt16 NumberOfEntries;
 
   CMissionTextOffsets() { NumberOfEntries = 0; }
+#ifdef PLATFORM_3DS
+  bool8 Load(const UInt32 Bytes, s_native FileId, UInt32 *pNumCharsRead,
+             int32 ActualFileSize);
+#else
   void Load(const UInt32 Bytes, s_native FileId, UInt32 *pNumCharsRead,
             int32 ActualFileSize);
+#endif
 };
 
 class CText {

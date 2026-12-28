@@ -30,8 +30,19 @@ static bool8 RequireTextRead(bool8 bRead, const char *pFilename) {
   psFatalErrorMessage(Text);
   return false;
 }
+
+// Close an opened text file before ending with the text file error message.
+static bool8 RequireTextFileRead(bool8 bRead, s_native FileId,
+                                 const char *pFilename) {
+  if (bRead)
+    return true;
+
+  CFileMgr::CloseFile(FileId);
+  return RequireTextRead(false, pFilename);
+}
 #else
 #define RequireTextRead(bRead, pFilename) (bRead)
+#define RequireTextFileRead(bRead, FileId, pFilename) (bRead)
 #endif
 
 // Android's, in its order
@@ -201,8 +212,13 @@ void CData::Unload() {
 // character and value are the DWARF's loop2, CharacterFromFile and check_value,
 // which their types pick out one to one; UInt32AsCharacters and SizeRead are
 // unused here
+#ifdef PLATFORM_3DS
+bool8 CMissionTextOffsets::Load(const UInt32 Bytes, s_native FileId,
+                                UInt32 *pNumCharsRead, int32 ActualFileSize) {
+#else
 void CMissionTextOffsets::Load(const UInt32 Bytes, s_native FileId,
                                UInt32 *pNumCharsRead, int32 ActualFileSize) {
+#endif
   UInt16 loop, loop2;
   UInt32 NumOfEntries, check_value;
   UInt8 UInt32AsCharacters[4];
@@ -210,6 +226,13 @@ void CMissionTextOffsets::Load(const UInt32 Bytes, s_native FileId,
   Char CharacterFromFile;
 
   NumOfEntries = Bytes / sizeof(MissionTextOffset);
+#ifdef PLATFORM_3DS
+  if (NumOfEntries > MAX_MISSION_TEXT_OFFSETS ||
+      (Bytes % sizeof(MissionTextOffset)) != 0) {
+    NumberOfEntries = 0;
+    return false;
+  }
+#endif
 
   for (loop = 0; loop < NumOfEntries; loop++) {
     MissionTextOffset *pEntry = &OffsetEntries[loop];
@@ -218,9 +241,17 @@ void CMissionTextOffsets::Load(const UInt32 Bytes, s_native FileId,
         CFileMgr::Read(FileId, pEntry->KeyStem, MISSION_TEXT_NAME_LENGTH);
     if (SizeRead > 0)
       *pNumCharsRead += (UInt32)SizeRead;
+    if (SizeRead != MISSION_TEXT_NAME_LENGTH) {
+      NumberOfEntries = 0;
+      return false;
+    }
     SizeRead = CFileMgr::Read(FileId, (char *)&check_value, 4);
     if (SizeRead > 0)
       *pNumCharsRead += (UInt32)SizeRead;
+    if (SizeRead != 4) {
+      NumberOfEntries = 0;
+      return false;
+    }
     pEntry->Offset = check_value;
 #else
     char *pDest = pEntry->KeyStem;
@@ -244,6 +275,9 @@ void CMissionTextOffsets::Load(const UInt32 Bytes, s_native FileId,
   }
 
   NumberOfEntries = NumOfEntries;
+#ifdef PLATFORM_3DS
+  return true;
+#endif
 }
 
 char CText::GetUpperCase(const char C) {
@@ -432,22 +466,34 @@ void CText::Load(bool8 bKeepMissionText) {
   NumOfCharactersRead = GXT_HEADER_SIZE;
 
   while (!bReadKeyChunk || !bReadTextChunk) {
-    RequireTextRead(ReadChunkHeader(&Head, FileId, &NumOfCharactersRead, false),
-                    Filename);
+    RequireTextFileRead(
+        ReadChunkHeader(&Head, FileId, &NumOfCharactersRead, false), FileId,
+        Filename);
 
     if (Head.Size != 0) {
       if (strncmp(Head.Type, "TABL", sizeof(Head.Type)) == 0) {
+#ifdef PLATFORM_3DS
+        if (!RequireTextFileRead(
+                MissionTextOffsets.Load(Head.Size, FileId,
+                                        &NumOfCharactersRead,
+                                        GXT_MAIN_FILE_SIZE),
+                FileId, Filename)) {
+          CFileMgr::SetDir("");
+          return;
+        }
+#else
         MissionTextOffsets.Load(Head.Size, FileId, &NumOfCharactersRead,
                                 GXT_MAIN_FILE_SIZE);
+#endif
         bUsesMultipleTextChunks = true;
       } else if (strncmp(Head.Type, "TKEY", sizeof(Head.Type)) == 0) {
-        RequireTextRead(
+        RequireTextFileRead(
             KeyArray.Load(Head.Size, FileId, &NumOfCharactersRead, false),
-            Filename);
+            FileId, Filename);
         bReadKeyChunk = true;
       } else if (strncmp(Head.Type, "TDAT", sizeof(Head.Type)) == 0) {
-        RequireTextRead(
-            Data.Load(Head.Size, FileId, &NumOfCharactersRead, false),
+        RequireTextFileRead(
+            Data.Load(Head.Size, FileId, &NumOfCharactersRead, false), FileId,
             Filename);
         bReadTextChunk = true;
       } else {
@@ -558,16 +604,16 @@ void CText::LoadMissionPackText() {
     return;
   }
 
-  if (!RequireTextRead(CFileMgr::Read(FileId, (char *)&TempUInt16,
-                                      sizeof(UInt16)) == sizeof(UInt16),
-                       Filename)) {
+  if (!RequireTextFileRead(CFileMgr::Read(FileId, (char *)&TempUInt16,
+                                          sizeof(UInt16)) == sizeof(UInt16),
+                           FileId, Filename)) {
     bMissionTextIsLoaded = false;
     return;
   }
 
-  if (!RequireTextRead(CFileMgr::Read(FileId, (char *)&TempUInt16,
-                                      sizeof(UInt16)) == sizeof(UInt16),
-                       Filename)) {
+  if (!RequireTextFileRead(CFileMgr::Read(FileId, (char *)&TempUInt16,
+                                          sizeof(UInt16)) == sizeof(UInt16),
+                           FileId, Filename)) {
     bMissionTextIsLoaded = false;
     return;
   }
@@ -575,8 +621,8 @@ void CText::LoadMissionPackText() {
   NumOfCharactersRead = GXT_HEADER_SIZE;
 
   while (!bReadKeyChunk || !bReadTextChunk) {
-    if (!RequireTextRead(
-            ReadChunkHeader(&Head, FileId, &NumOfCharactersRead, false),
+    if (!RequireTextFileRead(
+            ReadChunkHeader(&Head, FileId, &NumOfCharactersRead, false), FileId,
             Filename)) {
       bMissionTextIsLoaded = false;
       return;
@@ -584,19 +630,19 @@ void CText::LoadMissionPackText() {
 
     if (Head.Size != 0) {
       if (strncmp(Head.Type, "TKEY", sizeof(Head.Type)) == 0) {
-        RequireTextRead(MissionTextKeyArray.Load(Head.Size, FileId,
-                                                 &NumOfCharactersRead, false),
-                        Filename);
+        RequireTextFileRead(MissionTextKeyArray.Load(
+                                Head.Size, FileId, &NumOfCharactersRead, false),
+                            FileId, Filename);
         bReadKeyChunk = true;
       } else if (strncmp(Head.Type, "TDAT", sizeof(Head.Type)) == 0) {
-        RequireTextRead(MissionTextData.Load(Head.Size, FileId,
-                                             &NumOfCharactersRead, false),
-                        Filename);
+        RequireTextFileRead(MissionTextData.Load(Head.Size, FileId,
+                                                 &NumOfCharactersRead, false),
+                            FileId, Filename);
         bReadTextChunk = true;
       } else {
 #ifdef PLATFORM_3DS
-        if (!RequireTextRead(
-                !CFileMgr::Seek(FileId, (Int32)Head.Size, SEEK_CUR),
+        if (!RequireTextFileRead(
+                !CFileMgr::Seek(FileId, (Int32)Head.Size, SEEK_CUR), FileId,
                 Filename)) {
           bMissionTextIsLoaded = false;
           return;
@@ -616,6 +662,10 @@ void CText::LoadMissionPackText() {
   }
 
   MissionTextKeyArray.Update(MissionTextData.pBuffer);
+
+#ifdef PLATFORM_3DS
+  CFileMgr::CloseFile(FileId);
+#endif
 
   strcpy(LoadedMissionTextName, "MPNAME");
 
@@ -719,20 +769,22 @@ void CText::LoadMissionText(char *pMissionTextStem) {
     strncmp(CheckName, pMissionTextStem, MISSION_TEXT_NAME_LENGTH);
 
     while (!bReadKeyChunk || !bReadTextChunk) {
-      RequireTextRead(
-          ReadChunkHeader(&Head, FileId, &NumOfCharactersRead, false),
+      RequireTextFileRead(
+          ReadChunkHeader(&Head, FileId, &NumOfCharactersRead, false), FileId,
           Filename);
 
       if (Head.Size != 0) {
         if (strncmp(Head.Type, "TKEY", sizeof(Head.Type)) == 0) {
-          RequireTextRead(MissionTextKeyArray.Load(Head.Size, FileId,
-                                                   &NumOfCharactersRead, false),
-                          Filename);
+          RequireTextFileRead(
+              MissionTextKeyArray.Load(Head.Size, FileId, &NumOfCharactersRead,
+                                       false),
+              FileId, Filename);
           bReadKeyChunk = true;
         } else if (strncmp(Head.Type, "TDAT", sizeof(Head.Type)) == 0) {
-          RequireTextRead(MissionTextData.Load(Head.Size, FileId,
-                                               &NumOfCharactersRead, false),
-                          Filename);
+          RequireTextFileRead(MissionTextData.Load(
+                                  Head.Size, FileId, &NumOfCharactersRead,
+                                  false),
+                              FileId, Filename);
           bReadTextChunk = true;
         } else {
 #ifdef PLATFORM_3DS

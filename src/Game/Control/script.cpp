@@ -97,6 +97,7 @@
 #include <stdio.h>
 #include <string.h>
 #ifdef PLATFORM_3DS
+#include "../skeleton/platform.h"
 #include "diag_hooks_3ds.h"
 #include "render_hooks_3ds.h"
 #include "startup_3ds.h"
@@ -3332,6 +3333,17 @@ void CTheScripts::Init() {
         SizeRead =
             CFileMgr::Read(gFileId, (char *)ScriptSpace, SIZE_MAIN_SCRIPT);
         CFileMgr::CloseFile(gFileId);
+#ifdef PLATFORM_3DS
+        if (SizeRead < 1) {
+          char Text[256];
+          snprintf(Text, sizeof(Text),
+                   "The game's script file %s is missing or incomplete.\n\n"
+                   "Check the game's files (or copy them again).",
+                   gString);
+          psFatalErrorMessage(Text);
+          break;
+        }
+#endif
       }
 
       if (SizeRead >= 1) {
