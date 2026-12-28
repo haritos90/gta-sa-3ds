@@ -1078,7 +1078,7 @@ void PortTestQueueFinish(const char *exitReason)
         state.phase = PHASE_STAGED;
         SaveState(state);
 #ifndef GTASA_3DS_HOST_TEST
-        PortUpdateWriteRestartSkipMarker(userRoot);
+        PortUpdateWriteRestartSkipMarker(UserRoot());
 #endif
         char armReason[128];
         armReason[0] = '\0';
