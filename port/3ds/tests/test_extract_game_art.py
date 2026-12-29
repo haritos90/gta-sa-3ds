@@ -598,8 +598,8 @@ class PackagingMetadataTests(unittest.TestCase):
         rsf_text = (ROOT / "port" / "3ds" / "packaging" / "container.rsf").read_text(encoding="utf-8")
         self.assertIn("- gsp::Lcd", rsf_text)
         self.assertNotIn("RemasterVersion: 2", rsf_text)
-        # Verify gsp::Lcd appears right after gsp::Gpu in ServiceAccessControl.
-        self.assertRegex(rsf_text, r"- gsp::Gpu\n\s+- gsp::Lcd\n\s+- hid:USER")
+        # Verify gsp::Lcd appears right after gsp::Gpu and ir:USER right after hid:USER in ServiceAccessControl.
+        self.assertRegex(rsf_text, r"- gsp::Gpu\n\s+- gsp::Lcd\n\s+- hid:USER\n\s+- ir:USER\n\s+- ptm:sysm")
 
         # Verify am:net appears alongside am:u for direct in-menu CIA updates.
         self.assertIn("- am:net", rsf_text)

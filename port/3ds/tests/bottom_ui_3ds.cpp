@@ -33,6 +33,28 @@ bool Near(float a, float b, float eps)
     return fabsf(a - b) <= eps;
 }
 
+bool RectInsideRoundedBezel(PortBottomUiView view, const PortBottomRect &map, const PortBottomRect &rect)
+{
+    float inset = 0.0f;
+    float radius = 0.0f;
+    PortBottomGetMapBezelMetrics(view, &inset, &radius);
+    const float cx = 0.5f * (float)(map.x0 + map.x1);
+    const float cy = 0.5f * (float)(map.y0 + map.y1);
+    const float halfW = 0.5f * (float)(map.x1 - map.x0) - inset;
+    const float halfH = 0.5f * (float)(map.y1 - map.y0) - inset;
+    const float xs[2] = {(float)rect.x0, (float)rect.x1};
+    const float ys[2] = {(float)rect.y0, (float)rect.y1};
+    for (int ix = 0; ix < 2; ix++) {
+        for (int iy = 0; iy < 2; iy++) {
+            float clampedX = 0.0f;
+            float clampedY = 0.0f;
+            if (PortBottomClampToRoundedRect(xs[ix] - cx, ys[iy] - cy, halfW, halfH, radius, &clampedX, &clampedY))
+                return false;
+        }
+    }
+    return true;
+}
+
 bool RectEquals(const PortBottomRect &r, int x0, int y0, int x1, int y1)
 {
     return r.x0 == x0 && r.y0 == y0 && r.x1 == x1 && r.y1 == y1;
@@ -248,18 +270,23 @@ void CheckLayouts()
             }
         }
     }
-    // Verify Old 3DS default and swapped D-Pad taller minimaps and aircraft card clearance.
+    // Verify Old 3DS default, swapped D-Pad, and shoulder-map viewports, rounded bezel insets, and arrow clearance.
+    const PortBottomRect oldMapBadge = {10, 84, 44, 102};
     PortBottomLayout oldStickLayout;
     PortBottomGetLayout(PORT_BOTTOM_VIEW_OLD_3DS, true, true, true, &oldStickLayout);
     CHECK(RectEquals(oldStickLayout.mapViewport, 0, 74, 140, 240));
     PortBottomRect oldStickAlt;
     PortBottomRect oldStickHorizon;
     CHECK(PortBottomGetAircraftCardRects(PORT_BOTTOM_VIEW_OLD_3DS, true, &oldStickAlt, &oldStickHorizon));
-    CHECK(RectEquals(oldStickAlt, 112, 82, 134, 232));
-    CHECK(RectEquals(oldStickHorizon, 6, 178, 68, 234));
+    CHECK(RectEquals(oldStickAlt, 109, 86, 131, 228));
+    CHECK(RectEquals(oldStickHorizon, 10, 175, 72, 231));
     CHECK(RectContainsRect(oldStickLayout.mapViewport, oldStickAlt));
     CHECK(RectContainsRect(oldStickLayout.mapViewport, oldStickHorizon));
+    CHECK(RectInsideRoundedBezel(PORT_BOTTOM_VIEW_OLD_3DS, oldStickLayout.mapViewport, oldMapBadge));
+    CHECK(RectInsideRoundedBezel(PORT_BOTTOM_VIEW_OLD_3DS, oldStickLayout.mapViewport, oldStickAlt));
+    CHECK(RectInsideRoundedBezel(PORT_BOTTOM_VIEW_OLD_3DS, oldStickLayout.mapViewport, oldStickHorizon));
     CHECK(!RectsOverlap(oldStickAlt, oldStickHorizon));
+    CHECK(!RectsOverlap(oldMapBadge, oldStickAlt) && !RectsOverlap(oldMapBadge, oldStickHorizon));
     PortBottomRect oldStickArrow = {64, 151, 76, 163};
     CHECK(!RectsOverlap(oldStickArrow, oldStickAlt) && !RectsOverlap(oldStickArrow, oldStickHorizon));
 
@@ -269,13 +296,33 @@ void CheckLayouts()
     PortBottomRect dpadAlt;
     PortBottomRect dpadHorizon;
     CHECK(PortBottomGetAircraftCardRects(PORT_BOTTOM_VIEW_OLD_3DS_DPAD, true, &dpadAlt, &dpadHorizon));
-    CHECK(RectEquals(dpadAlt, 192, 82, 214, 232));
-    CHECK(RectEquals(dpadHorizon, 6, 178, 68, 234));
+    CHECK(RectEquals(dpadAlt, 189, 86, 211, 228));
+    CHECK(RectEquals(dpadHorizon, 10, 175, 72, 231));
     CHECK(RectContainsRect(dpadLayout.mapViewport, dpadAlt));
     CHECK(RectContainsRect(dpadLayout.mapViewport, dpadHorizon));
+    CHECK(RectInsideRoundedBezel(PORT_BOTTOM_VIEW_OLD_3DS_DPAD, dpadLayout.mapViewport, oldMapBadge));
+    CHECK(RectInsideRoundedBezel(PORT_BOTTOM_VIEW_OLD_3DS_DPAD, dpadLayout.mapViewport, dpadAlt));
+    CHECK(RectInsideRoundedBezel(PORT_BOTTOM_VIEW_OLD_3DS_DPAD, dpadLayout.mapViewport, dpadHorizon));
     CHECK(!RectsOverlap(dpadAlt, dpadHorizon));
     PortBottomRect dpadArrow = {104, 151, 116, 163};
     CHECK(!RectsOverlap(dpadArrow, dpadAlt) && !RectsOverlap(dpadArrow, dpadHorizon));
+
+    PortBottomLayout shoulderLayout;
+    PortBottomGetLayout(PORT_BOTTOM_VIEW_SHOULDER_MAP, true, true, true, &shoulderLayout);
+    CHECK(RectEquals(shoulderLayout.mapViewport, 0, 74, 320, 240));
+    PortBottomRect shoulderAlt;
+    PortBottomRect shoulderHorizon;
+    CHECK(PortBottomGetAircraftCardRects(PORT_BOTTOM_VIEW_SHOULDER_MAP, true, &shoulderAlt, &shoulderHorizon));
+    CHECK(RectEquals(shoulderAlt, 289, 86, 311, 228));
+    CHECK(RectEquals(shoulderHorizon, 10, 175, 72, 231));
+    CHECK(RectContainsRect(shoulderLayout.mapViewport, shoulderAlt));
+    CHECK(RectContainsRect(shoulderLayout.mapViewport, shoulderHorizon));
+    CHECK(RectInsideRoundedBezel(PORT_BOTTOM_VIEW_SHOULDER_MAP, shoulderLayout.mapViewport, oldMapBadge));
+    CHECK(RectInsideRoundedBezel(PORT_BOTTOM_VIEW_SHOULDER_MAP, shoulderLayout.mapViewport, shoulderAlt));
+    CHECK(RectInsideRoundedBezel(PORT_BOTTOM_VIEW_SHOULDER_MAP, shoulderLayout.mapViewport, shoulderHorizon));
+    CHECK(!RectsOverlap(shoulderAlt, shoulderHorizon));
+    PortBottomRect shoulderArrow = {154, 151, 166, 163};
+    CHECK(!RectsOverlap(shoulderArrow, shoulderAlt) && !RectsOverlap(shoulderArrow, shoulderHorizon));
 }
 
 void CheckModesAndTopHudCoupling()
@@ -283,6 +330,7 @@ void CheckModesAndTopHudCoupling()
     CHECK(PortBottomClampScreenMode(-1) == PORT_BOTTOM_MODE_FULL_MAP);
     CHECK(PortBottomClampScreenMode(PORT_BOTTOM_MODE_TOUCH_STICKS) == PORT_BOTTOM_MODE_TOUCH_STICKS);
     CHECK(PortBottomClampScreenMode(PORT_BOTTOM_MODE_OLD_3DS) == PORT_BOTTOM_MODE_OLD_3DS);
+    CHECK(PortBottomClampScreenMode(PORT_BOTTOM_MODE_SHOULDER_MAP) == PORT_BOTTOM_MODE_SHOULDER_MAP);
     CHECK(PortBottomClampScreenMode(PORT_BOTTOM_MODE_COUNT) == PORT_BOTTOM_MODE_FULL_MAP);
     CHECK(PortBottomDefaultScreenMode(false) == PORT_BOTTOM_MODE_FULL_MAP);
     CHECK(PortBottomDefaultScreenMode(true) == PORT_BOTTOM_MODE_OLD_3DS);
@@ -436,6 +484,7 @@ void CheckZoomAndCoordinates()
         PORT_BOTTOM_VIEW_TOUCH_STICKS,
         PORT_BOTTOM_VIEW_OLD_3DS,
         PORT_BOTTOM_VIEW_OLD_3DS_DPAD,
+        PORT_BOTTOM_VIEW_SHOULDER_MAP,
     };
     for (int v = 0; v < (int)(sizeof(mapViews) / sizeof(mapViews[0])); v++) {
         PortBottomLayout layout;
@@ -914,6 +963,8 @@ void CheckBezelMetricsAndRoundedRectClamp()
     PortBottomGetMapBezelMetrics(PORT_BOTTOM_VIEW_OLD_3DS, &inset, &radius);
     CHECK(Near(inset, 5.0f, 0.001f) && Near(radius, 10.0f, 0.001f));
     PortBottomGetMapBezelMetrics(PORT_BOTTOM_VIEW_OLD_3DS_DPAD, &inset, &radius);
+    CHECK(Near(inset, 5.0f, 0.001f) && Near(radius, 10.0f, 0.001f));
+    PortBottomGetMapBezelMetrics(PORT_BOTTOM_VIEW_SHOULDER_MAP, &inset, &radius);
     CHECK(Near(inset, 5.0f, 0.001f) && Near(radius, 10.0f, 0.001f));
     PortBottomGetMapBezelMetrics(PORT_BOTTOM_VIEW_MENU, &inset, &radius);
     CHECK(Near(inset, 0.0f, 0.001f) && Near(radius, 0.0f, 0.001f));
@@ -1750,13 +1801,23 @@ void CheckMenuDescriptionsAndWrap()
     CHECK(PortBottomModeNote(0)[0] == '\0');
     CHECK(strstr(PortBottomModeNote(PORT_BOTTOM_MODE_TOUCH_STICKS), "only one touch stick") != NULL);
     CHECK(strstr(PortBottomModeNote(PORT_BOTTOM_MODE_OLD_3DS), "Old 3DS") != NULL);
-    // Every built-in Old 3DS mode note stays concise enough for the 4-line warning box.
+    CHECK(strstr(PortBottomModeNote(PORT_BOTTOM_MODE_SHOULDER_MAP), "Circle Pad Pro") != NULL);
+    PortBottomDescribeMenuOption(PORT_MENU_ITEM_CTRL_CIRCLE_PAD_PRO, true, false, &desc);
+    CHECK(desc.hasContent && strcmp(desc.screenTitle, "CONTROLLER SETUP") == 0);
+    CHECK(strcmp(desc.optionTitle, "CIRCLE PAD PRO") == 0);
+    CHECK(strstr(desc.body, "Old 3DS") != NULL && strstr(desc.body, "IR") != NULL);
+    // Every built-in Old 3DS and shoulder-map mode note stays concise enough for the 4-line warning box.
     for (int lang = 0; lang < PORT_LOC_LANGUAGE_COUNT; lang++) {
         const char *note = PortLocBuiltInByKey((PortLocLanguage)lang, "desc.mode_old_3ds_note");
         CHECK(note != NULL && note[0] != '\0');
         char noteLines[6][128];
-        const int noteWrapped = PortBottomWrapText(note, 42, 6, &noteLines[0][0], 128);
+        const int noteWrapped = PortBottomWrapText(note, 38, 6, &noteLines[0][0], 128);
         CHECK(noteWrapped >= 2 && noteWrapped <= 4);
+
+        const char *shoulderNote = PortLocBuiltInByKey((PortLocLanguage)lang, "desc.mode_shoulder_map_note");
+        CHECK(shoulderNote != NULL && shoulderNote[0] != '\0');
+        const int shoulderWrapped = PortBottomWrapText(shoulderNote, 38, 6, &noteLines[0][0], 128);
+        CHECK(shoulderWrapped >= 2 && shoulderWrapped <= 4);
     }
 
     // Word wrapping splits on word boundaries, honors newlines, and breaks long tokens safely.

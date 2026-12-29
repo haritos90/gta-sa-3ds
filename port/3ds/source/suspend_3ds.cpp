@@ -1,4 +1,5 @@
 #include "suspend_3ds.h"
+#include "cpp_3ds.h"
 #include "gyro_3ds.h"
 
 #ifdef __3DS__
@@ -98,6 +99,7 @@ void HandleSuspend(bool isHomeSuspend)
     PortSettingsSuspend();
     PortGammaSuspend();
     PortGyroSuspend();
+    PortCppSuspend();
 #ifdef __3DS__
     char detail[64];
     snprintf(detail, sizeof(detail), "home=%d elapsed=%lums", isHomeSuspend ? 1 : 0,
@@ -113,8 +115,10 @@ void HandleExit()
     const bool firstExit = !__atomic_load_n(&exiting, __ATOMIC_ACQUIRE);
     __atomic_store_n(&exiting, true, __ATOMIC_RELEASE);
     __atomic_store_n(&resumePending, false, __ATOMIC_RELEASE);
-    if (firstExit)
+    if (firstExit) {
         PortGyroSuspend();
+        PortCppSuspend();
+    }
     if (workersPaused) {
         workersPaused = false;
         ResumeWorkers();
@@ -247,6 +251,7 @@ bool PortSuspendOnResumeFrame()
     PortRenderOnResumeFrame();
     PortGammaOnResumeFrame();
     PortGyroOnResumeFrame();
+    PortCppOnResumeFrame();
     PortClockResume();
     __atomic_add_fetch(&resumeGeneration, 1u, __ATOMIC_RELEASE);
 #ifdef __3DS__

@@ -876,8 +876,6 @@ void CMenuManager::DrawStandardMenus(bool8 DrawingCurrentScreen) {
   if (CurrentScreen == SCR_MAINMENU) {
 #ifdef PLATFORM_3DS
     SyncMainMenuUpdateEntry();
-    if (DrawingCurrentScreen)
-      PortFrontendDrawVersionLabel(this);
 #endif
   }
 #ifdef PLATFORM_3DS
@@ -1988,6 +1986,9 @@ void CMenuManager::DrawStandardMenus(bool8 DrawingCurrentScreen) {
          aScreens[CurrentScreen].m_aEntries[CurrentOption].m_nAction ==
              MENUOPT_3DS_RETRY_MISSION))
       DisplayHelperText(NULL);
+    if (DrawingCurrentScreen && CurrentScreen == SCR_MAINMENU &&
+        !UserSettingsSaveFailed() && CurrentHelperMessage == HELPER_NONE)
+      PortFrontendDrawVersionLabel(this);
     break;
 #endif
   }

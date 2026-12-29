@@ -10,6 +10,7 @@
 #include "bottom_ui_3ds.h"
 #include "cheat_keyboard_3ds.h"
 #include "control_map_3ds.h"
+#include "cpp_3ds.h"
 #include "data_root_3ds.h"
 #include "decoded_tex_3ds.h"
 #include "diag_hooks_3ds.h"
@@ -34,6 +35,7 @@
 #include "test_harness_3ds.h"
 #include "ui_typography_3ds.h"
 #include "updater_3ds.h"
+#include "updater_core_3ds.h"
 #include "vfx_settings_3ds.h"
 #include "wide_aa_3ds.h"
 
@@ -110,6 +112,7 @@ int8 gChosenStickCurve = -1;
 int8 gChosenVehicleCamera = -1;
 int8 gChosenFootCamera = -1;
 int8 gChosenSwapCStickDpad = -1;
+int8 gChosenCirclePadPro = -1;
 int8 gChosenGyroAimMode = -1;
 int32 gChosenGyroSensitivity = -1;
 int8 gChosenGyroLockBreak = -1;
@@ -273,17 +276,18 @@ static const PortScreenOverride kScreenOverrides[] = {
       SCR_OPTIONS,
       0,
       {
-          {MENUOPT_3DS_BUTTON_MAP, "3DS_BTM", TI_ENTER, SCR_3DS_BUTTON_MAP, 320, 130, MENU_ALIGN_CENTRE},
-          {MENUOPT_JUMP, "3DS_STM", TI_ENTER, SCR_3DS_STICK_MAP, 320, 164, MENU_ALIGN_CENTRE},
-          {MENUOPT_JUMP, "FEJ_TIT", TI_ENTER, SCR_CONTROLLER_JOYPADSETTINGS, 320, 198, MENU_ALIGN_CENTRE},
-          {MENUOPT_3DS_SWAP_CSTICK_DPAD, "3DS_SCD", TI_OPTION, SCR_CONTROLLER_CONFIG_PC, 57, 236, MENU_ALIGN_LEFT},
-          {MENUOPT_JUMP, "FET_DEF", TI_ENTER, SCR_DEFAULT_CONTROLS, 320, 290, MENU_ALIGN_CENTRE},
-          {MENUOPT_BACK, "FEDS_TB", TI_ENTER, 0, 320, 336, MENU_ALIGN_CENTRE},
+          {MENUOPT_3DS_BUTTON_MAP, "3DS_BTM", TI_ENTER, SCR_3DS_BUTTON_MAP, 320, 124, MENU_ALIGN_CENTRE},
+          {MENUOPT_JUMP, "3DS_STM", TI_ENTER, SCR_3DS_STICK_MAP, 320, 158, MENU_ALIGN_CENTRE},
+          {MENUOPT_JUMP, "FEJ_TIT", TI_ENTER, SCR_CONTROLLER_JOYPADSETTINGS, 320, 192, MENU_ALIGN_CENTRE},
+          {MENUOPT_3DS_SWAP_CSTICK_DPAD, "3DS_SCD", TI_OPTION, SCR_CONTROLLER_CONFIG_PC, 57, 228, MENU_ALIGN_LEFT},
+          {MENUOPT_3DS_CIRCLE_PAD_PRO, "3DS_CPP", TI_OPTION, SCR_CONTROLLER_CONFIG_PC, 57, 262, MENU_ALIGN_LEFT},
+          {MENUOPT_JUMP, "FET_DEF", TI_ENTER, SCR_DEFAULT_CONTROLS, 320, 308, MENU_ALIGN_CENTRE},
+          {MENUOPT_BACK, "FEDS_TB", TI_ENTER, 0, 320, 352, MENU_ALIGN_CENTRE},
       }}},
     {SCR_DEFAULT_CONTROLS,
      {"FET_CTL",
       SCR_CONTROLLER_CONFIG_PC,
-      4,
+      5,
       {
           {MENU_SUBTITLE, "FED_RDP", TI_STRING, 0, 0, 0, 0},
           {MENUOPT_JUMP, "FEM_NO", TI_ENTER, SCR_CONTROLLER_CONFIG_PC, 320, 225, MENU_ALIGN_CENTRE},
@@ -353,7 +357,7 @@ static const PortScreenOverride kScreenOverrides[] = {
     {SCR_CONTROLLER_JOYPADSETTINGS,
      {"FEJ_TIT",
       SCR_CONTROLLER_CONFIG_PC,
-      1,
+      2,
       {
           {MENUOPT_SLIDER_CPAD_SENS, "3DS_CPS", TI_OPTION, SCR_CONTROLLER_JOYPADSETTINGS, 57, 96, MENU_ALIGN_LEFT},
           {MENUOPT_SLIDER_CSTICK_SENS, "3DS_CSS", TI_OPTION, SCR_CONTROLLER_JOYPADSETTINGS, 57, 123, MENU_ALIGN_LEFT},
@@ -570,8 +574,11 @@ void PrintHelperFooter(char *text, float baseSx, float baseSy, float maxWidth, f
     float sy = baseSy;
     CFont::SetScaleLang(sx, sy);
     float used = text ? CFont::GetStringWidth(text, true, false) : 0.0f;
-    PortUiFitScaleUniform(maxWidth, used, &sx, &sy);
-    CFont::SetScaleLang(sx, sy);
+    if (used > maxWidth && (!text || !CFont::PortFitPixelLetters(text, maxWidth)))
+    {
+        PortUiFitScaleUniform(maxWidth, used, &sx, &sy);
+        CFont::SetScaleLang(sx, sy);
+    }
     CFont::PrintStringFromBottom(x, bottomY, text);
 }
 
@@ -1573,6 +1580,30 @@ void SetSwapCStickDpad(bool enabled)
     PortBottomUiMarkDirty();
 }
 
+bool GetCirclePadPro()
+{
+    if (gChosenCirclePadPro < 0)
+    {
+        int32 value = 0;
+        if (!ReadRegistryNumber("CirclePadPro", &value))
+            value = 0;
+        gChosenCirclePadPro = value != 0 ? 1 : 0;
+#ifdef __3DS__
+        PortCppSetEnabled(gChosenCirclePadPro != 0);
+#endif
+    }
+    return gChosenCirclePadPro != 0;
+}
+
+void SetCirclePadPro(bool enabled)
+{
+    gChosenCirclePadPro = enabled ? 1 : 0;
+    WriteRegistryString("CirclePadPro", enabled ? "1" : "0");
+#ifdef __3DS__
+    PortCppSetEnabled(enabled);
+#endif
+}
+
 int32 GetGyroAimMode()
 {
     if (gChosenGyroAimMode < 0)
@@ -2095,6 +2126,7 @@ void PortFrontendResetControlsDefaults()
     SetVehicleCamera(PORT_VEHICLE_CAMERA_AUTO);
     SetFootCamera(PORT_FOOT_CAMERA_AUTO);
     SetSwapCStickDpad(false);
+    SetCirclePadPro(false);
     SetGyroAimMode(PortOldLayoutDefaultGyroMode(PortFrontendConsoleModel() == PORT_CONSOLE_OLD_3DS));
     SetGyroSensitivity(PORT_GYRO_SENS_DEFAULT);
     SetGyroLockBreak(PORT_GYRO_LOCK_BREAK_DEFAULT);
@@ -2258,6 +2290,7 @@ void PortFrontendOnLoadSettings(CMenuManager *menu)
     GetVehicleCamera();
     GetFootCamera();
     GetSwapCStickDpad();
+    GetCirclePadPro();
     PortGyroSetMode(GetGyroAimMode());
     PortGyroSetSensitivity(GetGyroSensitivity());
     PortGyroSetLockBreak(GetGyroLockBreak());
@@ -2461,6 +2494,9 @@ bool PortFrontendHandleOption(CMenuManager *menu, uint8 action, int8 leftRight)
     case MENUOPT_3DS_SWAP_CSTICK_DPAD:
         SetSwapCStickDpad(!GetSwapCStickDpad());
         return true;
+    case MENUOPT_3DS_CIRCLE_PAD_PRO:
+        SetCirclePadPro(!GetCirclePadPro());
+        return true;
     case MENUOPT_GYRO_AIM:
         SetGyroAimMode(PortGyroNextMode(GetGyroAimMode(), leftRight));
         return true;
@@ -2599,7 +2635,12 @@ bool PortFrontendHandleOption(CMenuManager *menu, uint8 action, int8 leftRight)
         const PortDataRootChoice activeChoice = PortDataIsPs2() ? PORT_DATA_CHOICE_PS2 : PORT_DATA_CHOICE_PC;
         const bool remembered = PortDataGetRememberedChoice() == activeChoice;
         const PortDataRootChoice next = remembered ? PORT_DATA_CHOICE_NONE : activeChoice;
-        PortDataSaveRememberedChoice(next);
+        if (!PortDataSaveRememberedChoice(next))
+        {
+            AudioEngine.ReportFrontendAudioEvent(AUDIO_EVENT_FRONTEND_ERROR, 0.0f, 1.0f);
+            gSuppressNextSelectAudio = (leftRight == 0);
+            return true;
+        }
         PortBottomUiMarkDirty();
         return true;
     }
@@ -2608,13 +2649,14 @@ bool PortFrontendHandleOption(CMenuManager *menu, uint8 action, int8 leftRight)
             return true;
         {
             const bool targetPs2 = !PortDataIsPs2();
-            const PortDataRootChoice targetChoice = targetPs2 ? PORT_DATA_CHOICE_PS2 : PORT_DATA_CHOICE_PC;
-            PortDataWriteOneShotChoice(targetChoice);
-            if (PortDataGetRememberedChoice() != PORT_DATA_CHOICE_NONE)
-                PortDataSaveRememberedChoice(targetChoice);
+            if (!PortUpdateRequestEditionSwitch(targetPs2))
+            {
+                AudioEngine.ReportFrontendAudioEvent(AUDIO_EVENT_FRONTEND_ERROR, 0.0f, 1.0f);
+                gSuppressNextSelectAudio = true;
+                return true;
+            }
             UserSettingsSave();
             PortDiagEvent("data root switch", targetPs2 ? "ps2" : "pc");
-            PortUpdateRequestRestart();
             PortRequestExit("Edition");
             menu->SwitchToNewScreen(SCR_QUITTING_TO_OS);
         }
@@ -2742,23 +2784,24 @@ bool PortFrontendDrawHelperText(CMenuManager *menu, char *passedHelper)
 
     const float footerX = menu->StretchX(HELPER_TEXT_X);
     const float footerY = RsGlobal.screenHeight - menu->StretchY(HELPER_TEXT_BOTTOM);
+    const float helperMaxWidth = menu->StretchX(HELPER_TEXT_X - 30.0f);
     switch (menu->CurrentHelperMessage)
     {
     case HELPER_SCAN_SUCCESS:
-        CFont::PrintStringFromBottom(footerX, footerY, TheText.Get("FEA_SCS"));
+        PrintHelperFooter(TheText.Get("FEA_SCS"), hintSx, hintSy, helperMaxWidth, footerX, footerY);
         break;
     case HELPER_SCAN_FAILED:
-        CFont::PrintStringFromBottom(footerX, footerY, TheText.Get("FEA_SCF"));
+        PrintHelperFooter(TheText.Get("FEA_SCF"), hintSx, hintSy, helperMaxWidth, footerX, footerY);
         break;
     case HELPER_DEFAULTS:
-        CFont::PrintStringFromBottom(footerX, footerY, TheText.Get("FET_HRD"));
+        PrintHelperFooter(TheText.Get("FET_HRD"), hintSx, hintSy, helperMaxWidth, footerX, footerY);
         break;
     case HELPER_ORIGINAL:
         AsciiToGxtChar(PortLocGet("hint.changes_discarded"), gGxtString);
-        PrintHelperFooter(gGxtString, hintSx, hintSy, menu->StretchX(HELPER_TEXT_X - 30.0f), footerX, footerY);
+        PrintHelperFooter(gGxtString, hintSx, hintSy, helperMaxWidth, footerX, footerY);
         break;
     case HELPER_SAVED_STATS:
-        CFont::PrintStringFromBottom(footerX, footerY, TheText.Get("FET_STS"));
+        PrintHelperFooter(TheText.Get("FET_STS"), hintSx, hintSy, helperMaxWidth, footerX, footerY);
         break;
     case HELPER_SAVE_STATS_FAILED:
     {
@@ -2768,11 +2811,11 @@ bool PortFrontendDrawHelperText(CMenuManager *menu, char *passedHelper)
             AsciiToGxtChar(PortLocGet("menu.text.stats_save_failed"), gGxtString);
             text = gGxtString;
         }
-        CFont::PrintStringFromBottom(footerX, footerY, text);
+        PrintHelperFooter(text, hintSx, hintSy, helperMaxWidth, footerX, footerY);
         break;
     }
     case HELPER_APPLY:
-        CFont::PrintStringFromBottom(footerX, footerY, TheText.Get("FET_APP"));
+        PrintHelperFooter(TheText.Get("FET_APP"), hintSx, hintSy, helperMaxWidth, footerX, footerY);
         break;
     default:
     {
@@ -2992,13 +3035,30 @@ bool8 PortFrontendScanMissionPacks(CMenuManager *menu)
 
 void PortFrontendDrawVersionLabel(CMenuManager *menu)
 {
-    char ascii[48];
-    snprintf(ascii, sizeof(ascii), "v%s", PortUpdateCurrentVersion());
+    if (!menu || UserSettingsSaveFailed())
+        return;
+
+    char ascii[128];
+    const char *rawVer = PortUpdateCurrentVersion();
+    if (!PortUpdateFormatVersionFooter(rawVer, PortLocGet("upd.track.stable"),
+                                       PortLocGet("upd.track.unstable"), ascii, sizeof(ascii)))
+    {
+        const char *fallback = (rawVer && rawVer[0] != '\0') ? rawVer : "0.0.0";
+        while (*fallback == ' ' || *fallback == '\t')
+            fallback++;
+        if ((*fallback == 'v' || *fallback == 'V') && fallback[1] >= '0' && fallback[1] <= '9')
+            fallback++;
+        snprintf(ascii, sizeof(ascii), "v%s", fallback);
+    }
 
     float sx = 0.0f;
     float sy = 0.0f;
     PortUiFrontendFontScale(PORT_UI_TIER_HINT_FOOTER, (float)RsGlobal.screenWidth, (float)RsGlobal.screenHeight, &sx,
                             &sy);
+    CFont::SetBackground(false, false);
+    CFont::SetProportional(true);
+    CFont::SetJustify(false);
+    CFont::SetSlant(0.0f);
     CFont::SetFontStyle(FO_FONT_STYLE_STANDARD);
     CFont::SetScaleLang(sx, sy);
     CFont::SetOrientation(FO_LEFT);
@@ -3007,6 +3067,13 @@ void PortFrontendDrawVersionLabel(CMenuManager *menu)
     CFont::SetDropColor(CRGBA(0, 0, 0, 255));
     CFont::SetColor(CRGBA(172, 203, 241, 255));
     AsciiToGxtChar(ascii, gGxtString);
+    const float maxWidth = menu->StretchX(240.0f);
+    const float measured = CFont::GetStringWidth(gGxtString, true, false);
+    if (measured > maxWidth && !CFont::PortFitPixelLetters(gGxtString, maxWidth))
+    {
+        PortUiFitScaleUniform(maxWidth, measured, &sx, &sy);
+        CFont::SetScaleLang(sx, sy);
+    }
     // Mirror the helper footer margin so both corners share one baseline.
     CFont::PrintStringFromBottom(menu->StretchX(640.0f - HELPER_TEXT_X),
                                  RsGlobal.screenHeight - menu->StretchY(HELPER_TEXT_BOTTOM), gGxtString);
@@ -3224,6 +3291,7 @@ bool PortFrontendGetEntryLabel(const CMenuManager *menu, Int32 optionIndex, char
         {"3DS_VCM", "menu.opt.vehicle_camera"},
         {"3DS_FCM", "menu.opt.foot_camera"},
         {"3DS_SCD", "menu.opt.swap_cstick_dpad"},
+        {"3DS_CPP", "menu.opt.circle_pad_pro"},
         {"3DS_GYR", "menu.opt.gyro_aim"},
         {"3DS_GYS", "menu.opt.gyro_sens"},
         {"3DS_GYL", "menu.opt.gyro_lock_break"},
@@ -3370,7 +3438,7 @@ char *PortFrontendGetOptionValue(uint8 action, char *printBuf)
     {
         static const char *const kModeKeys[PORT_BOTTOM_MODE_COUNT] = {
             "val.bottom_full_map", "val.bottom_grove_split", "val.bottom_panorama", "common.off",
-            "val.bottom_touch_sticks", "val.bottom_old_3ds"};
+            "val.bottom_touch_sticks", "val.bottom_old_3ds", "val.bottom_shoulder_map"};
         int32 mode = GetBottomScreenMode();
         if (mode < 0 || mode >= PORT_BOTTOM_MODE_COUNT)
             mode = 0;
@@ -3454,6 +3522,8 @@ char *PortFrontendGetOptionValue(uint8 action, char *printBuf)
         return printBuf;
     case MENUOPT_3DS_SWAP_CSTICK_DPAD:
         return TheText.Get(GetSwapCStickDpad() ? "FEM_ON" : "FEM_OFF");
+    case MENUOPT_3DS_CIRCLE_PAD_PRO:
+        return TheText.Get(GetCirclePadPro() ? "FEM_ON" : "FEM_OFF");
     case MENUOPT_GYRO_AIM:
     {
         // Indexed by the stored value.

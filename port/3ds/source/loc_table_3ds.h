@@ -95,6 +95,9 @@ static const LocEntry kLocTable[] = {
       "STICKS TÁTEIS", "DRĄŻKI DOT.", "DOKUNM. ÇUBUK"}},
     {"val.bottom_old_3ds",
      {"OLD 3DS", "OLD 3DS", "OLD 3DS", "OLD 3DS", "OLD 3DS", "OLD 3DS", "OLD 3DS", "OLD 3DS", "OLD 3DS", "OLD 3DS"}},
+    {"val.bottom_shoulder_map",
+     {"ZL/ZR + MAP", "ZL/ZR + CARTE", "ZL/ZR + KARTE", "ZL/ZR + MAPPA", "ZL/ZR + MAPA", "ZL/ZR + КАРТА",
+      "ZL/ZR + КАРТА", "ZL/ZR + MAPA", "ZL/ZR + MAPA", "ZL/ZR + HARİTA"}},
     {"val.top2d_400",
      {"400X240", "400X240", "400X240", "400X240", "400X240", "400X240", "400X240", "400X240", "400X240", "400X240"}},
     {"val.top2d_800",
@@ -435,6 +438,9 @@ static const LocEntry kLocTable[] = {
      {"SWAP C-STICK & D-PAD", "INV. STICK C / CROIX", "C-STICK & STEUERKR.", "SCAMBIA STICK C / D-PAD",
       "CAMBIAR PAL. C / CRUZ", "ПОМЕНЯТЬ C-STICK И D-PAD", "ЗМІНИТИ C-STICK І D-PAD", "TROCAR C-STICK E D-PAD",
       "ZAMIEŃ C-STICK I D-PAD", "C-STICK VE D-PAD DEĞİŞTİR"}},
+    {"menu.opt.circle_pad_pro",
+     {"CIRCLE PAD PRO", "CIRCLE PAD PRO", "CIRCLE PAD PRO", "CIRCLE PAD PRO", "CIRCLE PAD PRO", "CIRCLE PAD PRO",
+      "CIRCLE PAD PRO", "CIRCLE PAD PRO", "CIRCLE PAD PRO", "CIRCLE PAD PRO"}},
     {"menu.opt.gyro_aim",
      {"GYRO AIM", "VISÉE GYRO", "GYRO-ZIELEN", "MIRA GIROSCOPIO", "APUNTADO GYRO", "ГИРОПРИЦЕЛ", "ГІРОПРИЦІЛ",
       "MIRA GIROSCÓPIO", "CELOWANIE ŻYRO", "JİROSKOP NİŞAN"}},
@@ -771,8 +777,8 @@ static const LocEntry kLocTable[] = {
       "D-Pad and wider minimap.",
       "Ajoute ZL, ZL+ZR, ZR et un stick caméra pour Old 3DS. Avec l’échange stick C / croix, passe à une croix "
       "tactile et une carte élargie.",
-      "Zeigt Touch-ZL, ZL+ZR, ZR und Kamerastick für Old 3DS. Bei getauschtem C-Stick & Steuerkreuz: "
-      "Touch-Steuerkreuz und größere Minikarte.",
+      "Touch-ZL, ZL+ZR, ZR und Kamerastick für Old 3DS. Bei Tausch C-Stick/Steuerkreuz: Touch-Kreuz und breitere "
+      "Minikarte.",
       "Aggiunge ZL, ZL+ZR, ZR touch e stick telecamera per Old 3DS. Con scambio stick C / D-Pad passa a D-Pad touch "
       "e minimappa più ampia.",
       "Añade ZL, ZL+ZR, ZR táctiles y palanca de cámara para Old 3DS. Al intercambiar palanca C y cruz, muestra "
@@ -780,13 +786,24 @@ static const LocEntry kLocTable[] = {
       "Добавляет сенсорные ZL, ZL+ZR, ZR и стик камеры для Old 3DS. При обмене C-Stick и D-Pad включает сенсорный "
       "D-Pad и большую мини-карту.",
       "Додає сенсорні ZL, ZL+ZR, ZR і стік камери для Old 3DS. При обміні C-Stick і D-Pad вмикає сенсорний D-Pad і "
-      "більшу міні-мапу.",
+      "більшу міні-карту.",
       "Adiciona ZL, ZL+ZR, ZR táteis e stick de câmera para Old 3DS. Com a troca de C-Stick e D-Pad, muda para "
       "D-Pad tátil e minimapa maior.",
       "Dodaje dotykowe ZL, ZL+ZR, ZR i drążek kamery dla Old 3DS. Po zamianie C-Sticka i D-Pada włącza dotykowy "
       "D-Pad i większą minimapę.",
       "Old 3DS için dokunmatik ZL, ZL+ZR, ZR ve kamera çubuğu ekler. C-Stick ve D-Pad değişiminde dokunmatik D-Pad "
       "ve geniş mini haritaya geçer."}},
+    {"desc.mode_shoulder_map_note",
+     {"Touch ZL, ZL+ZR, and ZR strip with a full-width minimap and no virtual stick or D-Pad. Ideal with Circle Pad Pro.",
+      "Bandeau ZL, ZL+ZR, ZR tactile avec mini-carte pleine largeur, sans stick ni croix virtuels. Idéal avec Circle Pad Pro.",
+      "Touch-ZL, ZL+ZR, ZR mit vollbreiter Minikarte ohne virtuellen Stick oder Steuerkreuz. Ideal mit Circle Pad Pro.",
+      "Barra touch ZL, ZL+ZR, ZR con minimappa a tutta larghezza, senza stick o D-Pad virtuali. Ideale con Circle Pad Pro.",
+      "Barra táctil ZL, ZL+ZR, ZR con minimapa ancho, sin palanca ni cruz virtuales. Ideal con Circle Pad Pro.",
+      "Сенсорная полоса ZL, ZL+ZR, ZR и широкая мини-карта без виртуального стика и D-Pad. Удобно с Circle Pad Pro.",
+      "Сенсорна смуга ZL, ZL+ZR, ZR і широка міні-карта без віртуального стіка та D-Pad. Зручно з Circle Pad Pro.",
+      "Barra tátil ZL, ZL+ZR, ZR com minimapa largo, sem stick nem D-Pad virtuais. Ideal com Circle Pad Pro.",
+      "Dotykowy pasek ZL, ZL+ZR, ZR i szeroka minimapa bez wirtualnego drążka i D-Pada. Idealne z Circle Pad Pro.",
+      "Sanal çubuk ve D-Pad olmadan dokunmatik ZL, ZL+ZR, ZR şeridi ve tam genişlikte mini harita. Circle Pad Pro ile idealdir."}},
     {"desc.warn.custom_build",
      {"Custom-branded local build: installing a GitHub release replaces your custom banner, icon, and HOME tune "
       "with stock art. Rebuild from source to keep them.",
@@ -2252,6 +2269,27 @@ static const LocEntry kLocTable[] = {
       "Oyun sırasında D-Pad ile C-Stick’i değiştirir. D-Pad kamerayı C-Stick hassasiyetiyle döndürür, Old 3DS alt "
       "ekranı kompakt dokunmatik D-Pad ve daha büyük mini haritaya geçer. Menüler, ritim oyunları ve Select "
       "kombinasyonları fiziksel D-Pad kullanır."}},
+    {"desc.ctrl.circle_pad_pro",
+     {"Polls an Old 3DS Circle Pad Pro accessory over IR for C-Stick, ZL, ZR, and R inputs. Unused on New 3DS consoles. "
+      "Default: Off.",
+      "Lit un accessoire Circle Pad Pro sur Old 3DS par infrarouge pour stick C, ZL, ZR et R. Inutilisé sur New 3DS. "
+      "Par défaut : Non.",
+      "Fragt ein Old-3DS-Circle-Pad-Pro per Infrarot für C-Stick, ZL, ZR und R ab. Auf New-3DS-Konsolen ungenutzt. "
+      "Standard: Aus.",
+      "Legge il Circle Pad Pro su Old 3DS via infrarossi per stick C, ZL, ZR e R. Inutilizzato su console New 3DS. "
+      "Predefinito: No.",
+      "Lee el accesorio Circle Pad Pro en Old 3DS por infrarrojos para palanca C, ZL, ZR y R. Sin uso en New 3DS. "
+      "Por defecto: No.",
+      "Опрашивает аксессуар Circle Pad Pro на Old 3DS по ИК для C-Stick, ZL, ZR и R. На New 3DS не используется. "
+      "По умолчанию: Выкл.",
+      "Опитує аксесуар Circle Pad Pro на Old 3DS через ІЧ для C-Stick, ZL, ZR і R. На New 3DS не використовується. "
+      "Стандартно: Вимк.",
+      "Lê o acessório Circle Pad Pro no Old 3DS via infravermelho para C-Stick, ZL, ZR e R. Sem uso no New 3DS. "
+      "Padrão: Desligado.",
+      "Odczytuje akcesorium Circle Pad Pro na Old 3DS przez IR dla C-Sticka, ZL, ZR i R. Nieużywane na New 3DS. "
+      "Domyślnie: Wył.",
+      "Old 3DS’te C-Stick, ZL, ZR ve R için kızılötesi ile Circle Pad Pro’yu okur. New 3DS’te kullanılmaz. "
+      "Varsayılan: Kapalı."}},
     {"desc.ctrl.button_row",
      {"Select a function and press its new button or two together.",
       "Sélectionnez une fonction et appuyez sur son nouveau bouton ou deux ensemble.",
@@ -2371,8 +2409,8 @@ static const LocEntry kLocTable[] = {
       "PS2-Spielstände liegen im SD-Benutzerordner (GTASAsf1.b bis GTASAsf8.b) und sind nicht mit PC-Spielständen kompatibel.",
       "I salvataggi PS2 sono nella cartella utente SD (GTASAsf1.b–GTASAsf8.b) e non sono compatibili con i salvataggi PC.",
       "Las partidas PS2 se guardan en la carpeta de usuario SD (GTASAsf1.b a GTASAsf8.b) y no son compatibles con partidas PC.",
-      "Сохранения PS2 хранятся в папке пользователя на SD (GTASAsf1.b–GTASAsf8.b) и несовместимы с сохранениями ПК.",
-      "Збереження PS2 зберігаються у папці користувача на SD (GTASAsf1.b–GTASAsf8.b) і несумісні зі збереженнями ПК.",
+      "Сохранения PS2 хранятся в папке пользователя на SD (GTASAsf1.b–GTASAsf8.b) и несовместимы с сохранениями PC.",
+      "Збереження PS2 зберігаються у папці користувача на SD (GTASAsf1.b–GTASAsf8.b) і несумісні зі збереженнями PC.",
       "Saves PS2 ficam na pasta de usuário do SD (GTASAsf1.b a GTASAsf8.b) e não são compatíveis com saves de PC.",
       "Zapisy PS2 znajdują się w folderze użytkownika na SD (GTASAsf1.b–GTASAsf8.b) i nie są zgodne z zapisami PC.",
       "PS2 kayıtları SD kart kullanıcı klasöründe saklanır (GTASAsf1.b–GTASAsf8.b) ve PC kayıtlarıyla uyumlu değildir."}},

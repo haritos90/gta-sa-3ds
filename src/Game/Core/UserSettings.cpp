@@ -498,6 +498,9 @@ const UserSettingsKey UserSettingsKeys[] = {
     {"Controls", "SwapCStickDpad",
      "1 swaps the physical C-Stick and D-Pad in gameplay (Old 3DS bottom "
      "screen uses a compact touch D-Pad), 0 off (the default)"},
+    {"Controls", "CirclePadPro",
+     "1 polls an Old 3DS Circle Pad Pro over IR for C-Stick, ZL, ZR, and R, 0 "
+     "off (the default)"},
     {"Controls", "GyroAim",
      "0 off (New 3DS default), 1 on foot and in turret vehicles, 2 on foot only (Old 3DS default)"},
     {"Controls", "GyroSensitivityPercent",
@@ -761,7 +764,8 @@ const UserSettingsKey UserSettingsKeys[] = {
     {"Port", "TopHud",
      "Top screen HUD: 0 auto (the default), 1 full, 2 minimal"},
     {"Port", "BottomScreen",
-     "Bottom screen: 0 full map (New 3DS default), 1 Grove split, 2 panorama, 3 off, 4 touch sticks, 5 Old 3DS (Old 3DS default)"},
+     "Bottom screen: 0 full map (New 3DS default), 1 Grove split, 2 panorama, "
+     "3 off, 4 touch sticks, 5 Old 3DS (Old 3DS default), 6 ZL/ZR + Map"},
     {"Port", "BottomBrightness",
      "Bottom screen brightness, 0 to 16 (16 the default)"},
     {"Port", "FpsCounter",
@@ -1622,6 +1626,8 @@ const NamedKey NamedKeys[] = {
      "0"},
     {"SwapCStickDpad", "Controls", "SwapCStickDpad", false, NamedKey::BOOL, 0,
      1, "0"},
+    {"CirclePadPro", "Controls", "CirclePadPro", false, NamedKey::BOOL, 0, 1,
+     "0"},
     {"GyroAim", "Controls", "GyroAim", false, NamedKey::NUMBER, 0, 2, nullptr},
     {"GyroSensitivityPercent", "Controls", "GyroSensitivityPercent", false,
      NamedKey::CLAMPED, 10, 300, "50"},
@@ -1712,7 +1718,7 @@ const NamedKey NamedKeys[] = {
     {"Stereo3D", "Port", "Stereo3D", false, NamedKey::BOOL, 0, 1, "0"},
     {"Top2DMode", "Port", "Top2DMode", false, NamedKey::NUMBER, 0, 2, "0"},
     {"TopHud", "Port", "TopHud", false, NamedKey::NUMBER, 0, 2, "0"},
-    {"BottomScreen", "Port", "BottomScreen", false, NamedKey::NUMBER, 0, 5,
+    {"BottomScreen", "Port", "BottomScreen", false, NamedKey::NUMBER, 0, 6,
      nullptr},
     {"BottomBrightness", "Port", "BottomBrightness", false, NamedKey::CLAMPED,
      0, 16, "16"},

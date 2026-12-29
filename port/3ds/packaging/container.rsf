@@ -124,6 +124,7 @@ AccessControlInfo:
     - gsp::Gpu
     - gsp::Lcd
     - hid:USER
+    - ir:USER
     - ptm:sysm
     - soc:U
     - ssl:C

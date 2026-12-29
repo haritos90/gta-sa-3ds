@@ -112,7 +112,9 @@ CLOTHES_PART_NAMES = frozenset({
 })
 TRAIN_KIND_NAMES = frozenset({"passenger", "freight"})
 FIRE_TEST_NAMES = frozenset({"clear", "corridor", "cjburn", "crate", "bottle", "fires"})
-BOTTOM_SCREEN_NAMES = frozenset({"full", "split", "panorama", "off", "sticks", "old", "old3ds"})
+BOTTOM_SCREEN_NAMES = frozenset({
+    "full", "split", "panorama", "off", "sticks", "old", "old3ds", "shoulders", "shouldermap",
+})
 TOP_HUD_NAMES = frozenset({"auto", "full", "minimal"})
 LOCAL_LIGHT_NAMES = frozenset({"point", "spot", "soft"})
 
@@ -173,7 +175,7 @@ def _parse_name(field: str) -> bool:
 
 
 def _parse_bottom_arg(field: str) -> bool:
-    return _parse_int(field, 0, 5) is not None or field.lower() in BOTTOM_SCREEN_NAMES
+    return _parse_int(field, 0, 6) is not None or field.lower() in BOTTOM_SCREEN_NAMES
 
 
 def _parse_tophud_arg(field: str) -> bool:
@@ -507,7 +509,11 @@ def _validate_command(cmd: str, args: list[str]) -> Optional[str]:
         if sub == "wide":
             return None if _parse_int(args[1], 0, TOP_2D_MAX) is not None else f"vfx wide expects 0..{TOP_2D_MAX}"
         if sub == "bottom":
-            return None if _parse_bottom_arg(args[1]) else "vfx bottom expects 0..5|full|split|panorama|off|sticks|old|old3ds"
+            return (
+                None
+                if _parse_bottom_arg(args[1])
+                else "vfx bottom expects 0..6|full|split|panorama|off|sticks|old|old3ds|shoulders|shouldermap"
+            )
         if sub == "tophud":
             return None if _parse_tophud_arg(args[1]) else "vfx tophud expects 0..2|auto|full|minimal"
         if sub not in VFX_NAMES or _parse_int(args[1], 0, 1) is None:
@@ -517,7 +523,7 @@ def _validate_command(cmd: str, args: list[str]) -> Optional[str]:
         return None if count == 1 and _parse_int(args[0], 0, TOP_2D_MAX) is not None else f"top2d expects 0..{TOP_2D_MAX}"
     if cmd == "bottom":
         return None if count == 1 and _parse_bottom_arg(args[0]) else (
-            "bottom expects 0..5|full|split|panorama|off|sticks|old|old3ds"
+            "bottom expects 0..6|full|split|panorama|off|sticks|old|old3ds|shoulders|shouldermap"
         )
     if cmd == "tophud":
         return None if count == 1 and _parse_tophud_arg(args[0]) else "tophud expects 0..2|auto|full|minimal"

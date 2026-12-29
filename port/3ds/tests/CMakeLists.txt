@@ -1791,6 +1791,16 @@ if(NOT APPLE)
 endif()
 add_test(NAME banner_builder_3ds COMMAND banner_builder_3ds_test)
 
+# Verify Old 3DS Circle Pad Pro CRC-8, calibration, packet decoding, and ring extraction
+add_executable(cpp_3ds_test cpp_3ds.cpp ../source/cpp_3ds.cpp)
+set_property(TARGET cpp_3ds_test PROPERTY CXX_STANDARD 98)
+target_compile_options(cpp_3ds_test PRIVATE -Wall -Wextra)
+target_include_directories(cpp_3ds_test PRIVATE ../include ../source)
+if(NOT APPLE)
+  target_link_libraries(cpp_3ds_test PRIVATE m)
+endif()
+add_test(NAME cpp_3ds COMMAND cpp_3ds_test)
+
 # Verify PS2 SPU-ADPCM SFX/stream decoding and PS2AUDIO.DAT table loading
 add_executable(ps2_adpcm_3ds_test
   ps2_adpcm_3ds.cpp

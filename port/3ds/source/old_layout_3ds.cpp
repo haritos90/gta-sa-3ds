@@ -44,7 +44,8 @@ int ToRaw(float share)
 
 bool PortOldLayoutRect(PortOldLayoutPage page, PortOldLayoutControl control, PortBottomRect *outRect)
 {
-    if (page == PORT_OLD_LAYOUT_PAGE_PLAY || page == PORT_OLD_LAYOUT_PAGE_PLAY_DPAD) {
+    if (page == PORT_OLD_LAYOUT_PAGE_PLAY || page == PORT_OLD_LAYOUT_PAGE_PLAY_DPAD ||
+        page == PORT_OLD_LAYOUT_PAGE_PLAY_SHOULDERS) {
         if (control == PORT_OLD_LAYOUT_ZL)
             *outRect = Rect(0, 0, 107, PORT_OLD_LAYOUT_STRIP_BOTTOM);
         else if (control == PORT_OLD_LAYOUT_BACK)

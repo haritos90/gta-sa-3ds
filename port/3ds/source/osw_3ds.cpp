@@ -22,6 +22,7 @@
 #include "control_map_3ds.h"
 #include "controls_3ds.h"
 #include "counters_3ds.h"
+#include "cpp_3ds.h"
 #include "cpu_clock_3ds.h"
 #include "data_root_3ds.h"
 #include "diagnostics_3ds.h"
@@ -187,6 +188,13 @@ const NativeButton nativeButtons[] = {
     {KEY_ZL, PORT3DS_BUTTON_ZL},         {KEY_ZR, PORT3DS_BUTTON_ZR},
 };
 
+uint64_t MonotonicMs()
+{
+    const u64 ticks = svcGetSystemTick();
+    const u64 freq = (u64)SYSCLOCK_ARM11;
+    return (ticks / freq) * 1000ULL + ((ticks % freq) * 1000ULL) / freq;
+}
+
 void ScanNativeInput()
 {
     u32 held = hidKeysHeld();
@@ -203,6 +211,8 @@ void ScanNativeInput()
     hidCstickRead(&cStick);
     nativeInput.cStickX = cStick.dx;
     nativeInput.cStickY = cStick.dy;
+    if (GetCirclePadPro())
+        PortCppPoll(MonotonicMs(), &nativeInput);
 }
 
 void SendNativeActions(unsigned actions)
@@ -459,6 +469,7 @@ void PortClockResume()
 static void EndDuringLoad()
 {
     PortRequestExit("Home");
+    PortCppShutdown();
     PortUpdateShutdown();
     PortTestHarnessShutdown();
     ndspExit();
@@ -862,6 +873,7 @@ void psFatalErrorMessage(const RwChar *message)
     PortGeoCacheSuspend();
     PortPlayerCacheSuspend();
     PortGyroShutdown();
+    PortCppShutdown();
 
     char copy[512];
     snprintf(copy, sizeof(copy), "%s", text);
@@ -1324,7 +1336,7 @@ int main(int argc, char **argv)
     if (bootResolution == PORT_DATA_RES_PICKER_REQUIRED) {
         const PortDataRootChoice prev = PortDataGetRememberedChoice();
         bool chosenPs2 = (prev == PORT_DATA_CHOICE_PS2);
-        bool remember = true;
+        bool remember = (prev != PORT_DATA_CHOICE_NONE);
         if (!PortEarlyBootPicker(chosenPs2, remember, &chosenPs2, &remember))
             return 0;
         PortDataSetActive(chosenPs2);
@@ -1376,7 +1388,28 @@ int main(int argc, char **argv)
     }
     // Plan the texture cache before RenderWare starts and defer UI until rsCAMERASIZE.
     PortTexCachePlanResult texCachePlan = PortTexCachePlan();
-    PortVfxSetPs2DataSet(PortDataIsPs2() || PortTexCacheDetectedDataSet() == PORT_TEXCACHE_DATASET_PS2);
+    const bool detectedPs2 = (PortTexCacheDetectedDataSet() == PORT_TEXCACHE_DATASET_PS2);
+    PortVfxSetPs2DataSet(PortDataIsPs2() || detectedPs2);
+    // Re-apply full-grant PS2 pool budgets when PS2 data lives in the default folder.
+    if (detectedPs2 && !PortDataIsPs2() && PortHeapGrantMode() == PORT_HEAP_FULL) {
+        PortHeapSplit split = PortHeapSplitForGrant(PortHeapGrantGrantedKib() * 1024u);
+        split.mode = PortHeapGrantMode();
+        split.heap = PortHeapGrantHeapKib() * 1024u;
+        split.linear = PortHeapGrantLinearKib() * 1024u;
+        PortHeapSplitApplyPs2FullGrant(&split);
+        char capsText[32];
+        unsigned texCap = 0u, streamCap = 0u;
+        if (PortReadMemoryCapsFile(capsText, sizeof(capsText)) >= 0 &&
+            sscanf(capsText, "%u %u", &texCap, &streamCap) == 2 &&
+            texCap >= 1u && texCap <= 64u && streamCap >= 1u && streamCap <= 64u) {
+            PortHeapSplitSetCapsForDataSet(&split, texCap * 1024u * 1024u, streamCap * 1024u * 1024u, true);
+        }
+        PortMemorySetBudgets(split.texture, split.streaming);
+        char detail[96];
+        snprintf(detail, sizeof(detail), "ps2 detected texturePool=%lu KiB streaming=%lu KiB",
+                 (unsigned long)(split.texture / 1024u), (unsigned long)(split.streaming / 1024u));
+        PortDiagEvent("memory budget", detail);
+    }
     if (texCachePlan == PORT_TEXCACHE_NEEDS_UI)
         PortTexCacheSetSuspended(true);
     // Record the installed version, package mode, and executable path for updates.
@@ -1877,8 +1910,9 @@ int main(int argc, char **argv)
     PortFrontendStoreGyroBias();
     // Write what the menu still held when the game was left from inside it.
     UserSettingsSave();
-    // Disable gyroscope sensor before tearing down.
+    // Disable gyroscope sensor and Circle Pad Pro IR session before tearing down.
     PortGyroShutdown();
+    PortCppShutdown();
     // Finish any pending asynchronous player cache write before releasing memory.
     PortPlayerCacheShutdown();
     // Remove test fixture lights from the scene before world teardown.

@@ -167,6 +167,7 @@ int SettingsChild(const char *mode)
         PortSettingsSetInt("GTA:San Andreas", "VehicleCamera", PORT_VEHICLE_CAMERA_FREE_TURRET);
         PortSettingsSetInt("GTA:San Andreas", "FootCamera", PORT_FOOT_CAMERA_FREE);
         PortSettingsSetInt("GTA:San Andreas", "SwapCStickDpad", 1);
+        PortSettingsSetInt("GTA:San Andreas", "CirclePadPro", 1);
         PortSettingsSetInt("GTA:San Andreas", "GyroAim", PORT_GYRO_ON_FOOT);
         PortSettingsSetInt("GTA:San Andreas", "GyroSensitivityPercent", 150);
         PortSettingsSetInt("GTA:San Andreas", "GyroLockBreak", PORT_GYRO_LOCK_BREAK_LARGE);
@@ -199,8 +200,10 @@ int SettingsChild(const char *mode)
         ok = PortSettingsGetInt("GTA:San Andreas", "FootCamera", &footCamera) && ok;
         int swapCStickDpad = -1;
         ok = PortSettingsGetInt("GTA:San Andreas", "SwapCStickDpad", &swapCStickDpad) && ok;
+        int circlePadPro = -1;
+        ok = PortSettingsGetInt("GTA:San Andreas", "CirclePadPro", &circlePadPro) && ok;
         ok = vehicleCamera == PORT_VEHICLE_CAMERA_FREE_TURRET && footCamera == PORT_FOOT_CAMERA_FREE &&
-             swapCStickDpad == 1 && ok;
+             swapCStickDpad == 1 && circlePadPro == 1 && ok;
         char gyroBias[48] = {0};
         ok = PortSettingsGetString("GTA:San Andreas", "GyroBias", gyroBias, sizeof(gyroBias)) && ok;
         if (!ok || cpadSens != 75 || cstickSens != 280 || cstickDeadzone != 25 ||
@@ -668,7 +671,7 @@ void CheckGalleryAndControlsSettings(const char *program)
     const char *controlKeys[] = {
         "CirclePadSensitivity", "CStickSensitivity", "CStickDeadzone", "StickCurve", "GyroAim",
         "GyroSensitivityPercent", "GyroLockBreak", "GyroBias", "VehicleCamera", "FootCamera",
-        "SwapCStickDpad", "ControlMap",
+        "SwapCStickDpad", "CirclePadPro", "ControlMap",
     };
     for (size_t i = 0; i < sizeof(controlKeys) / sizeof(controlKeys[0]); i++) {
         const char *section = NULL;
@@ -706,6 +709,7 @@ void CheckGalleryAndControlsSettings(const char *program)
         CHECK(doc.Get("Controls", "VehicleCamera", &val) && val == "0");
         CHECK(doc.Get("Controls", "FootCamera", &val) && val == "0");
         CHECK(doc.Get("Controls", "SwapCStickDpad", &val) && val == "0");
+        CHECK(doc.Get("Controls", "CirclePadPro", &val) && val == "0");
         // Model-dependent defaults remain absent until the user chooses a value.
         CHECK(!doc.Has("Controls", "GyroAim"));
         CHECK(doc.Get("Controls", "GyroSensitivityPercent", &val) && val == "50");
@@ -750,6 +754,9 @@ void CheckGalleryAndControlsSettings(const char *program)
         const std::string swapIni = std::string("[Controls]\nSwapCStickDpad=") + footValues[i][0] + "\n";
         CHECK(WriteWholeFile(target, swapIni.c_str(), swapIni.size()));
         CHECK(RunChild(program, (std::string("--settings-choice=SwapCStickDpad=") + footValues[i][1]).c_str()));
+        const std::string cppIni = std::string("[Controls]\nCirclePadPro=") + footValues[i][0] + "\n";
+        CHECK(WriteWholeFile(target, cppIni.c_str(), cppIni.size()));
+        CHECK(RunChild(program, (std::string("--settings-choice=CirclePadPro=") + footValues[i][1]).c_str()));
     }
 
     // Verify the older gyroscope sensitivity is taken over once, as a level from 1 to 10 or as a percentage.
@@ -984,17 +991,44 @@ void CheckPortSettingsAndComments(const char *program)
     const char old3dsBottomIni[] = "[Port]\nBottomScreen=5\n";
     CHECK(WriteWholeFile(target, old3dsBottomIni, sizeof(old3dsBottomIni) - 1));
     CHECK(RunChild(program, "--settings-choice=BottomScreen=5"));
-    const char outOfRangeBottomIni[] = "[Port]\nBottomScreen=6\n";
+    CHECK(RunChild(program, "--settings-start"));
+    CHECK(RunChild(program, "--settings-choice=BottomScreen=5"));
+    const char shoulderBottomIni[] = "[Port]\nBottomScreen=6\n";
+    CHECK(WriteWholeFile(target, shoulderBottomIni, sizeof(shoulderBottomIni) - 1));
+    CHECK(RunChild(program, "--settings-choice=BottomScreen=6"));
+    CHECK(RunChild(program, "--settings-start"));
+    CHECK(RunChild(program, "--settings-choice=BottomScreen=6"));
+    const char outOfRangeBottomIni[] = "[Port]\nBottomScreen=7\n";
     CHECK(WriteWholeFile(target, outOfRangeBottomIni, sizeof(outOfRangeBottomIni) - 1));
+    CHECK(RunChild(program, "--settings-choice=BottomScreen=none"));
+    const char negativeBottomIni[] = "[Port]\nBottomScreen=-1\n";
+    CHECK(WriteWholeFile(target, negativeBottomIni, sizeof(negativeBottomIni) - 1));
     CHECK(RunChild(program, "--settings-choice=BottomScreen=none"));
 
     const char lowBrightIni[] = "[Port]\nBottomBrightness=-5\n";
     CHECK(WriteWholeFile(target, lowBrightIni, sizeof(lowBrightIni) - 1));
     CHECK(RunChild(program, "--settings-choice=BottomBrightness=0"));
 
+    const char stableUpdateIni[] = "[Port]\nUpdateChannel=0\n";
+    CHECK(WriteWholeFile(target, stableUpdateIni, sizeof(stableUpdateIni) - 1));
+    CHECK(RunChild(program, "--settings-choice=UpdateChannel=0"));
+    const char unstableUpdateIni[] = "[Port]\nUpdateChannel=1\n";
+    CHECK(WriteWholeFile(target, unstableUpdateIni, sizeof(unstableUpdateIni) - 1));
+    CHECK(RunChild(program, "--settings-choice=UpdateChannel=1"));
+    const char highUpdateIni[] = "[Port]\nUpdateChannel=2\n";
+    CHECK(WriteWholeFile(target, highUpdateIni, sizeof(highUpdateIni) - 1));
+    CHECK(RunChild(program, "--settings-choice=UpdateChannel=none"));
     const char lowUpdateIni[] = "[Port]\nUpdateChannel=-1\n";
     CHECK(WriteWholeFile(target, lowUpdateIni, sizeof(lowUpdateIni) - 1));
     CHECK(RunChild(program, "--settings-choice=UpdateChannel=none"));
+
+    const char cppOnIni[] = "[Controls]\nCirclePadPro=1\n";
+    CHECK(WriteWholeFile(target, cppOnIni, sizeof(cppOnIni) - 1));
+    CHECK(RunChild(program, "--settings-start"));
+    CHECK(RunChild(program, "--settings-choice=CirclePadPro=1"));
+    const char cppBadIni[] = "[Controls]\nCirclePadPro=on\n";
+    CHECK(WriteWholeFile(target, cppBadIni, sizeof(cppBadIni) - 1));
+    CHECK(RunChild(program, "--settings-choice=CirclePadPro=none"));
 
     unlink(target.c_str());
 }

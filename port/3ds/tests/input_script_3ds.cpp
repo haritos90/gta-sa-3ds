@@ -1097,23 +1097,29 @@ static void CheckBottomScreenAndTopHud()
                                   "20 bottom 5\n"
                                   "30 bottom old\n"
                                   "40 BOTTOM OLD3DS\n"
-                                  "50 vfx bottom old3ds\n",
+                                  "50 vfx bottom old3ds\n"
+                                  "60 bottom 6\n"
+                                  "70 bottom shoulders\n"
+                                  "80 vfx bottom shouldermap\n",
                                   &script) == 0);
-    CHECK(script.count == 6);
+    CHECK(script.count == 9);
     CHECK(script.steps[0].command == PORT3DS_SCRIPT_BOTTOM_SCREEN && script.steps[0].args[0] == 4);
     CHECK(script.steps[1].command == PORT3DS_SCRIPT_BOTTOM_SCREEN && script.steps[1].args[0] == 4);
     CHECK(script.steps[2].command == PORT3DS_SCRIPT_BOTTOM_SCREEN && script.steps[2].args[0] == 5);
     CHECK(script.steps[3].command == PORT3DS_SCRIPT_BOTTOM_SCREEN && script.steps[3].args[0] == 5);
     CHECK(script.steps[4].command == PORT3DS_SCRIPT_BOTTOM_SCREEN && script.steps[4].args[0] == 5);
     CHECK(script.steps[5].command == PORT3DS_SCRIPT_BOTTOM_SCREEN && script.steps[5].args[0] == 5);
+    CHECK(script.steps[6].command == PORT3DS_SCRIPT_BOTTOM_SCREEN && script.steps[6].args[0] == 6);
+    CHECK(script.steps[7].command == PORT3DS_SCRIPT_BOTTOM_SCREEN && script.steps[7].args[0] == 6);
+    CHECK(script.steps[8].command == PORT3DS_SCRIPT_BOTTOM_SCREEN && script.steps[8].args[0] == 6);
 
     CHECK(Port3dsParseInputScript("0 bottom\n", &script) == 1);
-    CHECK(Port3dsParseInputScript("0 bottom 6\n", &script) == 1);
+    CHECK(Port3dsParseInputScript("0 bottom 7\n", &script) == 1);
     CHECK(Port3dsParseInputScript("0 bottom -1\n", &script) == 1);
     CHECK(Port3dsParseInputScript("0 bottom bogus\n", &script) == 1);
     CHECK(Port3dsParseInputScript("0 bottom 0 1\n", &script) == 1);
     CHECK(Port3dsParseInputScript("0 vfx bottom\n", &script) == 1);
-    CHECK(Port3dsParseInputScript("0 vfx bottom 6\n", &script) == 1);
+    CHECK(Port3dsParseInputScript("0 vfx bottom 7\n", &script) == 1);
     CHECK(Port3dsParseInputScript("0 tophud\n", &script) == 1);
     CHECK(Port3dsParseInputScript("0 tophud 3\n", &script) == 1);
     CHECK(Port3dsParseInputScript("0 tophud bogus\n", &script) == 1);

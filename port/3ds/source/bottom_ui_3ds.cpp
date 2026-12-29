@@ -369,7 +369,8 @@ void SyncLiveInteractionFlags()
 {
     g_uiState.waypointActive = FrontEndMenuManager.waypoint_blip != 0;
     g_uiState.poolActive = PortPoolUiSync();
-    g_uiState.oldLayoutPauseMap = FrontEndMenuManager.PortCurrentScreen() == SCR_MAP;
+    g_uiState.oldLayoutPauseMap =
+        FrontEndMenuManager.PortCurrentScreen() == SCR_MAP && FrontEndMenuManager.m_nLegendMenu < 0;
     g_uiState.oldConsole = PortFrontendConsoleModel() == PORT_CONSOLE_OLD_3DS;
     g_uiState.swapCStickDpad = GetSwapCStickDpad();
 
@@ -465,7 +466,8 @@ uint32_t OldLayoutHash(CPlayerPed *ped)
     return (uint32_t)g_oldLayoutActing | (uint32_t)GetOldLayoutUse(ped) << 4 |
            (uint32_t)(OldLayoutFunction(PORT_OLD_LAYOUT_ZL) + 1) << 8 |
            (uint32_t)(OldLayoutFunction(PORT_OLD_LAYOUT_ZR) + 1) << 16 |
-           (page == PORT_OLD_LAYOUT_PAGE_PLAY_DPAD ? ((1u << 25) | ((uint32_t)PortControlSet() << 26)) : 0u);
+           (page == PORT_OLD_LAYOUT_PAGE_PLAY_DPAD ? ((1u << 25) | ((uint32_t)PortControlSet() << 26)) : 0u) |
+           (page == PORT_OLD_LAYOUT_PAGE_PLAY_SHOULDERS ? (1u << 28) : 0u);
 }
 
 int EffectiveMovingMapRateHz()
@@ -611,7 +613,8 @@ PortBottomRenderFingerprint BuildRenderFingerprint(PortBottomUiView view, CPlaye
         fp.playerHeadingQ = ped ? PortBottomQuantizeHeading(FindPlayerHeading(0), true, stereoActive, coarseMap) : 0;
 
         if (view == PORT_BOTTOM_VIEW_FULL_MAP ||
-            (PortBottomViewHasHud(view) && view != PORT_BOTTOM_VIEW_OLD_3DS && view != PORT_BOTTOM_VIEW_OLD_3DS_DPAD))
+            (PortBottomViewHasHud(view) && view != PORT_BOTTOM_VIEW_OLD_3DS && view != PORT_BOTTOM_VIEW_OLD_3DS_DPAD &&
+             view != PORT_BOTTOM_VIEW_SHOULDER_MAP))
             fp.zoneNameHash = HashGxtText(GetActiveZoneName());
 
         AircraftTelemetry telemetry;
@@ -1146,11 +1149,12 @@ void ExecuteAction(PortBottomAction action)
     }
 }
 
-bool DrawWeaponIconSprite(eWeaponType weaponType, float x0, float y0, float x1, float y1)
+bool DrawWeaponIconSprite(eWeaponType weaponType, float x0, float y0, float x1, float y1, uint8 alpha = 255)
 {
     FlushBottomRects();
     CWeaponInfo *info = CWeaponInfo::GetWeaponInfo(weaponType, WEAPONSKILL_STD);
     bool drewIcon = false;
+    const CRGBA iconTint(255, 255, 255, alpha);
 
     RwRenderStateSet(rwRENDERSTATEZTESTENABLE, (void *)FALSE);
     RwRenderStateSet(rwRENDERSTATEZWRITEENABLE, (void *)FALSE);
@@ -1167,13 +1171,12 @@ bool DrawWeaponIconSprite(eWeaponType weaponType, float x0, float y0, float x1, 
                 : NULL;
         if (tex && RwTextureGetRaster(tex)) {
             RwRenderStateSet(rwRENDERSTATETEXTURERASTER, RwTextureGetRaster(tex));
-            CSprite2d::SetVertices(CRect(x0, y0, x1, y1), CRGBA(255, 255, 255, 255), CRGBA(255, 255, 255, 255),
-                                   CRGBA(255, 255, 255, 255), CRGBA(255, 255, 255, 255));
+            CSprite2d::SetVertices(CRect(x0, y0, x1, y1), iconTint, iconTint, iconTint, iconTint);
             RwIm2DRenderPrimitive_BUGFIX(rwPRIMTYPETRIFAN, CSprite2d::maVertices, 4);
             drewIcon = true;
         }
     } else if (weaponType == WEAPONTYPE_UNARMED && CHud::Sprites[HUD_FIST].mpTexture) {
-        CHud::Sprites[HUD_FIST].Draw(CRect(x0, y0, x1, y1), CRGBA(255, 255, 255, 255));
+        CHud::Sprites[HUD_FIST].Draw(CRect(x0, y0, x1, y1), iconTint);
         drewIcon = true;
     }
 
@@ -1293,12 +1296,13 @@ void DrawHudElements(const PortBottomLayout &layout, CPlayerPed *ped)
         DrawStatusBar(layout.oxygenBar, breathPct, COL_OXYGEN, CHud::m_ItemToFlash == HUD_FLASH_BREATH);
     }
 
-    const bool compactHud =
-        layout.view == PORT_BOTTOM_VIEW_OLD_3DS || layout.view == PORT_BOTTOM_VIEW_OLD_3DS_DPAD;
+    const bool compactHud = layout.view == PORT_BOTTOM_VIEW_OLD_3DS ||
+                            layout.view == PORT_BOTTOM_VIEW_OLD_3DS_DPAD ||
+                            layout.view == PORT_BOTTOM_VIEW_SHOULDER_MAP;
     char clockText[16];
     sprintf(clockText, "%02d:%02d", CClock::GetGameClockHours(), CClock::GetGameClockMinutes());
-    const float clockSx = compactHud ? 0.40f : 0.45f;
-    const float clockSy = compactHud ? 0.75f : 0.90f;
+    const float clockSx = compactHud ? 0.30f : 0.45f;
+    const float clockSy = compactHud ? 0.50f : 0.90f;
     PrintAsciiFit((float)layout.clockRect.x1, (float)layout.clockRect.y0, clockSx, clockSy, FO_FONT_STYLE_HEADING,
                   FO_RIGHT, false, 1, COL_TEXT_PRIMARY, clockText,
                   (float)(layout.clockRect.x1 - layout.clockRect.x0));
@@ -1306,12 +1310,13 @@ void DrawHudElements(const PortBottomLayout &layout, CPlayerPed *ped)
     char moneyText[24];
     Int32 cash = CWorld::Players[CWorld::PlayerInFocus].DisplayScore;
     CRGBA cashCol = cash >= 0 ? COL_CASH_POS : COL_HEALTH_NEG;
+    const uint32_t absCash = cash >= 0 ? (uint32_t)cash : (uint32_t)(-(int64_t)cash);
     if (cash >= 0)
-        sprintf(moneyText, "$%08d", ABS(cash));
+        snprintf(moneyText, sizeof(moneyText), "$%08lu", (unsigned long)absCash);
     else
-        sprintf(moneyText, "-$%07d", ABS(cash));
-    const float cashSx = compactHud ? 0.36f : 0.40f;
-    const float cashSy = compactHud ? 0.70f : 0.80f;
+        snprintf(moneyText, sizeof(moneyText), "-$%07lu", (unsigned long)absCash);
+    const float cashSx = compactHud ? 0.28f : 0.40f;
+    const float cashSy = compactHud ? 0.50f : 0.80f;
     PrintAsciiFit((float)layout.cashRect.x1, (float)layout.cashRect.y0, cashSx, cashSy, FO_FONT_STYLE_HEADING,
                   FO_RIGHT, false, 1, cashCol, moneyText, (float)(layout.cashRect.x1 - layout.cashRect.x0));
 
@@ -1320,8 +1325,8 @@ void DrawHudElements(const PortBottomLayout &layout, CPlayerPed *ped)
     bool flashWanted =
         FindPlayerWanted() &&
         (CTimer::GetTimeInMilliseconds() - FindPlayerWanted()->m_LastTimeWantedLevelChanged <= HUD_WANTED_FLASH_TIME);
-    const float starSx = compactHud ? 0.34f : 0.36f;
-    const float starSy = compactHud ? 0.65f : 0.70f;
+    const float starSx = compactHud ? 0.25f : 0.36f;
+    const float starSy = compactHud ? 0.45f : 0.70f;
     char starAscii[2] = {']', '\0'};
     for (int i = 0; i < PORT_BOTTOM_WANTED_STARS; i++) {
         int starSlot = PORT_BOTTOM_WANTED_STARS - 1 - i;
@@ -2365,19 +2370,21 @@ void DrawOldLayoutWeapon(const PortBottomLayout &layout, CPlayerPed *ped)
     PortBottomRect r;
     if (!PortBottomFindButtonRect(layout, PORT_BOTTOM_HIT_WEAPON_ICON, &r))
         return;
-    if (IsHitPressed(PORT_BOTTOM_HIT_WEAPON_ICON, r))
+    const bool locked = g_uiState.weaponsLocked;
+    if (!locked && IsHitPressed(PORT_BOTTOM_HIT_WEAPON_ICON, r))
         DrawPressedFill(r);
     const eWeaponType weaponType = ped->GetWeapon()->GetWeaponType();
     const PortBottomRect &icon = layout.weaponIconRect;
-    if (!DrawWeaponIconSprite(weaponType, (float)icon.x0, (float)icon.y0, (float)icon.x1, (float)icon.y1)) {
+    if (!DrawWeaponIconSprite(weaponType, (float)icon.x0, (float)icon.y0, (float)icon.x1, (float)icon.y1,
+                              locked ? 115 : 255)) {
         PrintAsciiFit(0.5f * (float)(icon.x0 + icon.x1), 0.5f * (float)(icon.y0 + icon.y1) - 6.0f, 0.32f, 0.60f,
-                      FO_FONT_STYLE_STANDARD, FO_CENTRE, true, 0, COL_TEXT_PRIMARY,
+                      FO_FONT_STYLE_STANDARD, FO_CENTRE, true, 0, locked ? COL_TEXT_MUTED : COL_TEXT_PRIMARY,
                       PortBottomWeaponTypeShortName((int)weaponType), (float)(icon.x1 - icon.x0));
     }
     char ammoText[24];
     FormatWeaponAmmoString(ped, ped->GetWeapon(), ammoText, sizeof(ammoText));
     PrintFittedStandardText(0.5f * (float)(icon.x1 + r.x1), 0.5f * (float)(r.y0 + r.y1) - 6.0f, 0.34f, 0.68f,
-                            FO_CENTRE, COL_OXYGEN, ammoText, (float)(r.x1 - icon.x1 - 4));
+                            FO_CENTRE, locked ? COL_TEXT_MUTED : COL_OXYGEN, ammoText, (float)(r.x1 - icon.x1 - 4));
 }
 
 void DrawOldLayoutStick()
@@ -2479,10 +2486,13 @@ void DrawOldLayoutView(const PortBottomLayout &layout, CPlayerPed *ped)
 {
     const bool inInterior = IsPlayerInInterior(ped);
     const bool dpadMode = layout.view == PORT_BOTTOM_VIEW_OLD_3DS_DPAD;
-    const PortOldLayoutPage playPage = dpadMode ? PORT_OLD_LAYOUT_PAGE_PLAY_DPAD : PORT_OLD_LAYOUT_PAGE_PLAY;
+    const bool shoulderMapMode = layout.view == PORT_BOTTOM_VIEW_SHOULDER_MAP;
+    const PortOldLayoutPage playPage = shoulderMapMode ? PORT_OLD_LAYOUT_PAGE_PLAY_SHOULDERS
+                                                       : (dpadMode ? PORT_OLD_LAYOUT_PAGE_PLAY_DPAD
+                                                                   : PORT_OLD_LAYOUT_PAGE_PLAY);
     AircraftTelemetry telemetry;
     SampleAircraftTelemetry(ped, &telemetry);
-    if (!dpadMode) {
+    if (!dpadMode && !shoulderMapMode) {
         // Draw the HUD band and map after the stick so edge rings stay clipped.
         DrawOldLayoutStick();
         // Flush the stick rings and label before drawing the HUD band and map.
@@ -2490,15 +2500,17 @@ void DrawOldLayoutView(const PortBottomLayout &layout, CPlayerPed *ped)
         CSprite2d::RenderVertexBuffer();
         CFont::RenderFontBuffer();
         CSprite::FlushSpriteBuffer();
-    } else {
+        DrawSolidRect(layout.mapViewport.x0, layout.mapViewport.y0, layout.mapViewport.x1, layout.mapViewport.y1,
+                      COL_BG_WARM_BLACK);
+    } else if (dpadMode) {
         DrawSolidRect(layout.mapViewport.x1, PORT_OLD_LAYOUT_HUD_BOTTOM, PORT_BOTTOM_SCREEN_WIDTH,
                       PORT_BOTTOM_SCREEN_HEIGHT, COL_BG_WARM_BLACK);
     }
     DrawSolidRect(0, 0, PORT_BOTTOM_SCREEN_WIDTH, PORT_OLD_LAYOUT_HUD_BOTTOM, COL_BG_WARM_BLACK);
 
     PortBottomRect badge;
-    badge.x0 = layout.mapViewport.x0 + 6;
-    badge.y0 = layout.mapViewport.y0 + 6;
+    badge.x0 = layout.mapViewport.x0 + 10;
+    badge.y0 = layout.mapViewport.y0 + 10;
     badge.x1 = badge.x0 + 34;
     badge.y1 = badge.y0 + 18;
     PortBottomRect overlays[PORT_BOTTOM_MAX_MAP_OVERLAYS];
@@ -2524,8 +2536,10 @@ void DrawOldLayoutView(const PortBottomLayout &layout, CPlayerPed *ped)
                   COL_TRACK_DIVIDER);
     DrawSolidRect(0, PORT_OLD_LAYOUT_HUD_BOTTOM - 1, PORT_BOTTOM_SCREEN_WIDTH, PORT_OLD_LAYOUT_HUD_BOTTOM,
                   COL_TRACK_DIVIDER);
-    DrawSolidRect(layout.mapViewport.x1, PORT_OLD_LAYOUT_HUD_BOTTOM, layout.mapViewport.x1 + 1,
-                  PORT_BOTTOM_SCREEN_HEIGHT, COL_TRACK_DIVIDER);
+    if (layout.mapViewport.x1 < PORT_BOTTOM_SCREEN_WIDTH) {
+        DrawSolidRect(layout.mapViewport.x1, PORT_OLD_LAYOUT_HUD_BOTTOM, layout.mapViewport.x1 + 1,
+                      PORT_BOTTOM_SCREEN_HEIGHT, COL_TRACK_DIVIDER);
+    }
     DrawOldLayoutStrip(playPage, ped);
     DrawOldLayoutWeapon(layout, ped);
     DrawHudElements(layout, ped);
@@ -2569,8 +2583,9 @@ void DrawExpandedMapView(const PortBottomLayout &layout, CPlayerPed *ped)
     DrawUnboxedButton(layout, PORT_BOTTOM_HIT_CLEAR_WP, PortLocGet("kbd.clear"),
                       g_uiState.waypointActive ? COL_TEXT_PRIMARY : COL_TEXT_MUTED, 0.32f, 0.60f, 0, false,
                       !g_uiState.waypointActive);
-    const char *closeLabel = PortLocGet(g_uiState.screenMode == PORT_BOTTOM_MODE_OLD_3DS ? "common.close"
-                                                                                     : "btm.btn.split");
+    const bool usesCloseLabel =
+        g_uiState.screenMode == PORT_BOTTOM_MODE_OLD_3DS || g_uiState.screenMode == PORT_BOTTOM_MODE_SHOULDER_MAP;
+    const char *closeLabel = PortLocGet(usesCloseLabel ? "common.close" : "btm.btn.split");
     DrawUnboxedButton(layout, PORT_BOTTOM_HIT_FULL_TOGGLE, closeLabel, COL_TEXT_PRIMARY, 0.32f, 0.60f, 0, false, false);
 }
 
@@ -2926,6 +2941,8 @@ PortBottomMenuItemId ResolveActiveMenuItem(const char **outFallbackScreen)
         return PORT_MENU_ITEM_CTRL_FOOT_CAMERA;
     case MENUOPT_3DS_SWAP_CSTICK_DPAD:
         return PORT_MENU_ITEM_CTRL_SWAP_CSTICK_DPAD;
+    case MENUOPT_3DS_CIRCLE_PAD_PRO:
+        return PORT_MENU_ITEM_CTRL_CIRCLE_PAD_PRO;
     case MENUOPT_GYRO_AIM:
         return PORT_MENU_ITEM_CTRL_GYRO_AIM;
     case MENUOPT_SLIDER_GYRO_SENS:
@@ -4215,13 +4232,16 @@ void PortBottomUiMergeTouchSticks(int *ioLeftX, int *ioLeftY, int *ioRightX, int
 unsigned PortBottomUiOldLayoutInput(Port3dsInputState *input)
 {
     EnsureInitialized();
+    g_uiState.oldLayoutPauseMap =
+        FrontEndMenuManager.PortCurrentScreen() == SCR_MAP && FrontEndMenuManager.m_nLegendMenu < 0;
     const PortOldLayoutPage page = PortBottomOldLayoutPage(g_uiState);
     if (page == PORT_OLD_LAYOUT_PAGE_NONE) {
         ResetOldLayoutLatch();
         return 0;
     }
 
-    const bool isPlayPage = page == PORT_OLD_LAYOUT_PAGE_PLAY || page == PORT_OLD_LAYOUT_PAGE_PLAY_DPAD;
+    const bool isPlayPage = page == PORT_OLD_LAYOUT_PAGE_PLAY || page == PORT_OLD_LAYOUT_PAGE_PLAY_DPAD ||
+                            page == PORT_OLD_LAYOUT_PAGE_PLAY_SHOULDERS;
     const OldLayoutUse use = isPlayPage ? GetOldLayoutUse(FindPlayerPed()) : OLD_USE_NONE;
     const bool backDisabled = isPlayPage && (use == OLD_USE_NONE || use == OLD_USE_TARGET);
     PortOldLayoutControl touched = PortBottomActiveOldControl(g_uiState);
@@ -4353,7 +4373,9 @@ void PortBottomUiRender()
         DrawExpandedMapView(layout, ped);
     } else if (view == PORT_BOTTOM_VIEW_TOUCH_STICKS && ped) {
         DrawTouchSticksView(layout, ped);
-    } else if ((view == PORT_BOTTOM_VIEW_OLD_3DS || view == PORT_BOTTOM_VIEW_OLD_3DS_DPAD) && ped) {
+    } else if ((view == PORT_BOTTOM_VIEW_OLD_3DS || view == PORT_BOTTOM_VIEW_OLD_3DS_DPAD ||
+                view == PORT_BOTTOM_VIEW_SHOULDER_MAP) &&
+               ped) {
         DrawOldLayoutView(layout, ped);
     } else if (view == PORT_BOTTOM_VIEW_POOL) {
         DrawPoolView();

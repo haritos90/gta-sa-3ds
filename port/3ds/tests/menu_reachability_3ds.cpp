@@ -201,6 +201,7 @@ void CheckReachabilityFromOptions()
         MENUOPT_3DS_BUTTON_MAP,
         MENUOPT_3DS_STICK_PRESET,
         MENUOPT_3DS_SWAP_CSTICK_DPAD,
+        MENUOPT_3DS_CIRCLE_PAD_PRO,
         MENUOPT_SLIDER_CPAD_SENS,
         MENUOPT_SLIDER_CSTICK_SENS,
         MENUOPT_SLIDER_CSTICK_DEADZONE,
@@ -233,14 +234,25 @@ void CheckFourPageStructureAndLinks()
     CHECK(CountActiveEntries(perf) == 9);
 
     // Exact parent/return indices keep B-button navigation anchored on the triggering row.
+    CheckParentLink(SCR_CONTROLLER_CONFIG_PC, SCR_OPTIONS, 0);
+    CheckParentLink(SCR_AUDIO, SCR_OPTIONS, 1);
+    CheckParentLink(SCR_AUDIO_MP3, SCR_AUDIO, 4);
     CheckParentLink(SCR_DISPLAY, SCR_OPTIONS, 2);
     CheckParentLink(SCR_DEFAULT_DISPLAY, SCR_DISPLAY, 9);
     CheckParentLink(SCR_DISPLAY_ADVANCED, SCR_OPTIONS, 3);
+    CheckParentLink(SCR_UPDATE, SCR_OPTIONS, 5);
     CheckParentLink(SCR_3DS_PERF, SCR_DISPLAY_ADVANCED, 1);
     CheckParentLink(SCR_3DS_EFFECTS, SCR_DISPLAY_ADVANCED, 2);
     CheckParentLink(SCR_3DS_WORLD, SCR_DISPLAY_ADVANCED, 4);
     CheckParentLink(SCR_DEFAULT_GRAPHICS, SCR_DISPLAY_ADVANCED, 8);
-    CheckParentLink(SCR_DEFAULT_CONTROLS, SCR_CONTROLLER_CONFIG_PC, 4);
+    CheckParentLink(SCR_3DS_BUTTON_MAP, SCR_CONTROLLER_CONFIG_PC, 0);
+    CheckParentLink(SCR_3DS_STICK_MAP, SCR_CONTROLLER_CONFIG_PC, 1);
+    CheckParentLink(SCR_CONTROLLER_JOYPADSETTINGS, SCR_CONTROLLER_CONFIG_PC, 2);
+    CheckParentLink(SCR_3DS_GYRO, SCR_CONTROLLER_JOYPADSETTINGS, 9);
+    CheckParentLink(SCR_DEFAULT_CONTROLS, SCR_CONTROLLER_CONFIG_PC, 5);
+    const sMenuScreen *controls = FindOverride(SCR_CONTROLLER_CONFIG_PC);
+    CHECK(controls != NULL && CountActiveEntries(controls) == 7);
+    CHECK(HasOptionOnScreen(controls, MENUOPT_3DS_CIRCLE_PAD_PRO));
 
     // Spot-check grouping placement across the 4 pages.
     CHECK(HasOptionOnScreen(gfx, MENUOPT_3DS_GFX_PRESET));

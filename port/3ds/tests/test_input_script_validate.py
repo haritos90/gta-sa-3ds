@@ -98,6 +98,17 @@ class ParserDriftTests(unittest.TestCase):
         all_fx = set(_extract_quoted_array(self.fx_cpp, "const char *const PORT_FX_CLASS_NAMES["))
         self.assertEqual(validator.FX_CLASS_NAMES, all_fx - {"hud", "world", "unclassed"})
 
+    def test_bottom_screen_modes_match_cpp(self):
+        start = self.cpp.index("bool ParseBottomScreenArg(")
+        end = self.cpp.index("bool ParseTopHudArg(", start)
+        body = self.cpp[start:end]
+        cpp_names = set(re.findall(r'strcasecmp\(field,\s*"([^"]+)"\)', body))
+        self.assertEqual(validator.BOTTOM_SCREEN_NAMES, cpp_names)
+        values = [int(v) for v in re.findall(r"\*value\s*=\s*(\d+);", body)]
+        max_val = max(values)
+        self.assertTrue(validator._parse_bottom_arg(str(max_val)))
+        self.assertFalse(validator._parse_bottom_arg(str(max_val + 1)))
+
 
 class TrackedScriptsTests(unittest.TestCase):
     def test_all_tracked_input_scripts_validate(self):
@@ -163,6 +174,8 @@ class HistoricalFailureModeTests(unittest.TestCase):
             ("0 time 12:60\n", "invalid time"),
             ("0 time 12:00:00\n", "invalid time"),
             ("0 bottom bogus\n", "bottom expects"),
+            ("0 bottom 7\n", "bottom expects"),
+            ("0 vfx bottom 7\n", "vfx bottom expects"),
             ("0 tophud bogus\n", "tophud expects"),
             ("0 old3ds 1\n", "unknown command"),
             ("0 vfx old3ds 1\n", "invalid vfx"),
@@ -201,6 +214,12 @@ class HistoricalFailureModeTests(unittest.TestCase):
             "0 loadsave 3\n"
             "10 name valid-7\n"
             "20 vfx bottom old3ds\n"
+            "21 vfx bottom shoulders\n"
+            "22 vfx bottom shouldermap\n"
+            "23 vfx bottom 6\n"
+            "24 bottom shoulders\n"
+            "25 bottom shouldermap\n"
+            "26 bottom 6\n"
             "30 vfx tophud minimal\n"
             "40 vfx wide 2\n"
             "50 vehicle 492 100,200,15 90 20 2\n"

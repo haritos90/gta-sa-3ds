@@ -31,6 +31,28 @@ PortBottomUiState Playing()
     return state;
 }
 
+bool RectInsideRoundedBezel(PortBottomUiView view, const PortBottomRect &map, const PortBottomRect &rect)
+{
+    float inset = 0.0f;
+    float radius = 0.0f;
+    PortBottomGetMapBezelMetrics(view, &inset, &radius);
+    const float cx = 0.5f * (float)(map.x0 + map.x1);
+    const float cy = 0.5f * (float)(map.y0 + map.y1);
+    const float halfW = 0.5f * (float)(map.x1 - map.x0) - inset;
+    const float halfH = 0.5f * (float)(map.y1 - map.y0) - inset;
+    const float xs[2] = {(float)rect.x0, (float)rect.x1};
+    const float ys[2] = {(float)rect.y0, (float)rect.y1};
+    for (int ix = 0; ix < 2; ix++) {
+        for (int iy = 0; iy < 2; iy++) {
+            float clampedX = 0.0f;
+            float clampedY = 0.0f;
+            if (PortBottomClampToRoundedRect(xs[ix] - cx, ys[iy] - cy, halfW, halfH, radius, &clampedX, &clampedY))
+                return false;
+        }
+    }
+    return true;
+}
+
 PortBottomAction Tap(PortBottomUiState &state, int x, int y)
 {
     PortBottomTouchDown(state, x, y, 0.0f, 1.0f);
@@ -44,6 +66,7 @@ void CheckDefaults()
     CHECK(PortOldLayoutDefaultGyroMode(true) == PORT_GYRO_ON_FOOT);
     CHECK(PortOldLayoutDefaultGyroMode(false) == PORT_GYRO_OFF);
     CHECK(PortBottomClampScreenMode(PORT_BOTTOM_MODE_OLD_3DS) == PORT_BOTTOM_MODE_OLD_3DS);
+    CHECK(PortBottomClampScreenMode(PORT_BOTTOM_MODE_SHOULDER_MAP) == PORT_BOTTOM_MODE_SHOULDER_MAP);
     CHECK(PortBottomClampScreenMode(PORT_BOTTOM_MODE_COUNT) == PORT_BOTTOM_MODE_FULL_MAP);
 }
 
@@ -98,8 +121,17 @@ void CheckZones()
     CHECK(layout.oxygenBar.y0 == 61 && layout.oxygenBar.y1 == 71);
     CHECK(layout.healthBar.y1 + 2 <= layout.armourBar.y0 && layout.armourBar.y1 + 2 <= layout.oxygenBar.y0);
     CHECK(layout.oxygenBar.y1 <= PORT_OLD_LAYOUT_HUD_BOTTOM - 2);
-    CHECK(layout.clockRect.y0 == 34 && layout.clockRect.y1 == 47 && layout.starY == 48);
-    CHECK(layout.cashRect.y0 == 59 && layout.cashRect.y1 == 72);
+    CHECK(layout.clockRect.y0 == 36 && layout.clockRect.y1 == 46 && layout.starY == 49);
+    CHECK(layout.cashRect.y0 == 61 && layout.cashRect.y1 == 71);
+    // Verify clock, wanted stars, and cash glyph cells plus +/-1 px outlines stay strictly separated.
+    const int hudEdge = 1;
+    const int clockTall = 10;
+    const int starTall = 9;
+    const int cashTall = 10;
+    CHECK(layout.clockRect.y0 - hudEdge > PORT_OLD_LAYOUT_STRIP_BOTTOM);
+    CHECK(layout.clockRect.y0 + clockTall + hudEdge < layout.starY - hudEdge);
+    CHECK(layout.starY + starTall + hudEdge < layout.cashRect.y0 - hudEdge);
+    CHECK(layout.cashRect.y0 + cashTall + hudEdge < PORT_OLD_LAYOUT_HUD_BOTTOM - 1);
     CHECK(layout.clockRect.y1 < layout.cashRect.y0 && layout.cashRect.y1 <= PORT_OLD_LAYOUT_HUD_BOTTOM - 2);
     for (int i = 0; i < layout.buttonCount; i++) {
         const PortBottomRect &r = layout.buttons[i].rect;
@@ -114,16 +146,20 @@ void CheckZones()
         }
     }
 
-    // Aircraft telemetry cards fit strictly inside the taller minimap and clear the centered player arrow.
+    // Aircraft telemetry cards and MAP badge fit strictly inside the rounded bezel and clear the player arrow.
     PortBottomRect alt;
     PortBottomRect horizon;
     CHECK(PortBottomGetAircraftCardRects(PORT_BOTTOM_VIEW_OLD_3DS, true, &alt, &horizon));
-    CHECK(alt.x0 == 112 && alt.y0 == 82 && alt.x1 == 134 && alt.y1 == 232);
-    CHECK(horizon.x0 == 6 && horizon.y0 == 178 && horizon.x1 == 68 && horizon.y1 == 234);
+    CHECK(alt.x0 == 109 && alt.y0 == 86 && alt.x1 == 131 && alt.y1 == 228);
+    CHECK(horizon.x0 == 10 && horizon.y0 == 175 && horizon.x1 == 72 && horizon.y1 == 231);
     CHECK(alt.x0 >= layout.mapViewport.x0 && alt.y0 >= layout.mapViewport.y0 && alt.x1 <= layout.mapViewport.x1 &&
           alt.y1 <= layout.mapViewport.y1);
     CHECK(horizon.x0 >= layout.mapViewport.x0 && horizon.y0 >= layout.mapViewport.y0 &&
           horizon.x1 <= layout.mapViewport.x1 && horizon.y1 <= layout.mapViewport.y1);
+    const PortBottomRect mapBadge = {10, 84, 44, 102};
+    CHECK(RectInsideRoundedBezel(PORT_BOTTOM_VIEW_OLD_3DS, layout.mapViewport, mapBadge));
+    CHECK(RectInsideRoundedBezel(PORT_BOTTOM_VIEW_OLD_3DS, layout.mapViewport, alt));
+    CHECK(RectInsideRoundedBezel(PORT_BOTTOM_VIEW_OLD_3DS, layout.mapViewport, horizon));
 }
 
 void CheckStick()
@@ -221,7 +257,7 @@ void CheckViews()
     CHECK(!PortBottomShouldHideTopRadar(state) && !PortBottomShouldHideTopStats(state));
     state.topHudMode = PORT_TOP_HUD_AUTO;
 
-    // Active controls keep ownership until release even if dragged outside their zone.
+    // Active stick touches keep ownership until release even if dragged outside their zone.
     PortBottomTouchDown(state, 230, 170, 0.0f, 1.0f);
     CHECK(PortBottomActiveOldControl(state) == PORT_OLD_LAYOUT_STICK);
     PortBottomTouchMove(state, 20, 20, 0.0f, 1.0f);
@@ -271,6 +307,30 @@ void CheckViews()
     CHECK(PortBottomActiveOldControl(state) == PORT_OLD_LAYOUT_ZL);
     PortBottomTouchUp(state, 85, 212);
 
+    // Pause Map touch zoom buttons respect slide-out release without activating the sibling button.
+    PortBottomTouchDown(state, 85, 212, 0.0f, 1.0f);
+    CHECK(PortBottomActiveOldControl(state) == PORT_OLD_LAYOUT_ZL);
+    const uint32_t pauseBeforeSlide = state.touchActionCounter;
+    PortBottomTouchMove(state, 86, 211, 0.0f, 1.0f);
+    CHECK(PortBottomActiveOldControl(state) == PORT_OLD_LAYOUT_ZL && state.touchActionCounter == pauseBeforeSlide);
+    PortBottomTouchMove(state, 235, 212, 0.0f, 1.0f);
+    CHECK(PortBottomActiveOldControl(state) == PORT_OLD_LAYOUT_NONE &&
+          state.touchActionCounter == pauseBeforeSlide + 1);
+    PortBottomTouchMove(state, 85, 160, 0.0f, 1.0f);
+    CHECK(PortBottomActiveOldControl(state) == PORT_OLD_LAYOUT_NONE &&
+          state.touchActionCounter == pauseBeforeSlide + 1);
+    PortBottomTouchMove(state, 85, 212, 0.0f, 1.0f);
+    CHECK(PortBottomActiveOldControl(state) == PORT_OLD_LAYOUT_ZL &&
+          state.touchActionCounter == pauseBeforeSlide + 2);
+    PortBottomTouchUp(state, 85, 212);
+    CHECK(PortBottomActiveOldControl(state) == PORT_OLD_LAYOUT_NONE);
+
+    PortBottomTouchDown(state, 235, 212, 0.0f, 1.0f);
+    CHECK(PortBottomActiveOldControl(state) == PORT_OLD_LAYOUT_ZR);
+    PortBottomTouchMove(state, 85, 212, 0.0f, 1.0f);
+    CHECK(PortBottomActiveOldControl(state) == PORT_OLD_LAYOUT_NONE);
+    PortBottomTouchUp(state, 85, 212);
+
     // An active touch never transfers onto a different Old 3DS page after a transition.
     state = Playing();
     PortBottomTouchDown(state, 200, 200, 0.0f, 1.0f);
@@ -289,7 +349,7 @@ void CheckViews()
     CHECK(PortBottomActiveOldControl(state) == PORT_OLD_LAYOUT_NONE);
     PortBottomTouchCancel(state);
 
-    // Non-Old-3DS modes on New 3DS never activate Old 3DS controls, even on Pause Map.
+    // Non-shoulder modes before Old 3DS never activate Old 3DS controls on New 3DS, even on Pause Map.
     for (int mode = 0; mode < PORT_BOTTOM_MODE_OLD_3DS; mode++) {
         state = Playing();
         state.oldLayoutPauseMap = true;
@@ -436,12 +496,16 @@ void CheckSwappedDpadAutoAdjust()
     PortBottomRect alt;
     PortBottomRect horizon;
     CHECK(PortBottomGetAircraftCardRects(PORT_BOTTOM_VIEW_OLD_3DS_DPAD, true, &alt, &horizon));
-    CHECK(alt.x0 == 192 && alt.y0 == 82 && alt.x1 == 214 && alt.y1 == 232);
-    CHECK(horizon.x0 == 6 && horizon.y0 == 178 && horizon.x1 == 68 && horizon.y1 == 234);
+    CHECK(alt.x0 == 189 && alt.y0 == 86 && alt.x1 == 211 && alt.y1 == 228);
+    CHECK(horizon.x0 == 10 && horizon.y0 == 175 && horizon.x1 == 72 && horizon.y1 == 231);
     CHECK(alt.x0 >= dpadLayout.mapViewport.x0 && alt.y0 >= dpadLayout.mapViewport.y0 &&
           alt.x1 <= dpadLayout.mapViewport.x1 && alt.y1 <= dpadLayout.mapViewport.y1);
     CHECK(horizon.x0 >= dpadLayout.mapViewport.x0 && horizon.y0 >= dpadLayout.mapViewport.y0 &&
           horizon.x1 <= dpadLayout.mapViewport.x1 && horizon.y1 <= dpadLayout.mapViewport.y1);
+    const PortBottomRect dpadBadge = {10, 84, 44, 102};
+    CHECK(RectInsideRoundedBezel(PORT_BOTTOM_VIEW_OLD_3DS_DPAD, dpadLayout.mapViewport, dpadBadge));
+    CHECK(RectInsideRoundedBezel(PORT_BOTTOM_VIEW_OLD_3DS_DPAD, dpadLayout.mapViewport, alt));
+    CHECK(RectInsideRoundedBezel(PORT_BOTTOM_VIEW_OLD_3DS_DPAD, dpadLayout.mapViewport, horizon));
 
     // Touch D-Pad buttons never latch in a vehicle and clear an existing shoulder look latch.
     PortOldLayoutLatch latch;
@@ -505,10 +569,11 @@ void CheckSwappedDpadAutoAdjust()
         CHECK(PortBottomActiveOldControl(state) == PORT_OLD_LAYOUT_NONE);
     }
 
-    // Resistive jitter inside shoulder buttons skips redundant redraws while keeping touchdown ownership.
+    // Shoulder strip buttons skip jitter redraws and release immediately when sliding off-button.
     const int shoulderX[3] = {50, 160, 260};
     const PortOldLayoutControl shoulderCtrl[3] = {PORT_OLD_LAYOUT_ZL, PORT_OLD_LAYOUT_BACK, PORT_OLD_LAYOUT_ZR};
     for (int i = 0; i < 3; i++) {
+        const int otherX = shoulderX[(i + 1) % 3];
         PortBottomTouchDown(state, shoulderX[i], 16, 0.0f, 1.0f);
         CHECK(PortBottomActiveOldControl(state) == shoulderCtrl[i]);
         const uint32_t beforeJitter = state.touchActionCounter;
@@ -516,6 +581,17 @@ void CheckSwappedDpadAutoAdjust()
         PortBottomTouchMove(state, shoulderX[i] - 1, 15, 0.0f, 1.0f);
         CHECK(PortBottomActiveOldControl(state) == shoulderCtrl[i]);
         CHECK(state.touchActionCounter == beforeJitter);
+        // Sliding onto a neighboring shoulder button or below the strip releases immediately.
+        PortBottomTouchMove(state, otherX, 16, 0.0f, 1.0f);
+        CHECK(PortBottomActiveOldControl(state) == PORT_OLD_LAYOUT_NONE);
+        CHECK(state.touchActionCounter == beforeJitter + 1);
+        PortBottomTouchMove(state, shoulderX[i], PORT_OLD_LAYOUT_STRIP_BOTTOM + 10, 0.0f, 1.0f);
+        CHECK(PortBottomActiveOldControl(state) == PORT_OLD_LAYOUT_NONE);
+        CHECK(state.touchActionCounter == beforeJitter + 1);
+        // Sliding back onto the originally pressed shoulder button restores it cleanly.
+        PortBottomTouchMove(state, shoulderX[i], 16, 0.0f, 1.0f);
+        CHECK(PortBottomActiveOldControl(state) == shoulderCtrl[i]);
+        CHECK(state.touchActionCounter == beforeJitter + 2);
         PortBottomTouchCancel(state);
     }
 
@@ -555,6 +631,92 @@ void CheckSwappedDpadAutoAdjust()
     CHECK(PortBottomOldLayoutPage(state) == PORT_OLD_LAYOUT_PAGE_PAUSE_MAP);
 }
 
+void CheckShoulderMapLayout()
+{
+    const PortOldLayoutPage page = PORT_OLD_LAYOUT_PAGE_PLAY_SHOULDERS;
+    CHECK(PortOldLayoutAt(page, 0, 0) == PORT_OLD_LAYOUT_ZL);
+    CHECK(PortOldLayoutAt(page, 106, 33) == PORT_OLD_LAYOUT_ZL);
+    CHECK(PortOldLayoutAt(page, 107, 0) == PORT_OLD_LAYOUT_BACK);
+    CHECK(PortOldLayoutAt(page, 212, 33) == PORT_OLD_LAYOUT_BACK);
+    CHECK(PortOldLayoutAt(page, 213, 0) == PORT_OLD_LAYOUT_ZR);
+    CHECK(PortOldLayoutAt(page, 319, 33) == PORT_OLD_LAYOUT_ZR);
+    // Neither stick nor D-Pad controls exist below the shoulder strip.
+    CHECK(PortOldLayoutAt(page, 240, 150) == PORT_OLD_LAYOUT_NONE);
+    CHECK(PortOldLayoutAt(page, PORT_OLD_LAYOUT_DPAD_X, PORT_OLD_LAYOUT_DPAD_Y - PORT_OLD_LAYOUT_DPAD_ARM) ==
+          PORT_OLD_LAYOUT_NONE);
+    PortBottomRect unused;
+    CHECK(!PortOldLayoutRect(page, PORT_OLD_LAYOUT_STICK, &unused));
+    CHECK(!PortOldLayoutRect(page, PORT_OLD_LAYOUT_DPAD_UP, &unused));
+    CHECK(!PortOldLayoutRect(page, PORT_OLD_LAYOUT_DPAD_DOWN, &unused));
+    CHECK(!PortOldLayoutRect(page, PORT_OLD_LAYOUT_DPAD_LEFT, &unused));
+    CHECK(!PortOldLayoutRect(page, PORT_OLD_LAYOUT_DPAD_RIGHT, &unused));
+
+    PortBottomLayout layout;
+    PortBottomGetLayout(PORT_BOTTOM_VIEW_SHOULDER_MAP, true, true, true, &layout);
+    CHECK(layout.hasMap && layout.hasHud && layout.buttonCount == 2);
+    CHECK(layout.mapViewport.x0 == 0 && layout.mapViewport.y0 == PORT_OLD_LAYOUT_HUD_BOTTOM &&
+          layout.mapViewport.x1 == PORT_BOTTOM_SCREEN_WIDTH && layout.mapViewport.y1 == PORT_BOTTOM_SCREEN_HEIGHT);
+    CHECK(layout.mapViewport.x1 - layout.mapViewport.x0 == 320 && layout.mapViewport.y1 - layout.mapViewport.y0 == 166);
+    for (int i = 0; i < layout.buttonCount; i++) {
+        const PortBottomRect &r = layout.buttons[i].rect;
+        for (int y = r.y0; y < r.y1; y++) {
+            for (int x = r.x0; x < r.x1; x++) {
+                if (PortOldLayoutAt(page, x, y) != PORT_OLD_LAYOUT_NONE) {
+                    CHECK(!"a shoulder-map button covers a touch control");
+                    return;
+                }
+            }
+        }
+    }
+
+    PortBottomRect alt;
+    PortBottomRect horizon;
+    CHECK(PortBottomGetAircraftCardRects(PORT_BOTTOM_VIEW_SHOULDER_MAP, true, &alt, &horizon));
+    CHECK(alt.x0 == 289 && alt.y0 == 86 && alt.x1 == 311 && alt.y1 == 228);
+    CHECK(horizon.x0 == 10 && horizon.y0 == 175 && horizon.x1 == 72 && horizon.y1 == 231);
+    CHECK(alt.x0 >= layout.mapViewport.x0 && alt.y0 >= layout.mapViewport.y0 && alt.x1 <= layout.mapViewport.x1 &&
+          alt.y1 <= layout.mapViewport.y1);
+    CHECK(horizon.x0 >= layout.mapViewport.x0 && horizon.y0 >= layout.mapViewport.y0 &&
+          horizon.x1 <= layout.mapViewport.x1 && horizon.y1 <= layout.mapViewport.y1);
+    const PortBottomRect shoulderBadge = {10, 84, 44, 102};
+    CHECK(RectInsideRoundedBezel(PORT_BOTTOM_VIEW_SHOULDER_MAP, layout.mapViewport, shoulderBadge));
+    CHECK(RectInsideRoundedBezel(PORT_BOTTOM_VIEW_SHOULDER_MAP, layout.mapViewport, alt));
+    CHECK(RectInsideRoundedBezel(PORT_BOTTOM_VIEW_SHOULDER_MAP, layout.mapViewport, horizon));
+
+    // Shoulder-map view ignores Swap C-Stick & D-Pad, toggles Expanded Map from anywhere on the map, and keeps Pause Map zoom.
+    PortBottomUiState state = Playing();
+    PortBottomStateSetScreenMode(state, PORT_BOTTOM_MODE_SHOULDER_MAP);
+    CHECK(PortBottomResolveView(state) == PORT_BOTTOM_VIEW_SHOULDER_MAP);
+    CHECK(PortBottomOldLayoutPage(state) == PORT_OLD_LAYOUT_PAGE_PLAY_SHOULDERS);
+    state.swapCStickDpad = true;
+    CHECK(PortBottomResolveView(state) == PORT_BOTTOM_VIEW_SHOULDER_MAP);
+    CHECK(PortBottomOldLayoutPage(state) == PORT_OLD_LAYOUT_PAGE_PLAY_SHOULDERS);
+    CHECK(PortBottomShouldHideTopRadar(state) && PortBottomShouldHideTopStats(state));
+
+    CHECK(Tap(state, 280, 170) == PORT_BOTTOM_ACT_TOGGLE_FULL);
+    CHECK(PortBottomApplyStateAction(state, PORT_BOTTOM_ACT_TOGGLE_FULL));
+    CHECK(PortBottomResolveView(state) == PORT_BOTTOM_VIEW_EXPANDED_MAP);
+    CHECK(PortBottomOldLayoutPage(state) == PORT_OLD_LAYOUT_PAGE_NONE);
+    PortBottomTouchDown(state, 120, 120, 0.0f, 1.0f);
+    PortBottomTouchMove(state, 60, 120, 0.0f, 1.0f);
+    PortBottomTouchUp(state, 60, 120);
+    CHECK(!state.followPlayer && !state.rotateWithCamera);
+    CHECK(Tap(state, 280, 204) == PORT_BOTTOM_ACT_TOGGLE_FULL);
+    CHECK(PortBottomApplyStateAction(state, PORT_BOTTOM_ACT_TOGGLE_FULL));
+    CHECK(PortBottomResolveView(state) == PORT_BOTTOM_VIEW_SHOULDER_MAP && state.followPlayer &&
+          state.rotateWithCamera);
+
+    CHECK(Tap(state, 30, 54) == PORT_BOTTOM_ACT_OPEN_WEAPON_PICKER);
+    CHECK(PortBottomApplyStateAction(state, PORT_BOTTOM_ACT_OPEN_WEAPON_PICKER));
+    CHECK(PortBottomOldLayoutPage(state) == PORT_OLD_LAYOUT_PAGE_NONE);
+    CHECK(PortBottomApplyStateAction(state, PORT_BOTTOM_ACT_CLOSE_PICKER));
+
+    state.inMenu = true;
+    state.oldLayoutPauseMap = true;
+    CHECK(PortBottomOldLayoutPage(state) == PORT_OLD_LAYOUT_PAGE_PAUSE_MAP);
+    CHECK(PortBottomModeNote(PORT_BOTTOM_MODE_SHOULDER_MAP)[0] != '\0');
+}
+
 }  // namespace
 
 int main()
@@ -565,6 +727,7 @@ int main()
     CheckLatch();
     CheckViews();
     CheckSwappedDpadAutoAdjust();
+    CheckShoulderMapLayout();
     printf(failures ? "FAIL %d\n" : "PASS old_layout_3ds\n", failures);
     return failures ? 1 : 0;
 }

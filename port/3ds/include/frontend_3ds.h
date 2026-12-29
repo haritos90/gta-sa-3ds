@@ -107,6 +107,8 @@ int32 GetFootCamera();
 void SetFootCamera(int32 value);
 bool GetSwapCStickDpad();
 void SetSwapCStickDpad(bool enabled);
+bool GetCirclePadPro();
+void SetCirclePadPro(bool enabled);
 int32 GetGyroAimMode();
 void SetGyroAimMode(int32 mode);
 int32 GetGyroSensitivity();

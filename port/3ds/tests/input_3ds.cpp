@@ -987,16 +987,17 @@ static void CheckSwapCStickDpad()
             CHECK(out.buttons[slot] == 0);
     }
 
-    // Diagonal physical D-Pad normalizes onto the unit circle across all deadzones and stick curves.
+    // Diagonal physical D-Pad stays inside the circular stick radius across all deadzones and curves.
     for (int curve = 0; curve < PORT_3DS_STICK_CURVE_COUNT; curve++) {
         for (int dz = PORT_3DS_CSTICK_DEADZONE_MIN; dz <= PORT_3DS_CSTICK_DEADZONE_MAX; dz += 35) {
             const Port3dsStickConfig cfg = {PORT_3DS_CSTICK_SENS_DEFAULT, dz, curve};
             Port3dsInputState diag = {PORT3DS_BUTTON_DPAD_UP | PORT3DS_BUTTON_DPAD_RIGHT, 0, 0, 0, 0};
             Port3dsSwapCStickDpad(&diag, true, false, false, false);
-            CHECK(diag.buttons == 0 && diag.cStickX == 111 && diag.cStickY == 111);
+            CHECK(diag.buttons == 0 && diag.cStickX == 110 && diag.cStickY == 110);
+            CHECK(diag.cStickX * diag.cStickX + diag.cStickY * diag.cStickY <= 156 * 156);
             Port3dsMappedState out = {};
             Port3dsRouteSticks(diag, defMap, PORT3DS_SET_ON_FOOT, circleCfg, cfg, &out);
-            CHECK(out.rightX == 1414 && out.rightY == -1414);
+            CHECK(out.rightX == -out.rightY && out.rightX >= 1400 && out.rightX <= 1414);
         }
     }
 
@@ -1030,8 +1031,8 @@ static void CheckSwapCStickDpad()
     Port3dsMappedState vehOut = {};
     Port3dsRouteSticks(invIn, invMap, PORT3DS_SET_ON_FOOT, circleCfg, cstickCfg, &footOut);
     Port3dsRouteSticks(invIn, invMap, PORT3DS_SET_IN_VEHICLE, circleCfg, cstickCfg, &vehOut);
-    CHECK(footOut.rightX == -1414 && footOut.rightY == -1414);
-    CHECK(vehOut.rightX == 1414 && vehOut.rightY == 1414);
+    CHECK(footOut.rightX == -1407 && footOut.rightY == -1407);
+    CHECK(vehOut.rightX == 1407 && vehOut.rightY == 1407);
 
     // Swapped sticks preset composes cleanly with Swap C-Stick & D-Pad.
     Port3dsControlMap swappedSticksMap = defMap;
@@ -1087,10 +1088,11 @@ static void CheckSwapCStickDpad()
     CHECK(Port3dsApplyRhythmDpad(&rhythmOut, PORT3DS_CHALLENGE_LOWRIDER, rhythmDpad));
     CHECK(rhythmOut.rightX == -2000 && rhythmOut.buttons[15] == 0);
 
-    // Select+D-Pad chords keep firing without panning camera.
+    // Select+D-Pad chords keep firing without panning camera or leaking held C-Stick tilt.
     Port3dsInputState chordIn = {PORT3DS_BUTTON_SELECT | PORT3DS_BUTTON_DPAD_UP, 0, 0, 120, 0};
     Port3dsSwapCStickDpad(&chordIn, true, false, false, false);
-    CHECK(chordIn.buttons == (PORT3DS_BUTTON_SELECT | PORT3DS_BUTTON_DPAD_UP) && chordIn.cStickX == 120);
+    CHECK(chordIn.buttons == (PORT3DS_BUTTON_SELECT | PORT3DS_BUTTON_DPAD_UP) && chordIn.cStickX == 0 &&
+          chordIn.cStickY == 0);
     Port3dsMappedState chordOut = {};
     Port3dsRemapState chordRemap = {};
     Port3dsRemapButtons(defMap, PORT3DS_SET_ON_FOOT, chordIn.buttons, false, false, &chordRemap, &chordOut);
@@ -1134,7 +1136,7 @@ static void CheckSwapCStickDpad()
         CHECK((out.rightX != 0 || out.rightY != 0) && out.actions == 0 && out.buttons[8] == 0);
         CHECK(swappedHeld == c.dpad);
 
-        // Frame 2: press Select while still holding physical D-Pad -> no chord, Select stays unarmed as chord.
+        // Frame 2: press Select while still holding physical D-Pad -> no chord, pan continues smoothly.
         frame = Port3dsInputState();
         frame.buttons = c.dpad | PORT3DS_BUTTON_SELECT;
         Port3dsFilterSwappedSelectDpad(&frame, &swappedHeld, true, false, false, false);
@@ -1143,7 +1145,7 @@ static void CheckSwapCStickDpad()
         Port3dsRouteSticks(frame, defMap, c.set, circleCfg, cstickCfg, &out);
         Port3dsRemapButtons(defMap, c.set, frame.buttons, false, false, &remap, &out);
         CHECK(frame.buttons == PORT3DS_BUTTON_SELECT);
-        CHECK(out.actions == 0 && out.buttons[8] == 0);
+        CHECK((out.rightX != 0 || out.rightY != 0) && out.actions == 0 && out.buttons[8] == 0);
 
         // Frame 3: release Select while still holding physical D-Pad -> Select tap fires and pan resumes.
         frame = Port3dsInputState();
@@ -1205,8 +1207,135 @@ static void CheckSwapCStickDpad()
         Port3dsFilterSwappedSelectDpad(&frame, &swappedHeld, true, false, false, false);
         Port3dsSwapCStickDpad(&frame, true, false, false, false);
         out = Port3dsMappedState();
+        Port3dsRouteSticks(frame, defMap, PORT3DS_SET_ON_FOOT, circleCfg, cstickCfg, &out);
         Port3dsRemapButtons(defMap, PORT3DS_SET_ON_FOOT, frame.buttons, false, false, &remap, &out);
-        CHECK(out.buttons[9] == 0x80 && out.actions == 0);
+        CHECK(out.buttons[9] == 0x80 && out.actions == 0 && out.rightY == -2000 && out.rightX == 0);
+
+        // Pressing a fresh non-preheld D-Pad chord arm pauses pre-held pan and fires the chord cleanly.
+        frame = Port3dsInputState();
+        frame.buttons = PORT3DS_BUTTON_DPAD_UP | PORT3DS_BUTTON_SELECT | PORT3DS_BUTTON_DPAD_RIGHT;
+        Port3dsFilterSwappedSelectDpad(&frame, &swappedHeld, true, false, false, false);
+        Port3dsSwapCStickDpad(&frame, true, false, false, false);
+        CHECK(frame.buttons == (PORT3DS_BUTTON_SELECT | PORT3DS_BUTTON_DPAD_RIGHT));
+        CHECK(frame.cStickX == 0 && frame.cStickY == 0);
+
+        // Release Select while still holding the chord arm -> chord arm stays suppressed until released.
+        frame = Port3dsInputState();
+        frame.buttons = PORT3DS_BUTTON_DPAD_RIGHT;
+        Port3dsFilterSwappedSelectDpad(&frame, &swappedHeld, true, false, false, false);
+        Port3dsSwapCStickDpad(&frame, true, false, false, false);
+        CHECK(frame.buttons == 0 && frame.cStickX == 0 && frame.cStickY == 0 && swappedHeld == 0);
+
+        // Re-pressing Select before releasing the suppressed chord arm neither re-fires chord nor pans.
+        frame = Port3dsInputState();
+        frame.buttons = PORT3DS_BUTTON_SELECT | PORT3DS_BUTTON_DPAD_RIGHT;
+        Port3dsFilterSwappedSelectDpad(&frame, &swappedHeld, true, false, false, false);
+        Port3dsSwapCStickDpad(&frame, true, false, false, false);
+        CHECK(frame.buttons == PORT3DS_BUTTON_SELECT && frame.cStickX == 0 && frame.cStickY == 0);
+
+        // Releasing all buttons clears suppression so the next press pans camera normally.
+        frame = Port3dsInputState();
+        Port3dsFilterSwappedSelectDpad(&frame, &swappedHeld, true, false, false, false);
+        Port3dsSwapCStickDpad(&frame, true, false, false, false);
+        frame.buttons = PORT3DS_BUTTON_DPAD_RIGHT;
+        Port3dsFilterSwappedSelectDpad(&frame, &swappedHeld, true, false, false, false);
+        Port3dsSwapCStickDpad(&frame, true, false, false, false);
+        CHECK(frame.buttons == 0 && frame.cStickX == 156 && frame.cStickY == 0);
+    }
+
+    // Held physical C-Stick / CPP tilt never leaks into camera axes across Select press and release.
+    {
+        Port3dsRemapState remap = {};
+        unsigned swappedHeld = 0;
+
+        Port3dsInputState frame = {0, 0, 0, 120, 0};
+        Port3dsFilterSwappedSelectDpad(&frame, &swappedHeld, true, false, false, false);
+        Port3dsSwapCStickDpad(&frame, true, false, false, false);
+        CHECK(frame.buttons == PORT3DS_BUTTON_DPAD_RIGHT && frame.cStickX == 0 && frame.cStickY == 0);
+
+        // Holding Select while C-Stick stays tilted neither moves camera nor fires a D-Pad chord.
+        frame = Port3dsInputState();
+        frame.buttons = PORT3DS_BUTTON_SELECT;
+        frame.cStickX = 120;
+        Port3dsFilterSwappedSelectDpad(&frame, &swappedHeld, true, false, false, false);
+        Port3dsSwapCStickDpad(&frame, true, false, false, false);
+        Port3dsMappedState out = {};
+        Port3dsRouteSticks(frame, defMap, PORT3DS_SET_ON_FOOT, circleCfg, cstickCfg, &out);
+        Port3dsRemapButtons(defMap, PORT3DS_SET_ON_FOOT, frame.buttons, false, false, &remap, &out);
+        CHECK(frame.buttons == PORT3DS_BUTTON_SELECT && frame.cStickX == 0 && frame.cStickY == 0);
+        CHECK(out.rightX == 0 && out.rightY == 0 && out.actions == 0);
+
+        // Releasing Select fires the Select tap and restores C-Stick->D-Pad cleanly.
+        frame = Port3dsInputState();
+        frame.cStickX = 120;
+        Port3dsFilterSwappedSelectDpad(&frame, &swappedHeld, true, false, false, false);
+        Port3dsSwapCStickDpad(&frame, true, false, false, false);
+        out = Port3dsMappedState();
+        Port3dsRouteSticks(frame, defMap, PORT3DS_SET_ON_FOOT, circleCfg, cstickCfg, &out);
+        Port3dsRemapButtons(defMap, PORT3DS_SET_ON_FOOT, frame.buttons, false, false, &remap, &out);
+        CHECK(frame.buttons == PORT3DS_BUTTON_DPAD_RIGHT && frame.cStickX == 0 && frame.cStickY == 0);
+        CHECK(out.buttons[8] == 0x80 && out.rightX == 0 && out.rightY == 0);
+
+        // Reset C-Stick to neutral before hysteresis checks.
+        frame = Port3dsInputState();
+        Port3dsFilterSwappedSelectDpad(&frame, &swappedHeld, true, false, false, false);
+        Port3dsSwapCStickDpad(&frame, true, false, false, false);
+    }
+
+    // C-Stick->D-Pad release hysteresis and diagonal dead-band prevent threshold and 45-degree chatter.
+    {
+        Port3dsInputState frame = {0, 0, 0, PORT_3DS_CSTICK_DPAD_THRESHOLD, 0};
+        Port3dsSwapCStickDpad(&frame, true, false, false, false);
+        CHECK(frame.buttons == PORT3DS_BUTTON_DPAD_RIGHT);
+
+        // Hold steady above the release threshold (48) without dropping out.
+        frame = Port3dsInputState();
+        frame.cStickX = 56;
+        Port3dsSwapCStickDpad(&frame, true, false, false, false);
+        CHECK(frame.buttons == PORT3DS_BUTTON_DPAD_RIGHT);
+
+        frame = Port3dsInputState();
+        frame.cStickX = 48;
+        Port3dsSwapCStickDpad(&frame, true, false, false, false);
+        CHECK(frame.buttons == PORT3DS_BUTTON_DPAD_RIGHT);
+
+        // Drop below 48 releases cleanly, and re-entry requires crossing 64 again.
+        frame = Port3dsInputState();
+        frame.cStickX = 47;
+        Port3dsSwapCStickDpad(&frame, true, false, false, false);
+        CHECK(frame.buttons == 0);
+
+        frame = Port3dsInputState();
+        frame.cStickX = 63;
+        Port3dsSwapCStickDpad(&frame, true, false, false, false);
+        CHECK(frame.buttons == 0);
+
+        // Diagonal dead-band holds the active direction until the orthogonal axis leads by > 16.
+        frame = Port3dsInputState();
+        frame.cStickX = 70;
+        Port3dsSwapCStickDpad(&frame, true, false, false, false);
+        CHECK(frame.buttons == PORT3DS_BUTTON_DPAD_RIGHT);
+
+        frame = Port3dsInputState();
+        frame.cStickX = 64;
+        frame.cStickY = 80;
+        Port3dsSwapCStickDpad(&frame, true, false, false, false);
+        CHECK(frame.buttons == PORT3DS_BUTTON_DPAD_RIGHT);
+
+        frame = Port3dsInputState();
+        frame.cStickX = 64;
+        frame.cStickY = 81;
+        Port3dsSwapCStickDpad(&frame, true, false, false, false);
+        CHECK(frame.buttons == PORT3DS_BUTTON_DPAD_UP);
+
+        // Yielding clears latched C-Stick hysteresis state.
+        frame = Port3dsInputState();
+        frame.cStickY = 55;
+        Port3dsSwapCStickDpad(&frame, true, true, false, false);
+        frame = Port3dsInputState();
+        frame.cStickY = 55;
+        Port3dsSwapCStickDpad(&frame, true, false, false, false);
+        CHECK(frame.buttons == 0);
     }
 
     // Yielding swap (menu, rhythm, pool/diag, or disabled) clears tracked pre-held D-Pad bits.
