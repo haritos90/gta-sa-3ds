@@ -315,7 +315,12 @@ float LodSliderPosition(float lod);  // #5729: Frontend.cpp
 // (Radar.h) about MAP_SMALL_CENTRE_Y, shrinking to MAP_SMALL_MIN_SCALE to show the player
 #define MAP_CENTRE_X 320.0f  // real name unknown
 #define MAP_CENTRE_Y 224.0f  // real name unknown
+#ifdef PLATFORM_3DS
+// Keep minimum map scale wide enough to span the full-screen 3DS map window.
+#define MAP_MIN_SCALE 369.0f
+#else
 #define MAP_MIN_SCALE 300.0f  // real name unknown
+#endif
 #define MAP_MAX_SCALE 1100.0f  // real name unknown
 #define MAP_ZOOM_STEP 7.0f  // real name unknown
 #define MAP_ZOOM_STEP_WHEEL 21.0f  // real name unknown
@@ -324,10 +329,18 @@ float LodSliderPosition(float lod);  // #5729: Frontend.cpp
 
 // the map's window, inside the grey border: the map is clipped to it, the cursor kept MAP_CURSOR_MARGIN inside it,
 // and the border is MAP_BORDER_SIZE wide
+#ifdef PLATFORM_3DS
+// Expand the pause map across the full top screen with a thin frame.
+#define MAP_WINDOW_LEFT 4.0f
+#define MAP_WINDOW_TOP 4.0f
+#define MAP_WINDOW_RIGHT 636.0f
+#define MAP_WINDOW_BOTTOM 444.0f
+#else
 #define MAP_WINDOW_LEFT 60.0f  // real name unknown
 #define MAP_WINDOW_TOP 60.0f  // real name unknown
 #define MAP_WINDOW_RIGHT 580.0f  // real name unknown
 #define MAP_WINDOW_BOTTOM 388.0f  // real name unknown
+#endif
 #define MAP_BORDER_SIZE 4.0f  // real name unknown
 #define MAP_CURSOR_MARGIN 4  // real name unknown
 // ProcessStreaming streams the map's sections (RADAR_NUM_TILES each way) in the window or within this many of it
@@ -618,7 +631,8 @@ public:
     void DrawStandardMenus(bool8 DrawingCurrentScreen);
 #ifdef PLATFORM_3DS
     void DrawUpdateScreen();
-    void ProcessUpdateScreenInput(bool8 GoDownMenu, bool8 GoUpMenu, bool8 EnterMenuOption, bool8 GoBackOneMenu);
+    void ProcessUpdateScreenInput(bool8 GoDownMenu, bool8 GoUpMenu, bool8 EnterMenuOption, bool8 GoBackOneMenu,
+                                  Int8 LeftRight);
     void SyncMainMenuUpdateEntry();
     void DrawCheatsScreen();
     void ProcessCheatsScreenInput(bool8 GoDownMenu, bool8 GoUpMenu, bool8 EnterMenuOption, bool8 GoBackOneMenu,

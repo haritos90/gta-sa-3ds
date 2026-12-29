@@ -1,6 +1,9 @@
 // Partial: declarations are added as decompiled units need them.
 #pragma once
 
+#include <stddef.h>
+#include <string.h>
+
 #include "../Core/dma.h"
 
 // PC's strings are char * (the label's Pc), where Android's are GxtChar *, and messages have no labels, whatever the
@@ -61,6 +64,72 @@ enum
 // the most lines CutString cuts a string into
 #define MAX_CUT_STRINGS 8  // real name unknown
 
+static inline size_t PortMsgUtf8SeqLen(unsigned char lead)
+{
+    if (lead < 0x80u)
+        return 1;
+    if (lead >= 0xC2u && lead <= 0xDFu)
+        return 2;
+    if (lead >= 0xE0u && lead <= 0xEFu)
+        return 3;
+    if (lead >= 0xF0u && lead <= 0xF4u)
+        return 4;
+    return 0;
+}
+
+static inline size_t PortMsgClampUtf8(const char *buf, size_t len)
+{
+    if (len == 0)
+        return 0;
+    // Only strip trailing continuation bytes when an incomplete multi-byte UTF-8 lead precedes them.
+    size_t trail = 0;
+    while (trail < len && trail < 4 && ((unsigned char)buf[len - 1 - trail] & 0xC0u) == 0x80u)
+        trail++;
+    if (trail == 0)
+    {
+        const unsigned char last = (unsigned char)buf[len - 1];
+        return PortMsgUtf8SeqLen(last) >= 2 ? len - 1 : len;
+    }
+    if (trail == len || trail >= 4)
+        return len;
+    const size_t leadPos = len - 1 - trail;
+    const unsigned char lead = (unsigned char)buf[leadPos];
+    const size_t seqLen = PortMsgUtf8SeqLen(lead);
+    if (seqLen >= 2 && leadPos + seqLen > len)
+        return leadPos;
+    return len;
+}
+
+static inline size_t PortMsgClampOpenTilde(const char *buf, size_t len, bool hasClosingTilde, int nextByte = -1)
+{
+    if (!hasClosingTilde)
+        return len;
+    size_t lastTilde = len;
+    bool inToken = false;
+    for (size_t i = 0; i < len; i++)
+    {
+        if (buf[i] == '~')
+        {
+            if (!inToken)
+            {
+                lastTilde = i;
+                inToken = true;
+            }
+            else
+            {
+                inToken = false;
+            }
+        }
+    }
+    const size_t cut = inToken ? lastTilde : len;
+    // Drop a trailing ~k~ prefix so splitting ~k~~ACTION~ leaves no L1 glyph.
+    const bool tailStartsWithTilde = inToken || nextByte == '~';
+    if (tailStartsWithTilde && cut >= 3 && buf[cut - 3] == '~' &&
+        (buf[cut - 2] == 'k' || buf[cut - 2] == 'K') && buf[cut - 1] == '~')
+        return cut - 3;
+    return cut;
+}
+
 class CMessages
 {
 public:
@@ -98,6 +167,30 @@ public:
     static void InsertNumberInString(char *pOriginalString, Int32 NumberToInsert, Int32 NumberToInsert2,
                                      Int32 NumberToInsert3, Int32 NumberToInsert4, Int32 NumberToInsert5,
                                      Int32 NumberToInsert6, char *pNewString);
+    static inline void InsertNumberInString(char *pOriginalString, Int32 NumberToInsert, Int32 NumberToInsert2,
+                                            Int32 NumberToInsert3, Int32 NumberToInsert4, Int32 NumberToInsert5,
+                                            Int32 NumberToInsert6, char *pNewString, size_t outSize)
+    {
+        if (pNewString == NULL || outSize == 0)
+            return;
+        if (pOriginalString == NULL)
+        {
+            pNewString[0] = 0;
+            return;
+        }
+        char buf[MAX_MESSAGE_LENGTH];
+        InsertNumberInString(pOriginalString, NumberToInsert, NumberToInsert2, NumberToInsert3, NumberToInsert4,
+                             NumberToInsert5, NumberToInsert6, buf);
+        size_t len = strlen(buf);
+        if (len >= outSize)
+        {
+            size_t cut = PortMsgClampUtf8(buf, outSize - 1);
+            cut = PortMsgClampOpenTilde(buf, cut, strchr(buf + cut, '~') != NULL, (unsigned char)buf[cut]);
+            len = cut;
+        }
+        memcpy(pNewString, buf, len);
+        pNewString[len] = 0;
+    }
     static void InsertStringInString(char *pBigString, char *pSmallString);
     static void InsertPlayerControlKeysInString(char *pString);
     static void AddMessageWithNumber(char *pText, UInt32 Duration, UInt16 Colour, Int32 NumToInsert,

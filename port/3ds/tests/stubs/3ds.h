@@ -76,6 +76,11 @@ extern "C" Handle threadGetHandle(Thread thread);
 extern "C" void threadFree(Thread thread);
 extern "C" void threadExit(int rc);
 extern "C" Result svcWaitSynchronization(Handle handle, s64 nanoseconds);
+extern "C" Result svcCreateThread(Handle *thread, ThreadFunc entrypoint, u32 arg, u32 *stack_top, s32 thread_priority,
+                                  s32 processor_id);
+extern "C" void svcExitThread();
+extern "C" s32 svcGetProcessorID();
+extern "C" Result svcCloseHandle(Handle handle);
 extern "C" Result svcSetThreadPriority(Handle thread, s32 priority);
 extern "C" void CondVar_Init(CondVar *cv);
 extern "C" void CondVar_Wait(CondVar *cv, LightLock *lock);
@@ -139,7 +144,10 @@ extern "C" ptrdiff_t utf16_to_utf8(u8 *out, const u16 *in, size_t len);
 extern "C" void aptSetHomeAllowed(bool allowed);
 extern "C" void aptSetSleepAllowed(bool allowed);
 #define CUR_THREAD_HANDLE 0xFFFF8000
+#define CUR_PROCESS_HANDLE 0xFFFF8001
 extern "C" Result svcGetThreadPriority(s32 *out, Handle handle);
+extern "C" Result svcFlushProcessDataCache(Handle process, u32 addr, u32 size);
+extern "C" bool envIsHomebrew(void);
 // NDSP audio output and linear buffer stubs for host tests
 #define NDSP_SAMPLE_RATE 32728
 enum {

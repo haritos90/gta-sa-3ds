@@ -26,6 +26,7 @@
 #include "stream_counters_3ds.h"
 #include "texcache_3ds.h"
 #include "texcache_generate_3ds.h"
+#include "data_root_3ds.h"
 #include "texcache_reader_3ds.h"
 #include "texrefill_3ds.h"
 #include "IOP/cdstream/CdStream.h"
@@ -34,8 +35,8 @@
 
 namespace {
 
-const char CACHE_PATH_LONGEST[] = "sdmc:/3ds/gtasa/texcache/textures.cache";
-const char DATA_PREFIX[] = "sdmc:/3ds/gtasa/";
+const char CACHE_PATH_LONGEST[] = GTASA_3DS_ROOT_PATH "/texcache/textures.cache";
+const char DATA_PREFIX[] = GTASA_3DS_ROOT_PATH "/";
 const unsigned MAX_REPORTS = 64;
 const u64 PROGRESS_INTERVAL_MS = 10000;
 const uint32_t MAX_SECTIONS = 4096;

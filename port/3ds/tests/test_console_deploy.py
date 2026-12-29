@@ -3763,7 +3763,8 @@ class SwitchTests(DeployCase):
 class SwitchTableTests(unittest.TestCase):
     # Check switch table against source readers, test texture cache, and CA bundle.
     OUTPUTS = {"Gallery", "Shots", "Sound", "User Tracks", "headless.log", "headless.prev.log", "measure.log",
-               "colour.log", "colour.tmp", "textures.cache", "textures.cache.tmp", "texcache.log", "cacert.pem"}
+               "colour.log", "colour.tmp", "textures.cache", "textures.cache.tmp", "texcache.log", "cacert.pem",
+               "test-queue"}
     # Switches whose reader is on a branch not yet merged here
     NOT_YET_IN_SOURCES = {}
 
@@ -3775,7 +3776,7 @@ class SwitchTableTests(unittest.TestCase):
                 if path.suffix not in (".cpp", ".h", ".c", ".hpp", ".cc", ".mm") or not path.is_file():
                     continue
                 text = path.read_text(encoding="utf-8", errors="replace")
-                names |= set(re.findall(r'gtasa/user/([A-Za-z0-9._ -]+)"', text))
+                names |= set(re.findall(r'(?:gtasa/user/|GTASA_3DS_USER_PATH\s+"/)([A-Za-z0-9._ -]+)"', text))
                 if re.search(r"Port(Game)?UserDirectory", text):
                     names |= set(re.findall(r'"%s/([A-Za-z0-9._ -]+)"', text))
         return names
@@ -3791,7 +3792,7 @@ class SwitchTableTests(unittest.TestCase):
     def test_markers_are_the_files_the_game_only_tests_for(self):
         text = (ROOT / "port/3ds/source/paths_3ds.cpp").read_text(encoding="utf-8")
         constants = dict((constant, name) for constant, name in
-                         re.findall(r'const char (\w+)\[\] = "sdmc:/3ds/gtasa/user/([A-Za-z0-9._-]+)";', text))
+                         re.findall(r'const char (\w+)\[\] = (?:"sdmc:/3ds/gtasa/user/|GTASA_3DS_USER_PATH\s+"/)([A-Za-z0-9._-]+)";', text))
         # Include marker files tested through user folder listing.
         calls = re.findall(r"\b(access|fopen|UserFileExists)\((\w+)[,)]", text)
         reads = {constants[constant]: call for call, constant in calls if constant in constants}
@@ -3801,7 +3802,7 @@ class SwitchTableTests(unittest.TestCase):
 
     def test_the_measurement_file_is_one_name_in_the_game_the_runner_and_the_document(self):
         game = (ROOT / "port/3ds/source/diagnostics_3ds.cpp").read_text(encoding="utf-8")
-        self.assertEqual(re.findall(r'MEASURE_PATH\[\] = "sdmc:/3ds/gtasa/user/([^"]+)"', game), ["measure.log"])
+        self.assertEqual(re.findall(r'MEASURE_PATH\[\] = (?:"sdmc:/3ds/gtasa/user/|GTASA_3DS_USER_PATH\s+"/)([^"]+)"', game), ["measure.log"])
         runner = (ROOT / "port/3ds/tools/emulator-run.py").read_text(encoding="utf-8")
         self.assertIn('MEASURE_LOG = Path("3ds/gtasa/user/measure.log")', runner)
         self.assertTrue(any(fnmatch.fnmatchcase("measure.log", pattern) for pattern in console_deploy.log_patterns(
@@ -4007,7 +4008,7 @@ class ScriptTests(DeployCase):
 
     def test_the_game_limits_are_checked_before_anything_is_sent(self):
         check = console_deploy.read_script
-        line = b"1000 " + b"-" * 122
+        line = b"1000 A #" + b"a" * 119
         self.assertEqual(len(line), 127)
         cases = {
             "size": self.comments(console_deploy.SCRIPT_MAX_BYTES + 1),
@@ -4019,6 +4020,11 @@ class ScriptTests(DeployCase):
             "zero byte": b"0 -\n\x00 20 A\n",
             "cue word": b"0 cue eightlet turn left\n",
             "cue text": b"0 cue hold " + b"a" * 25 + b"\n",
+            "empty": b"",
+            "comments only": b"# only\n\n   \t\n",
+            "unknown command": b"0 -\n10 car 492 100,200 90\n",
+            "long name": b"0 name longscript\n",
+            "non-monotonic": b"10 A\n5 B\n",
         }
         for name, data in cases.items():
             with self.assertRaises(console_deploy.ConfigError, msg=name):
@@ -4027,7 +4033,7 @@ class ScriptTests(DeployCase):
             self.assertEqual(code, 2, name)
         self.assertEqual(self.console.requests, [])
         for name, data in {
-            "largest size": self.comments(console_deploy.SCRIPT_MAX_BYTES),
+            "largest size": self.comments(console_deploy.SCRIPT_MAX_BYTES - 4) + b"0 -\n",
             "127 byte line": b"0 -\n" + line + b"\n",
             "most steps": b"".join(b"%d A\n" % number for number in range(console_deploy.SCRIPT_MAX_STEPS)),
             "six fields": b"0 A 1 2 3 4\n",
@@ -4041,7 +4047,6 @@ class ScriptTests(DeployCase):
             "cue text": b"0 cue press a b c d e f g h i j k l # note\n",
             "comments and blanks": b"# only\n\n   \t\n0 -  # note\r\n",
             "no final newline": b"0 -",
-            "empty": b"",
         }.items():
             check(self.script(data))
 
@@ -4116,7 +4121,16 @@ class ScriptTests(DeployCase):
 
     def test_steps_count_only_lines_with_fields(self):
         self.assertEqual(console_deploy.read_script(self.script(b"# a\n\n0 -\n  \t 10 A # b\n"))[1], 2)
-        self.assertEqual(console_deploy.read_script(self.script(b""))[1], 0)
+        with self.assertRaises(console_deploy.ConfigError):
+            console_deploy.read_script(self.script(b""))
+
+    def test_script_place_warns_without_terminal_exit(self):
+        code, out, err = self.deploy("script", "place", str(self.script(b"0 -\n10 A\n")))
+        self.assertEqual((code, err), (0, ""), out)
+        self.assertIn("warning: script has no terminal exit command", out)
+        code, out, err = self.deploy("script", "place", str(self.script(b"0 -\n10 quit\n")))
+        self.assertEqual((code, err), (0, ""), out)
+        self.assertNotIn("warning: script has no terminal exit command", out)
 
     def test_bad_arguments_are_refused_without_a_request(self):
         path = str(self.script())
@@ -4911,9 +4925,40 @@ class SessionTests(SessionCase):
     def test_keep_open_places_the_session_script_unchanged(self):
         original = b"0 -\n1500 A"
         self.script.write_bytes(original)
-        data, steps, out = self.placed_script("--keep-open")
+        with self.assertRaises(console_deploy.ConfigError) as caught:
+            self.placed_script("--keep-open")
+        self.assertIn("terminal exit", str(caught.exception))
+        data, steps, out = self.placed_script("--keep-open", "--allow-no-quit")
         self.assertEqual((data, steps, out), (original, 2, ""))
         self.assertEqual(self.script.read_bytes(), original)
+
+    def test_session_refuses_missing_loadsave_slot_before_upload(self):
+        self.script.write_bytes(b"0 loadsave 2\n100 quit\n")
+        code, _, err = self.session("--launch", "--script", str(self.script))
+        self.assertEqual(code, 1)
+        self.assertIn("GTASAsf2.b is missing", err)
+        self.assertEqual(self.puts(), [])
+        self.assertEqual(self.console.launched, [])
+        self.console.files[f"{self.user}/GTASAsf2.b"] = bytearray(b"save")
+        self.game(measure=self.MEASURE)
+        code, out, err = self.session("--launch", "--script", str(self.script))
+        self.assertEqual((code, err), (0, ""), out + err)
+        self.assertEqual(len(self.console.launched), 1)
+
+    def test_loadsave_slots_handles_case_and_earlier_savegame(self):
+        fake_console = mock.Mock()
+        fake_console.tree.return_value = {f"{console_deploy.USER_ROOT}/gtasasf3.b": 128}
+        console_deploy.check_loadsave_slots(fake_console, [
+            ("entry first", b"0 -\n10 savegame 4\n20 quit\n"),
+            ("entry second", b"0 loadsave 4\n10 quit\n"),
+            ("entry third", b"0 loadsave 3\n10 quit\n"),
+        ])
+        with self.assertRaises(console_deploy.DeployError) as caught:
+            console_deploy.check_loadsave_slots(mock.Mock(tree=mock.Mock(return_value={})), [
+                ("entry first", b"0 loadsave 4\n10 quit\n"),
+                ("entry second", b"0 -\n10 savegame 4\n20 quit\n"),
+            ])
+        self.assertIn("GTASAsf4.b is missing", str(caught.exception))
 
     def test_a_launched_session_runs_the_sequence_and_ends_with_the_summary(self):
         self.game(measure=self.MEASURE)

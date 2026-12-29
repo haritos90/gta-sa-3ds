@@ -10,8 +10,10 @@ notes      check .github/release-notes.md against the updater panel's limits
            and against the notes of every earlier version tag
 candidate  look for the version's draft in a list of releases and print found=
            and release_id=; a new candidate requires that no release exists
-verify     check the files of a package: names, SHA256SUMS, embedded version
-           and commit
+notices    build THIRD-PARTY-NOTICES.txt with the verbatim licence texts of
+           every library bundled into the 3DS release
+verify     check the files of a package: names, SHA256SUMS, licence notices,
+           embedded version, commit, production config and absence of test code
 
 The list of releases holds one JSON object per line with the id, tag_name,
 draft, target_commitish and assets fields of the GitHub API.
@@ -23,6 +25,7 @@ import importlib.util
 import json
 from pathlib import Path
 import re
+import struct
 import subprocess
 import sys
 
@@ -34,6 +37,65 @@ NOTES_LINES = 7
 NOTES_COLUMNS = 46
 NOTES_BYTES = 320
 SUMS_NAME = "SHA256SUMS"
+NOTICES_NAME = "THIRD-PARTY-NOTICES.txt"
+PRODUCTION_CONFIG = "gtasa-cfg:lto=1,harness=0,counters=0,diag=0,reports=0,grant=0,rdebug=0"
+FORBIDDEN_RELEASE_MARKERS = (
+    "PortTestHarnessInit",
+    "PortTestHarnessTickPlaying",
+    "PortTestHarnessApplyInput",
+    "PortTestInput",
+    "PortOldModel",
+    "PortTestQueue",
+    "test_harness_3ds.cpp",
+    "test_queue_3ds.cpp",
+    "test_queue_system_3ds.c",
+    "input_script_3ds.cpp",
+    "diag_hud_3ds.cpp",
+    "etc1_bench_3ds.cpp",
+    "shot_writer_3ds.cpp",
+    "sound_dump_3ds.cpp",
+)
+# Fixed order keeps generated notice files deterministic across builds.
+BUNDLED_NOTICES = (
+    ("OpenDSP v1.3.1 (BSD-2-Clause)", Path("thirdparty/opendsp/LICENSE"), None, None),
+    ("libogg 1.3.6 (BSD-3-Clause)", Path("thirdparty/libogg-1.3.6/COPYING"), None, None),
+    ("libvorbis 1.3.7 (BSD-3-Clause)", Path("thirdparty/libvorbis-1.3.7/COPYING"), None, None),
+    (
+        "zlib 1.1.3 (zlib License)",
+        Path("thirdparty/zlib-1.1.3/README"),
+        "Copyright notice:",
+        "jloup@gzip.org          madler@alumni.caltech.edu",
+    ),
+    ("libpng 1.0.12 (libpng License)", Path("thirdparty/libpng-1.0.12/LICENSE"), None, None),
+    (
+        "jpeg-6b (IJG License)",
+        Path("thirdparty/jpeg-6b/README"),
+        "LEGAL ISSUES",
+        "assumed by the product vendor.",
+    ),
+    (
+        "dr_mp3 0.7.5 (Unlicense / MIT-0, with minimp3 CC0)",
+        Path("thirdparty/dr_mp3/dr_mp3.h"),
+        "This software is available as a choice of the following licenses.",
+        "See <http://creativecommons.org/publicdomain/zero/1.0/>.",
+    ),
+    (
+        "rg_etc1 1.04 (zlib License)",
+        Path("thirdparty/rg_etc1/rg_etc1.h"),
+        "rg_etc1 uses the ZLIB license:",
+        "3. This notice may not be removed or altered from any source distribution.",
+    ),
+    ("SilentPatch fixes (MIT License)", Path("thirdparty/silentpatch/LICENSE"), None, None),
+)
+MBEDTLS_NOTICE_TITLE = "Mbed TLS (Apache-2.0 OR GPL-2.0-or-later)"
+TOOLCHAIN_NOTICE_TEXT = (
+    "This binary also links the following libraries provided by the pinned devkitARM\n"
+    "container toolchain (see the release workflow for the exact image digest):\n"
+    "- libctru (devkitPro, zlib License)\n"
+    "- citro3d (devkitPro, zlib License)\n"
+    "- newlib (BSD/MIT/Red Hat notices per upstream newlib distribution)\n"
+    "- libgcc and libstdc++ (GPL-3.0 with GCC Runtime Library Exception)\n"
+)
 SEMVER_RE = re.compile(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?")
 COMMIT_RE = re.compile(r"[0-9a-f]{40}")
 # The build embeds at least this many digits of the commit.
@@ -67,6 +129,64 @@ def require_file_version(root, version):
 def package_names(version):
     base = f"gtasa-3ds-{version}"
     return [f"{base}.cia", f"{base}-cia-qr.png", f"{base}.elf", f"{base}.map"]
+
+
+def release_asset_names(version):
+    return package_names(version) + [NOTICES_NAME]
+
+
+def read_notice_text(path, start_marker=None, end_marker=None):
+    path = Path(path)
+    if not path.is_file():
+        raise ReleaseError(f"licence file is missing: {path}")
+    text = path.read_text(encoding="utf-8").replace("\r\n", "\n")
+    if start_marker is not None:
+        start = text.find(start_marker)
+        if start < 0:
+            raise ReleaseError(f"missing start marker {start_marker!r} in {path}")
+        text = text[start:]
+    if end_marker is not None:
+        end = text.find(end_marker)
+        if end < 0:
+            raise ReleaseError(f"missing end marker {end_marker!r} in {path}")
+        text = text[:end + len(end_marker)]
+    text = text.strip()
+    if not text:
+        raise ReleaseError(f"licence text is empty: {path}")
+    return text
+
+
+def build_notices(root, mbedtls_license):
+    root = Path(root)
+    sections = [
+        "Third-Party Software Notices — Grand Theft Auto: San Andreas (New Nintendo 3DS)\n"
+        "\n"
+        "This release bundles or links the following third-party components.\n"
+        "Their verbatim licence and copyright notices follow.\n"
+    ]
+    for title, rel_path, start_marker, end_marker in BUNDLED_NOTICES:
+        body = read_notice_text(root / rel_path, start_marker, end_marker)
+        bar = "=" * len(title)
+        sections.append(f"{title}\n{bar}\n\n{body}\n")
+    mbedtls_body = read_notice_text(mbedtls_license)
+    bar = "=" * len(MBEDTLS_NOTICE_TITLE)
+    sections.append(f"{MBEDTLS_NOTICE_TITLE}\n{bar}\n\n{mbedtls_body}\n")
+    toolchain_title = "Toolchain Libraries"
+    sections.append(f"{toolchain_title}\n{'=' * len(toolchain_title)}\n\n{TOOLCHAIN_NOTICE_TEXT}")
+    return "\n".join(sections)
+
+
+def verify_notices(path):
+    path = Path(path)
+    text = path.read_text(encoding="utf-8")
+    if not text.strip():
+        raise ReleaseError(f"{NOTICES_NAME} is empty")
+    required = [title for title, _, _, _ in BUNDLED_NOTICES] + [MBEDTLS_NOTICE_TITLE, "Toolchain Libraries"]
+    for title in required:
+        if title not in text:
+            raise ReleaseError(f"{NOTICES_NAME} is missing section {title!r}")
+    if "Independent JPEG Group" not in text:
+        raise ReleaseError(f"{NOTICES_NAME} is missing the IJG acknowledgement")
 
 
 def release_version(root, tag):
@@ -142,7 +262,7 @@ def find_candidate(releases, version, commit, new):
     if release["target_commitish"] != commit:
         raise ReleaseError(f"the draft of {version} was built from {release['target_commitish']}, the tag is {commit}")
     names = sorted(asset["name"] for asset in release["assets"])
-    expected = sorted(package_names(version) + [SUMS_NAME])
+    expected = sorted(release_asset_names(version) + [SUMS_NAME])
     if names != expected:
         raise ReleaseError(f"the draft of {version} holds {names}, expected {expected}")
     return release
@@ -184,32 +304,83 @@ def read_cia_versions(path):
         raise ReleaseError(f"{Path(path).name}: {error}") from error
 
 
+def elf32_symbol_names(data):
+    """Return symbol names from ELF32 symbol tables, ignoring debug sections."""
+    if len(data) < 52 or data[:6] != b"\x7fELF\x01\x01":
+        return None
+    e_shoff = struct.unpack_from("<I", data, 32)[0]
+    e_shentsize, e_shnum = struct.unpack_from("<HH", data, 46)
+    if e_shoff == 0 or e_shnum == 0 or e_shentsize < 40 or e_shoff + e_shnum * e_shentsize > len(data):
+        return None
+    sections = [
+        struct.unpack_from("<10I", data, e_shoff + idx * e_shentsize)
+        for idx in range(e_shnum)
+    ]
+    saw_symtab = False
+    names = []
+    for sh in sections:
+        sh_type, _, _, sh_offset, sh_size, sh_link, _, _, sh_entsize = sh[1:]
+        if sh_type not in (2, 11) or sh_entsize < 16 or sh_link >= len(sections):
+            continue
+        strtab = sections[sh_link]
+        str_off, str_size = strtab[4], strtab[5]
+        str_end = str_off + str_size
+        if sh_offset + sh_size > len(data) or str_end > len(data):
+            continue
+        saw_symtab = True
+        for pos in range(sh_offset, sh_offset + sh_size - 15, sh_entsize):
+            st_name = struct.unpack_from("<I", data, pos)[0]
+            if st_name == 0 or str_off + st_name >= str_end:
+                continue
+            end = data.find(b"\0", str_off + st_name, str_end)
+            if end < 0:
+                end = str_end
+            names.append(data[str_off + st_name:end].decode("utf-8", errors="replace"))
+    return names if saw_symtab else None
+
+
 def verify_package(directory, version, commit):
     directory = Path(directory)
-    names = package_names(version)
+    pkg_names = package_names(version)
+    asset_names = release_asset_names(version)
     present = sorted(path.name for path in directory.iterdir())
-    if present != sorted(names + [SUMS_NAME]):
-        raise ReleaseError(f"the package holds {present}, expected {sorted(names + [SUMS_NAME])}")
+    if present != sorted(asset_names + [SUMS_NAME]):
+        raise ReleaseError(f"the package holds {present}, expected {sorted(asset_names + [SUMS_NAME])}")
     sums = read_sums(directory / SUMS_NAME)
-    if sorted(sums) != sorted(names):
-        raise ReleaseError(f"{SUMS_NAME} lists {sorted(sums)}, expected {sorted(names)}")
-    for name in names:
+    if sorted(sums) != sorted(asset_names):
+        raise ReleaseError(f"{SUMS_NAME} lists {sorted(sums)}, expected {sorted(asset_names)}")
+    for name in asset_names:
         data = (directory / name).read_bytes()
         if not data:
             raise ReleaseError(f"{name} is empty")
         if hashlib.sha256(data).hexdigest() != sums[name]:
             raise ReleaseError(f"{name} does not match {SUMS_NAME}")
+    verify_notices(directory / NOTICES_NAME)
     wanted = title_version(version)
-    for part, embedded in zip(("ticket", "title metadata"), read_cia_versions(directory / names[0])):
+    for part, embedded in zip(("ticket", "title metadata"), read_cia_versions(directory / pkg_names[0])):
         if embedded != wanted:
-            raise ReleaseError(f"{names[0]} carries title version {embedded} in its {part}, {version} needs {wanted}")
-    # The CIA compresses its code, so the version strings are read from the ELF.
-    code = (directory / names[2]).read_bytes()
+            raise ReleaseError(f"{pkg_names[0]} carries title version {embedded} in its {part}, {version} needs {wanted}")
+    # The CIA compresses its code, so version, commit and config are read from the ELF.
+    code = (directory / pkg_names[2]).read_bytes()
+    link_map = (directory / pkg_names[3]).read_bytes()
     if version[1:].encode() + b"\0" not in code:
-        raise ReleaseError(f"{names[2]} does not embed version {version[1:]}")
+        raise ReleaseError(f"{pkg_names[2]} does not embed version {version[1:]}")
     # A build with uncommitted changes ends its commit in "+" and fails here.
     if not any(commit[:digits].encode() + b"\0" in code for digits in range(BUILD_ID_DIGITS, len(commit) + 1)):
-        raise ReleaseError(f"{names[2]} was not built from commit {commit}")
+        raise ReleaseError(f"{pkg_names[2]} was not built from commit {commit}")
+    if PRODUCTION_CONFIG.encode() + b"\0" not in code:
+        raise ReleaseError(f"{pkg_names[2]} does not embed the production build configuration")
+    symbols = elf32_symbol_names(code)
+    for marker in FORBIDDEN_RELEASE_MARKERS:
+        encoded = marker.encode()
+        if symbols is None:
+            if encoded in code:
+                raise ReleaseError(f"{pkg_names[2]} contains forbidden test symbol or marker {marker!r}")
+        else:
+            if any(marker in sym for sym in symbols):
+                raise ReleaseError(f"{pkg_names[2]} contains forbidden test symbol or marker {marker!r}")
+        if encoded in link_map:
+            raise ReleaseError(f"{pkg_names[3]} contains forbidden test symbol or marker {marker!r}")
 
 
 def commit_text(text):
@@ -232,6 +403,9 @@ def parse_args(arguments):
     command.add_argument("--commit", type=commit_text, required=True)
     command.add_argument("--new", action="store_true", help="fail when a release of the version exists")
     command.add_argument("--assets", type=Path, help="write the draft's asset ids and names to this file")
+    command = commands.add_parser("notices")
+    command.add_argument("--out", type=Path, required=True, help="output THIRD-PARTY-NOTICES.txt path")
+    command.add_argument("--mbedtls-license", type=Path, required=True, help="path to the linked Mbed TLS LICENSE file")
     command = commands.add_parser("verify")
     command.add_argument("--dir", type=Path, required=True)
     command.add_argument("--version", required=True)
@@ -245,6 +419,13 @@ def run(options):
         commit = git(options.root, "rev-parse", "HEAD").decode().strip()
         previous = next(iter(earlier_tags(options.root, version)), "")
         print(f"version={version}\ncommit={commit}\ndraft={'false' if options.tag else 'true'}\nprevious={previous}")
+        return
+    if options.command == "notices":
+        text = build_notices(options.root, options.mbedtls_license)
+        options.out.parent.mkdir(parents=True, exist_ok=True)
+        options.out.write_text(text, encoding="utf-8", newline="\n")
+        verify_notices(options.out)
+        print(f"OK: {options.out} ({len(text.encode('utf-8'))} bytes)")
         return
     require_file_version(options.root, options.version)
     if options.command == "notes":

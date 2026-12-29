@@ -25,21 +25,22 @@
 #include "paths_3ds.h"
 #include "progress_screen_3ds.h"
 #include "suspend_3ds.h"
+#include "data_root_3ds.h"
 #include "texcache_generate_3ds.h"
 #include "threads_3ds.h"
 
 namespace {
 
-const char DATA_DIRECTORY[] = "sdmc:/3ds/gtasa";
-const char CACHE_DIRECTORY[] = "sdmc:/3ds/gtasa/texcache";
-const char CACHE_PATH[] = "sdmc:/3ds/gtasa/texcache/textures.cache";
-const char TEMPORARY_PATH[] = "sdmc:/3ds/gtasa/texcache/textures.cache.tmp";
+const char DATA_DIRECTORY[] = GTASA_3DS_ROOT_PATH;
+const char CACHE_DIRECTORY[] = GTASA_3DS_ROOT_PATH "/texcache";
+const char CACHE_PATH[] = GTASA_3DS_ROOT_PATH "/texcache/textures.cache";
+const char TEMPORARY_PATH[] = GTASA_3DS_ROOT_PATH "/texcache/textures.cache.tmp";
 // Test switch: cache in user/, sources listed inside
-const char TEST_MARKER[] = "sdmc:/3ds/gtasa/user/texcache-test";
-const char TEST_CACHE_PATH[] = "sdmc:/3ds/gtasa/user/textures.cache";
-const char TEST_TEMPORARY_PATH[] = "sdmc:/3ds/gtasa/user/textures.cache.tmp";
+const char TEST_MARKER[] = GTASA_3DS_USER_PATH "/texcache-test";
+const char TEST_CACHE_PATH[] = GTASA_3DS_USER_PATH "/textures.cache";
+const char TEST_TEMPORARY_PATH[] = GTASA_3DS_USER_PATH "/textures.cache.tmp";
 // Appended, never rotated: the rate after a session
-const char CARD_LOG[] = "sdmc:/3ds/gtasa/user/texcache.log";
+const char CARD_LOG[] = GTASA_3DS_USER_PATH "/texcache.log";
 // ETC1 encoder preset used during console cache generation.
 const int ENCODER = TexCache::ENCODER_MEDIUM;
 // Core 2, core 0, and core 1 behind a switch

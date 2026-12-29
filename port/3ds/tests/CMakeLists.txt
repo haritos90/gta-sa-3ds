@@ -8,7 +8,14 @@ if(NOT CMAKE_SYSTEM_PROCESSOR MATCHES "^(i[3-6]86|x86)$")
 endif()
 # Tests model development builds, where run statistics are on
 add_compile_definitions(GTASA_3DS_RUN_REPORTS=1)
-add_executable(input_3ds_test input_3ds.cpp ../source/input_3ds.cpp ../source/control_map_3ds.cpp)
+# Shared localization table object compiled for host tests
+add_library(loc_3ds_obj OBJECT ../source/loc_3ds.cpp)
+set_property(TARGET loc_3ds_obj PROPERTY CXX_STANDARD 98)
+target_compile_definitions(loc_3ds_obj PRIVATE GTASA_3DS_HOST_TEST=1)
+target_include_directories(loc_3ds_obj PRIVATE ../include ../source)
+
+add_executable(input_3ds_test input_3ds.cpp ../source/input_3ds.cpp ../source/control_map_3ds.cpp
+  $<TARGET_OBJECTS:loc_3ds_obj>)
 set_property(TARGET input_3ds_test PROPERTY CXX_STANDARD 98)
 # Include port headers for special-vehicle C-Stick axis filter
 target_include_directories(input_3ds_test PRIVATE ../include)
@@ -18,7 +25,7 @@ add_test(NAME input_3ds COMMAND input_3ds_test)
 # Development builds reserve two inputs for the diagnostic pages, which published builds lack
 foreach(build development published)
   add_executable(control_map_3ds_${build}_test control_map_3ds.cpp ../source/control_map_3ds.cpp
-    ../source/input_3ds.cpp ../source/touch_sticks_3ds.cpp)
+    ../source/input_3ds.cpp ../source/touch_sticks_3ds.cpp $<TARGET_OBJECTS:loc_3ds_obj>)
   set_property(TARGET control_map_3ds_${build}_test PROPERTY CXX_STANDARD 98)
   target_include_directories(control_map_3ds_${build}_test PRIVATE ../include)
   add_test(NAME control_map_3ds_${build} COMMAND control_map_3ds_${build}_test)
@@ -284,11 +291,24 @@ target_include_directories(radio_tuned_3ds_test PRIVATE ../../linux/include ../i
                            ../../../src/RenderWare/include)
 add_test(NAME radio_tuned_3ds COMMAND radio_tuned_3ds_test)
 
-# Test relative directory cache behavior across chdir calls
+# Test relative directory cache behavior across chdir calls and concurrent workers
+find_package(Threads REQUIRED)
+foreach(build standard separate)
+  add_executable(data_root_3ds_${build}_test data_root_3ds.cpp ../source/paths_3ds.cpp ../source/bottom_ui_state_3ds.cpp
+    ../source/bottom_pickers_3ds.cpp ../source/touch_sticks_3ds.cpp ../source/loc_3ds.cpp)
+  target_compile_features(data_root_3ds_${build}_test PRIVATE cxx_std_98)
+  target_compile_definitions(data_root_3ds_${build}_test PRIVATE GTASA_3DS_HOST_TEST=1)
+  target_include_directories(data_root_3ds_${build}_test PRIVATE ../include ../source ../../linux)
+  target_link_libraries(data_root_3ds_${build}_test PRIVATE Threads::Threads)
+  add_test(NAME data_root_3ds_${build} COMMAND data_root_3ds_${build}_test)
+endforeach()
+target_compile_definitions(data_root_3ds_separate_test PRIVATE GTASA_3DS_ROOT="/3ds/salab")
+
 add_executable(paths_3ds_test paths_3ds.cpp ../source/paths_3ds.cpp)
 target_compile_features(paths_3ds_test PRIVATE cxx_std_98)
 target_compile_definitions(paths_3ds_test PRIVATE GTASA_3DS_TEST_HARNESS=1)
 target_include_directories(paths_3ds_test PRIVATE ../include ../source ../../linux)
+target_link_libraries(paths_3ds_test PRIVATE Threads::Threads)
 add_test(NAME paths_3ds COMMAND paths_3ds_test)
 
 # Test GitHub Releases updater core and atomic 3dsx replacement
@@ -299,14 +319,35 @@ target_include_directories(updater_3ds_test PRIVATE ../include ../source ../../l
 add_test(NAME updater_3ds COMMAND updater_3ds_test)
 
 # Test stopping the updater worker, failed installs and reuse of a saved package
-find_package(Threads REQUIRED)
-add_executable(updater_worker_3ds_test updater_worker_3ds.cpp ../source/updater_3ds.cpp ../source/updater_core_3ds.cpp
-  ../source/persistence_3ds.cpp)
-target_compile_features(updater_worker_3ds_test PRIVATE cxx_std_98)
-target_compile_definitions(updater_worker_3ds_test PRIVATE PLATFORM_3DS)
-target_include_directories(updater_worker_3ds_test PRIVATE stubs ../include ../source ../../linux)
-target_link_libraries(updater_worker_3ds_test PRIVATE Threads::Threads)
-add_test(NAME updater_worker_3ds COMMAND updater_worker_3ds_test)
+foreach(test updater_worker_3ds updater_off_3ds)
+  add_executable(${test}_test updater_worker_3ds.cpp ../source/updater_3ds.cpp ../source/updater_core_3ds.cpp
+    ../source/persistence_3ds.cpp $<TARGET_OBJECTS:loc_3ds_obj>)
+  target_compile_features(${test}_test PRIVATE cxx_std_98)
+  target_compile_definitions(${test}_test PRIVATE PLATFORM_3DS)
+  target_include_directories(${test}_test PRIVATE stubs ../include ../source ../../linux)
+  target_link_libraries(${test}_test PRIVATE Threads::Threads)
+  add_test(NAME ${test} COMMAND ${test}_test)
+endforeach()
+target_compile_definitions(updater_off_3ds_test PRIVATE GTASA_3DS_ROOT="/3ds/salab")
+target_compile_options(updater_off_3ds_test PRIVATE -Wno-unused-function)
+
+# Test unstable prerelease track downgrade staging and graduation onto stable
+add_executable(updater_unstable_3ds_test updater_worker_3ds.cpp ../source/updater_3ds.cpp ../source/updater_core_3ds.cpp
+  ../source/persistence_3ds.cpp $<TARGET_OBJECTS:loc_3ds_obj>)
+target_compile_features(updater_unstable_3ds_test PRIVATE cxx_std_98)
+target_compile_definitions(updater_unstable_3ds_test PRIVATE PLATFORM_3DS GTASA_3DS_TEST_UNSTABLE=1
+  GTASA_3DS_VERSION="2.0.0-unstable")
+target_compile_options(updater_unstable_3ds_test PRIVATE -Wno-unused-function)
+target_include_directories(updater_unstable_3ds_test PRIVATE stubs ../include ../source ../../linux)
+target_link_libraries(updater_unstable_3ds_test PRIVATE Threads::Threads)
+add_test(NAME updater_unstable_3ds COMMAND updater_unstable_3ds_test)
+
+# Test queued test-harness requests
+add_executable(test_queue_3ds_test test_queue_3ds.cpp ../source/test_queue_3ds.cpp)
+target_compile_features(test_queue_3ds_test PRIVATE cxx_std_98)
+target_compile_definitions(test_queue_3ds_test PRIVATE GTASA_3DS_TEST_HARNESS=1 GTASA_3DS_HOST_TEST=1)
+target_include_directories(test_queue_3ds_test PRIVATE ../include ../source)
+add_test(NAME test_queue_3ds COMMAND test_queue_3ds_test)
 
 add_executable(diagnostics_3ds_test diagnostics_3ds.cpp ../source/diagnostics_3ds.cpp)
 target_compile_features(diagnostics_3ds_test PRIVATE cxx_std_98)
@@ -859,7 +900,7 @@ add_test(NAME font_letters_3ds COMMAND font_letters_3ds_test)
 
 # Verify bottom screen map and touch HUD layouts, coordinates, and pointer state
 add_executable(bottom_ui_3ds_test bottom_ui_3ds.cpp ../source/bottom_ui_state_3ds.cpp ../source/bottom_pickers_3ds.cpp
-  ../source/touch_sticks_3ds.cpp)
+  ../source/touch_sticks_3ds.cpp $<TARGET_OBJECTS:loc_3ds_obj>)
 set_property(TARGET bottom_ui_3ds_test PROPERTY CXX_STANDARD 98)
 target_include_directories(bottom_ui_3ds_test PRIVATE ../include)
 add_test(NAME bottom_ui_3ds COMMAND bottom_ui_3ds_test)
@@ -883,7 +924,7 @@ add_test(NAME radar_roads_3ds COMMAND radar_roads_3ds_test)
 
 # Verify bottom screen quick weapon and radio picker grids, hit testing, and auto-dismiss rules
 add_executable(bottom_pickers_3ds_test bottom_pickers_3ds.cpp ../source/bottom_pickers_3ds.cpp
-  ../source/bottom_ui_state_3ds.cpp ../source/touch_sticks_3ds.cpp)
+  ../source/bottom_ui_state_3ds.cpp ../source/touch_sticks_3ds.cpp $<TARGET_OBJECTS:loc_3ds_obj>)
 set_property(TARGET bottom_pickers_3ds_test PROPERTY CXX_STANDARD 98)
 target_compile_definitions(bottom_pickers_3ds_test PRIVATE GTASA_3DS_HOST_TEST=1)
 target_include_directories(bottom_pickers_3ds_test PRIVATE ../include)
@@ -891,7 +932,7 @@ add_test(NAME bottom_pickers_3ds COMMAND bottom_pickers_3ds_test)
 
 # Verify pool game detection, touch layouts, cue-tip drive, cue stroke, and pad merging
 add_executable(pool_touch_3ds_test pool_touch_3ds.cpp ../source/pool_touch_3ds.cpp ../source/bottom_ui_state_3ds.cpp
-  ../source/bottom_pickers_3ds.cpp ../source/touch_sticks_3ds.cpp)
+  ../source/bottom_pickers_3ds.cpp ../source/touch_sticks_3ds.cpp $<TARGET_OBJECTS:loc_3ds_obj>)
 set_property(TARGET pool_touch_3ds_test PROPERTY CXX_STANDARD 98)
 target_include_directories(pool_touch_3ds_test PRIVATE ../include)
 add_test(NAME pool_touch_3ds COMMAND pool_touch_3ds_test)
@@ -980,7 +1021,7 @@ endfunction()
 extract_turret_step(../../../src/Game/Vehicles/Automobile.cpp TankControl tank_step)
 extract_turret_step(../../../src/Game/Renderer/watercannon.cpp FireTruckControl water_cannon_step)
 add_executable(turret_3ds_test turret_3ds.cpp ../source/gyro_3ds.cpp ../source/input_3ds.cpp
-  ../source/control_map_3ds.cpp)
+  ../source/control_map_3ds.cpp $<TARGET_OBJECTS:loc_3ds_obj>)
 set_property(TARGET turret_3ds_test PROPERTY CXX_STANDARD 98)
 target_include_directories(turret_3ds_test PRIVATE ../include ${CMAKE_CURRENT_BINARY_DIR}/turret)
 add_test(NAME turret_3ds COMMAND turret_3ds_test)
@@ -1020,7 +1061,8 @@ extract_lines(button_card/button_card ../source/frontend_3ds.cpp
               "// Row kind in the order of the button page" "void PortFrontendResetControlsDefaults()")
 extract_lines(button_card/card_struct ../include/frontend_3ds.h
               "struct PortControlMapCard" "// Describe one row of the button page")
-add_executable(button_card_3ds_test button_card_3ds.cpp ../source/control_map_3ds.cpp ../source/input_3ds.cpp)
+add_executable(button_card_3ds_test button_card_3ds.cpp ../source/control_map_3ds.cpp ../source/input_3ds.cpp
+  $<TARGET_OBJECTS:loc_3ds_obj>)
 set_property(TARGET button_card_3ds_test PROPERTY CXX_STANDARD 98)
 target_include_directories(button_card_3ds_test PRIVATE ../include ../source ${CMAKE_CURRENT_BINARY_DIR}/button_card)
 add_test(NAME button_card_3ds COMMAND button_card_3ds_test)
@@ -1168,3 +1210,72 @@ if(NOT APPLE)
   target_link_libraries(vorbis_memory_3ds_test PRIVATE m)
 endif()
 add_test(NAME vorbis_memory_3ds COMMAND vorbis_memory_3ds_test)
+
+# Verify condensed progress screen layout math and single continuous bar logic
+add_executable(progress_screen_3ds_test progress_screen_3ds.cpp)
+set_property(TARGET progress_screen_3ds_test PROPERTY CXX_STANDARD 98)
+target_include_directories(progress_screen_3ds_test PRIVATE ../include)
+if(NOT APPLE)
+  target_link_libraries(progress_screen_3ds_test PRIVATE m)
+endif()
+add_test(NAME progress_screen_3ds COMMAND progress_screen_3ds_test)
+
+# Verify 10-language UI localization table coverage and glyph baking
+add_executable(loc_3ds_test loc_3ds.cpp $<TARGET_OBJECTS:loc_3ds_obj> $<TARGET_OBJECTS:pixel_font_3ds_baker>)
+set_property(TARGET loc_3ds_test PROPERTY CXX_STANDARD 98)
+target_compile_definitions(loc_3ds_test PRIVATE GTASA_3DS_HOST_TEST=1)
+target_include_directories(loc_3ds_test PRIVATE ../include ../source)
+add_test(NAME loc_3ds COMMAND loc_3ds_test)
+
+# Verify portable C++17 CGFX, LZ11, CWAV, CBMD, and SMDH banner binary builder
+add_executable(banner_cgfx_3ds_test
+  banner_cgfx_3ds.cpp
+  ../source/banner_cgfx_3ds.cpp
+  ../../../thirdparty/rg_etc1/rg_etc1.cpp)
+target_compile_features(banner_cgfx_3ds_test PRIVATE cxx_std_17)
+target_compile_options(banner_cgfx_3ds_test PRIVATE -fno-exceptions -fno-rtti -Wall -Wextra)
+target_include_directories(banner_cgfx_3ds_test PRIVATE ../include ../../../thirdparty/rg_etc1)
+if(NOT APPLE)
+  target_link_libraries(banner_cgfx_3ds_test PRIVATE m)
+endif()
+add_test(NAME banner_cgfx_3ds COMMAND banner_cgfx_3ds_test)
+
+# Verify standalone PC and PS2 banner asset, diorama, icon, and jingle extraction
+add_executable(banner_assets_3ds_test
+  banner_assets_3ds.cpp
+  ../source/banner_assets_3ds.cpp)
+set_property(TARGET banner_assets_3ds_test PROPERTY CXX_STANDARD 17)
+target_compile_options(banner_assets_3ds_test PRIVATE -fno-exceptions -fno-rtti -Wall -Wextra)
+target_include_directories(banner_assets_3ds_test PRIVATE ../include)
+if(NOT APPLE)
+  target_link_libraries(banner_assets_3ds_test PRIVATE m)
+endif()
+add_test(NAME banner_assets_3ds COMMAND banner_assets_3ds_test)
+
+# Verify streaming CIA repacker, NCCH/ExeFS patching, version bump, and DIFF cert extraction
+add_executable(banner_repack_3ds_test
+  banner_repack_3ds.cpp
+  ../source/banner_repack_3ds.cpp
+  ../source/updater_core_3ds.cpp)
+target_compile_features(banner_repack_3ds_test PRIVATE cxx_std_17)
+target_compile_options(banner_repack_3ds_test PRIVATE -Wall -Wextra)
+target_include_directories(banner_repack_3ds_test PRIVATE ../include ../source)
+add_test(NAME banner_repack_3ds COMMAND banner_repack_3ds_test)
+
+# Verify banner orchestrator, banner-state.ini persistence, and end-to-end CIA patching
+add_executable(banner_builder_3ds_test
+  banner_builder_3ds.cpp
+  ../source/banner_builder_3ds.cpp
+  ../source/banner_cgfx_3ds.cpp
+  ../source/banner_assets_3ds.cpp
+  ../source/banner_repack_3ds.cpp
+  ../source/updater_core_3ds.cpp
+  ../source/persistence_3ds.cpp
+  ../../../thirdparty/rg_etc1/rg_etc1.cpp)
+target_compile_features(banner_builder_3ds_test PRIVATE cxx_std_17)
+target_compile_options(banner_builder_3ds_test PRIVATE -fno-exceptions -fno-rtti -Wall -Wextra)
+target_include_directories(banner_builder_3ds_test PRIVATE ../include ../source ../../linux ../../../thirdparty/rg_etc1)
+if(NOT APPLE)
+  target_link_libraries(banner_builder_3ds_test PRIVATE m)
+endif()
+add_test(NAME banner_builder_3ds COMMAND banner_builder_3ds_test)

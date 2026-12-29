@@ -3,7 +3,9 @@
 #include <3ds.h>
 
 #include "build_id_3ds.h"
+#include "data_root_3ds.h"
 #include "diagnostics_3ds.h"
+#include "loc_3ds.h"
 #include "memory_3ds.h"
 #include "paths_3ds.h"
 #include "persistence_3ds.h"
@@ -12,7 +14,12 @@
 #include "threads_3ds.h"
 #include "updater_core_3ds.h"
 #include "updater_net_3ds.h"
+#ifdef __3DS__
+#include "banner_builder_3ds.h"
+#include "frontend_3ds.h"
+#endif
 
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -35,14 +42,15 @@ extern "C" void PortUpdateNetDiag(const char *event, const char *detail)
 namespace {
 
 const char RELEASES_LATEST_URL[] = "https://api.github.com/repos/haritos90/gta-sa-3ds/releases/latest";
-const char EXTRA_CA_PATH[] = "sdmc:/3ds/gtasa/user/cacert.pem";
+const char RELEASES_LIST_URL[] = "https://api.github.com/repos/haritos90/gta-sa-3ds/releases?per_page=10";
+const char EXTRA_CA_PATH[] = GTASA_3DS_USER_PATH "/cacert.pem";
 const char STAGED_CIA_DIR[] = "sdmc:/cias";
 const size_t UPDATER_STACK_SIZE = 96 * 1024;
 const size_t DOWNLOAD_FILE_BUFFER_BYTES = 64 * 1024;
 const uint64_t DOWNLOAD_SPACE_MARGIN = 1024 * 1024;
 const u64 WORKER_WAIT_MAX_MS = 250;
 const uint64_t AUTO_RESTART_DELAY_MS = 1000;
-const size_t MAX_JSON_BYTES = 256 * 1024;
+const size_t MAX_JSON_BYTES = 384 * 1024;
 const size_t MAX_CHECKSUM_BYTES = 32 * 1024;
 const int MAX_REDIRECTS = 5;
 // The system's answer to a package whose number is below the installed one
@@ -59,7 +67,12 @@ LightLock stateLock;
 bool stateInitialized;
 PortUpdateStatus currentStatus;
 PortUpdateReleaseInfo currentRelease;
+bool currentReleaseIsDowngrade;
 bool backgroundCheckStarted;
+uint32_t checkGeneration;
+PortUpdateChannel workerChannel;
+uint32_t workerCheckGen;
+bool pendingManualCheck;
 #ifdef GTASA_3DS_TEST_HARNESS
 bool mockActive;
 bool autoOpenPending;
@@ -67,6 +80,10 @@ bool autoOpenPending;
 bool restartPending;
 bool skipInitialBanner;
 uint64_t readyRestartAtMs;
+PortUpdateBannerInstallFn bannerInstallHook;
+int recordedBannerPreset = -1;
+int pendingBannerPreset = -1;
+bool recordedBannerDeferred = false;
 
 LightLock workerGate;
 Thread workerThread;
@@ -78,6 +95,9 @@ WorkerAction activeAction;
 volatile int workerRunning;
 volatile int workerDone;
 volatile int cancelFlag;
+volatile int userCancelFlag;
+volatile int cancelFromSuspend;
+volatile int bannerBuildActive;
 
 void LockState()
 {
@@ -87,6 +107,44 @@ void LockState()
 void UnlockState()
 {
     LightLock_Unlock(&stateLock);
+}
+
+PortUpdateChannel ClampChannel(PortUpdateChannel channel)
+{
+    return channel == PORT_UPDATE_CHANNEL_UNSTABLE ? PORT_UPDATE_CHANNEL_UNSTABLE : PORT_UPDATE_CHANNEL_STABLE;
+}
+
+const char *ReleaseFeedUrl(PortUpdateChannel channel)
+{
+    return channel == PORT_UPDATE_CHANNEL_UNSTABLE ? RELEASES_LIST_URL : RELEASES_LATEST_URL;
+}
+
+void ClearReleaseMetadataLocked()
+{
+    currentStatus.latestVersion[0] = '\0';
+    currentStatus.releaseTag[0] = '\0';
+    currentStatus.assetName[0] = '\0';
+    currentStatus.releaseNotes[0] = '\0';
+    currentStatus.isDowngrade = false;
+    currentStatus.bytesDone = 0;
+    currentStatus.bytesTotal = 0;
+    currentStatus.nextStep[0] = '\0';
+    currentStatus.installResult = 0;
+    memset(&currentRelease, 0, sizeof(currentRelease));
+    currentReleaseIsDowngrade = false;
+}
+
+bool SetStateIfGen(uint32_t checkGen, PortUpdateState state, const char *detail)
+{
+    LockState();
+    if (checkGeneration != checkGen) {
+        UnlockState();
+        return false;
+    }
+    currentStatus.state = state;
+    snprintf(currentStatus.detail, sizeof(currentStatus.detail), "%s", detail ? detail : "");
+    UnlockState();
+    return true;
 }
 
 void SetState(PortUpdateState state, const char *detail)
@@ -115,7 +173,9 @@ void ReleaseInstallAptLock()
     installAptLocked = false;
 }
 
-void ReapWorkerIfDone()
+bool StartWorker(WorkerAction action);
+
+void ReapWorkerIfDone(bool allowPendingStart = true)
 {
     if (!workerThread || !__atomic_load_n(&workerDone, __ATOMIC_ACQUIRE))
         return;
@@ -130,6 +190,17 @@ void ReapWorkerIfDone()
     }
     __atomic_store_n(&workerDone, 0, __ATOMIC_RELEASE);
     __atomic_store_n(&workerRunning, 0, __ATOMIC_RELEASE);
+    if (!allowPendingStart)
+        return;
+    bool launchPendingCheck = false;
+    LockState();
+    if (pendingManualCheck) {
+        pendingManualCheck = false;
+        launchPendingCheck = true;
+    }
+    UnlockState();
+    if (launchPendingCheck)
+        StartWorker(ACTION_CHECK_MANUAL);
 }
 
 bool WritingPackage()
@@ -142,17 +213,26 @@ bool WritingPackage()
 
 // Cancel the worker and wait a bounded time for it to end:
 // - a name lookup cannot be cancelled, so PortUpdatePoll reaps a late worker
-// - finishWrite waits longer, because a package cut off mid-write stays half installed
+// - finishWrite defers cancel during package writes and waits for active installs or banner builds
 void CancelWorker(bool finishWrite)
 {
-    __atomic_store_n(&cancelFlag, 1, __ATOMIC_RELEASE);
+    bool waitedCritical = false;
+    LockState();
+    const bool deferCancel = finishWrite && currentStatus.state == PORT_UPDATE_INSTALLING;
+    if (!deferCancel)
+        __atomic_store_n(&cancelFlag, 1, __ATOMIC_RELEASE);
+    if (deferCancel || (finishWrite && __atomic_load_n(&bannerBuildActive, __ATOMIC_ACQUIRE) != 0))
+        waitedCritical = true;
+    UnlockState();
     const u64 start = osGetTime();
     while (__atomic_load_n(&workerRunning, __ATOMIC_ACQUIRE) && !__atomic_load_n(&workerDone, __ATOMIC_ACQUIRE)) {
-        if (osGetTime() - start >= WORKER_WAIT_MAX_MS && !(finishWrite && WritingPackage()))
+        if (finishWrite && (WritingPackage() || __atomic_load_n(&bannerBuildActive, __ATOMIC_ACQUIRE) != 0))
+            waitedCritical = true;
+        if (osGetTime() - start >= WORKER_WAIT_MAX_MS && !waitedCritical)
             break;
         svcSleepThread(5000000ULL);
     }
-    ReapWorkerIfDone();
+    ReapWorkerIfDone(false);
 }
 
 // Return how many bytes the SD card lacks for a write of this size, or 0.
@@ -162,21 +242,25 @@ uint64_t MissingSdSpace(uint64_t bytes)
     if (R_FAILED(FSUSER_GetSdmcArchiveResource(&resource)))
         return 0;
     const uint64_t available = (uint64_t)resource.freeClusters * resource.clusterSize;
-    const uint64_t needed = bytes + DOWNLOAD_SPACE_MARGIN;
+    const uint64_t needed = bytes > UINT64_MAX - DOWNLOAD_SPACE_MARGIN ? UINT64_MAX : bytes + DOWNLOAD_SPACE_MARGIN;
     return needed > available ? needed - available : 0;
 }
 
 // The downloaded file stays on the card while the system writes its own copy.
 uint64_t MissingUpdateSpace(uint64_t packageBytes)
 {
+    if (packageBytes > (UINT64_MAX - DOWNLOAD_SPACE_MARGIN) / 2)
+        return MissingSdSpace(UINT64_MAX - DOWNLOAD_SPACE_MARGIN);
     return MissingSdSpace(packageBytes * 2);
 }
 
 void SetNoSpace(const char *assetName, uint64_t missing)
 {
-    char text[64];
-    const uint64_t megabyte = 1024 * 1024;
-    snprintf(text, sizeof(text), "SD card full: free %u MB more", (unsigned)((missing + megabyte - 1) / megabyte));
+    char text[96];
+    const uint64_t megabyte = 1024u * 1024u;
+    const uint64_t missingMb = missing / megabyte + ((missing % megabyte) != 0u ? 1u : 0u);
+    const unsigned displayMb = missingMb > UINT_MAX ? UINT_MAX : (unsigned)missingMb;
+    snprintf(text, sizeof(text), PortLocGet("upd.status.sd_full_fmt"), displayMb);
     PortDiagEvent("updater no space", assetName);
     SetState(PORT_UPDATE_ERROR, text);
 }
@@ -186,14 +270,18 @@ void SetInstallFailed(const char *reason, uint32_t result, const char *version)
 {
     currentStatus.state = PORT_UPDATE_STAGED_CIA;
     currentStatus.installResult = result;
-    snprintf(currentStatus.detail, sizeof(currentStatus.detail), "Install failed: %s", reason);
-    snprintf(currentStatus.nextStep, sizeof(currentStatus.nextStep),
-             "Close the game, open FBI, go to SD, then cias, and install gtasa-3ds-%s.cia", version);
+    snprintf(currentStatus.detail, sizeof(currentStatus.detail), PortLocGet("upd.status.install_failed_fmt"), reason);
+    snprintf(currentStatus.nextStep, sizeof(currentStatus.nextStep), PortLocGet("upd.status.fbi_step_fmt"), version);
 }
 
 int CheckCancelled(void *)
 {
     return __atomic_load_n(&cancelFlag, __ATOMIC_RELAXED) != 0 ? 1 : 0;
+}
+
+int CheckInstallCancelled(void *)
+{
+    return __atomic_load_n(&userCancelFlag, __ATOMIC_RELAXED) != 0 ? 1 : 0;
 }
 
 struct MemorySink {
@@ -315,7 +403,7 @@ bool FetchHttps(const char *startUrl, const char *accept, PortUpdateChunkSink si
     for (int hop = 0; hop <= MAX_REDIRECTS; hop++) {
         PortUpdateUrl parsed;
         if (!PortUpdateParseUrl(url, &parsed)) {
-            snprintf(errorOut, errorSize, "Invalid HTTPS URL");
+            snprintf(errorOut, errorSize, "%s", PortLocGet("upd.err.invalid_url"));
             return false;
         }
         RequestContext ctx;
@@ -330,12 +418,12 @@ bool FetchHttps(const char *startUrl, const char *accept, PortUpdateChunkSink si
         if (rc != 0)
             return false;
         if (!ctx.headerParsed) {
-            snprintf(errorOut, errorSize, "Invalid HTTP response");
+            snprintf(errorOut, errorSize, "%s", PortLocGet("upd.err.invalid_http"));
             return false;
         }
         if (ctx.redirect) {
             if (hop == MAX_REDIRECTS) {
-                snprintf(errorOut, errorSize, "Too many redirects");
+                snprintf(errorOut, errorSize, "%s", PortLocGet("upd.err.too_many_redirects"));
                 return false;
             }
             snprintf(url, sizeof(url), "%s", ctx.header.location);
@@ -344,115 +432,253 @@ bool FetchHttps(const char *startUrl, const char *accept, PortUpdateChunkSink si
         if (statusOut)
             *statusOut = ctx.header.statusCode;
         if (ctx.header.statusCode != 200) {
-            snprintf(errorOut, errorSize, "GitHub HTTP %d", ctx.header.statusCode);
+            snprintf(errorOut, errorSize, PortLocGet("upd.err.http_fmt"), ctx.header.statusCode);
             return false;
         }
         if (ctx.header.chunked && !ctx.chunkDecoder.done) {
-            snprintf(errorOut, errorSize, "Truncated chunked stream");
+            snprintf(errorOut, errorSize, "%s", PortLocGet("upd.err.trunc_chunked"));
             return false;
         }
         if (!ctx.header.chunked && ctx.header.hasContentLength && ctx.bodyReceived < ctx.header.contentLength) {
-            snprintf(errorOut, errorSize, "Truncated response");
+            snprintf(errorOut, errorSize, "%s", PortLocGet("upd.err.trunc_resp"));
             return false;
         }
         return true;
     }
-    snprintf(errorOut, errorSize, "Redirect loop");
+    snprintf(errorOut, errorSize, "%s", PortLocGet("upd.err.redirect_loop"));
     return false;
 }
 
-void RunCheck(bool silentOffline)
+void FlushPendingBannerPreset()
 {
+#ifdef __3DS__
+    if (!stateInitialized)
+        return;
+    int syncPreset = -1;
+    LockState();
+    if (pendingBannerPreset >= 0) {
+        syncPreset = pendingBannerPreset;
+        pendingBannerPreset = -1;
+    }
+    UnlockState();
+    if (syncPreset >= 0)
+        SetBannerPreset(syncPreset);
+#endif
+}
+
+bool FinishCheckIfCancelledLocked(bool silentOffline)
+{
+    if (!CheckCancelled(NULL))
+        return false;
+    if (silentOffline &&
+        __atomic_load_n(&cancelFromSuspend, __ATOMIC_ACQUIRE) != 0 &&
+        __atomic_load_n(&userCancelFlag, __ATOMIC_ACQUIRE) == 0)
+        backgroundCheckStarted = false;
+    currentStatus.state = PORT_UPDATE_IDLE;
+    snprintf(currentStatus.detail, sizeof(currentStatus.detail), "%s", PortLocGet("upd.status.cancelled"));
+    return true;
+}
+
+void RunCheck(bool silentOffline, PortUpdateChannel channel, uint32_t checkGen)
+{
+    LockState();
+    if (checkGeneration != checkGen || CheckCancelled(NULL)) {
+        if (checkGeneration == checkGen)
+            FinishCheckIfCancelledLocked(silentOffline);
+        UnlockState();
+        return;
+    }
+    UnlockState();
+
     if (!PortUpdateNetWifiReady()) {
-        if (silentOffline)
-            SetState(PORT_UPDATE_IDLE, "Offline");
-        else
-            SetState(PORT_UPDATE_ERROR, "No Wi-Fi connection");
+        LockState();
+        if (checkGeneration != checkGen || FinishCheckIfCancelledLocked(silentOffline)) {
+            UnlockState();
+            return;
+        }
+        currentStatus.state = silentOffline ? PORT_UPDATE_IDLE : PORT_UPDATE_ERROR;
+        snprintf(currentStatus.detail, sizeof(currentStatus.detail), "%s",
+                 PortLocGet(silentOffline ? "upd.status.offline" : "upd.status.no_wifi"));
+        UnlockState();
         return;
     }
 
-    SetState(PORT_UPDATE_CHECKING, "Contacting GitHub...");
+    LockState();
+    if (checkGeneration != checkGen || CheckCancelled(NULL)) {
+        if (checkGeneration == checkGen)
+            FinishCheckIfCancelledLocked(silentOffline);
+        UnlockState();
+        return;
+    }
+    currentStatus.state = PORT_UPDATE_CHECKING;
+    snprintf(currentStatus.detail, sizeof(currentStatus.detail), "%s", PortLocGet("upd.status.contacting"));
+    UnlockState();
+
     MemorySink sink;
     sink.buffer = (char *)malloc(MAX_JSON_BYTES);
     sink.size = 0;
     sink.limit = MAX_JSON_BYTES;
     sink.overflow = false;
     if (!sink.buffer) {
-        SetState(PORT_UPDATE_ERROR, "Out of memory");
+        SetStateIfGen(checkGen, silentOffline ? PORT_UPDATE_IDLE : PORT_UPDATE_ERROR,
+                      silentOffline ? "" : PortLocGet("upd.status.oom"));
         return;
     }
     sink.buffer[0] = '\0';
 
+    LockState();
+    if (checkGeneration != checkGen || CheckCancelled(NULL)) {
+        if (checkGeneration == checkGen)
+            FinishCheckIfCancelledLocked(silentOffline);
+        UnlockState();
+        free(sink.buffer);
+        return;
+    }
+    UnlockState();
+
     char error[128];
     error[0] = '\0';
     int statusCode = 0;
-    bool ok = FetchHttps(RELEASES_LATEST_URL, "application/vnd.github+json",
+    bool ok = FetchHttps(ReleaseFeedUrl(channel), "application/vnd.github+json",
                          WriteMemoryChunk, &sink, NULL, &statusCode, error, sizeof(error));
     if (!ok) {
+        const bool overflowed = sink.overflow;
         free(sink.buffer);
+        LockState();
+        if (checkGeneration != checkGen) {
+            UnlockState();
+            return;
+        }
         if (CheckCancelled(NULL)) {
-            SetState(PORT_UPDATE_IDLE, "Cancelled");
+            FinishCheckIfCancelledLocked(silentOffline);
+            UnlockState();
             return;
         }
         if (silentOffline) {
-            PortDiagEvent("updater bg check", error);
-            SetState(PORT_UPDATE_IDLE, "");
+            currentStatus.state = PORT_UPDATE_IDLE;
+            currentStatus.detail[0] = '\0';
+            UnlockState();
+            PortDiagEvent("updater bg check", overflowed ? "response too large" : error);
+            return;
+        }
+        if (overflowed) {
+            currentStatus.state = PORT_UPDATE_ERROR;
+            snprintf(currentStatus.detail, sizeof(currentStatus.detail), "%s", PortLocGet("upd.status.invalid_meta"));
+            UnlockState();
+            PortDiagEvent("updater check failed", "response too large");
             return;
         }
         if (statusCode == 404) {
+            ClearReleaseMetadataLocked();
+            currentStatus.state = PORT_UPDATE_UP_TO_DATE;
+            snprintf(currentStatus.detail, sizeof(currentStatus.detail), "%s", PortLocGet("upd.status.no_releases"));
+            UnlockState();
             PortDiagEvent("updater check", "no releases published");
-            SetState(PORT_UPDATE_UP_TO_DATE, "No releases published");
-        } else {
-            PortDiagEvent("updater check failed", error);
-            SetState(PORT_UPDATE_ERROR, error);
+            return;
         }
+        currentStatus.state = PORT_UPDATE_ERROR;
+        snprintf(currentStatus.detail, sizeof(currentStatus.detail), "%s", error);
+        UnlockState();
+        PortDiagEvent("updater check failed", error);
         return;
     }
 
     PortUpdateReleaseInfo rel;
-    bool parsed = PortUpdateParseReleaseJson(sink.buffer, sink.size, &rel);
+    bool parsed = PortUpdateParseReleaseListJson(sink.buffer, sink.size, channel, &rel);
     free(sink.buffer);
     if (!parsed) {
+        LockState();
+        if (checkGeneration != checkGen || FinishCheckIfCancelledLocked(silentOffline)) {
+            UnlockState();
+            return;
+        }
+        currentStatus.state = silentOffline ? PORT_UPDATE_IDLE : PORT_UPDATE_ERROR;
+        snprintf(currentStatus.detail, sizeof(currentStatus.detail), "%s",
+                 silentOffline ? "" : PortLocGet("upd.status.invalid_meta"));
+        UnlockState();
         PortDiagEvent("updater check failed", "invalid release json");
-        SetState(silentOffline ? PORT_UPDATE_IDLE : PORT_UPDATE_ERROR,
-                 silentOffline ? "" : "Invalid release metadata");
         return;
     }
-    if (rel.draft || rel.prerelease || !PortUpdateIsNewer(GTASA_3DS_VERSION, rel.version)) {
+    if (!rel.tag[0]) {
         LockState();
+        if (checkGeneration != checkGen || FinishCheckIfCancelledLocked(silentOffline)) {
+            UnlockState();
+            return;
+        }
+        ClearReleaseMetadataLocked();
+        currentStatus.state = silentOffline ? PORT_UPDATE_IDLE : PORT_UPDATE_UP_TO_DATE;
+        snprintf(currentStatus.detail, sizeof(currentStatus.detail), "%s",
+                 silentOffline ? "" : PortLocGet("upd.status.no_releases"));
+        UnlockState();
+        PortDiagEvent("updater check", "no matching releases");
+        return;
+    }
+    const bool isNewer = PortUpdateIsNewer(GTASA_3DS_VERSION, rel.version);
+    const bool isTrackDowngrade = !isNewer &&
+                                  channel == PORT_UPDATE_CHANNEL_STABLE &&
+                                  PortUpdateVersionIsPrerelease(GTASA_3DS_VERSION) &&
+                                  PortUpdateIsNewer(rel.version, GTASA_3DS_VERSION);
+    if (!PortUpdateReleaseMatchesChannel(&rel, channel) || (!isNewer && !isTrackDowngrade)) {
+        LockState();
+        if (checkGeneration != checkGen || FinishCheckIfCancelledLocked(silentOffline)) {
+            UnlockState();
+            return;
+        }
+        ClearReleaseMetadataLocked();
         snprintf(currentStatus.latestVersion, sizeof(currentStatus.latestVersion), "%s", rel.version);
         snprintf(currentStatus.releaseTag, sizeof(currentStatus.releaseTag), "%s", rel.tag);
+        currentStatus.isDowngrade = false;
         currentStatus.state = PORT_UPDATE_UP_TO_DATE;
-        snprintf(currentStatus.detail, sizeof(currentStatus.detail), "Already on latest version");
+        snprintf(currentStatus.detail, sizeof(currentStatus.detail), "%s", PortLocGet("upd.status.up_to_date"));
         snprintf(currentStatus.releaseNotes, sizeof(currentStatus.releaseNotes), "%s", rel.releaseNotes);
         UnlockState();
         PortDiagEvent("updater up to date", rel.tag);
         return;
     }
     if (!rel.assetUrl[0]) {
+        LockState();
+        if (checkGeneration != checkGen || FinishCheckIfCancelledLocked(silentOffline)) {
+            UnlockState();
+            return;
+        }
+        ClearReleaseMetadataLocked();
+        currentStatus.state = silentOffline ? PORT_UPDATE_IDLE : PORT_UPDATE_ERROR;
+        snprintf(currentStatus.detail, sizeof(currentStatus.detail), "%s",
+                 silentOffline ? "" : PortLocGet("upd.status.no_cia"));
+        UnlockState();
         PortDiagEvent("updater check failed", "no cia asset");
-        SetState(silentOffline ? PORT_UPDATE_IDLE : PORT_UPDATE_ERROR,
-                 silentOffline ? "" : "Release has no CIA asset");
         return;
     }
 
     LockState();
+    if (checkGeneration != checkGen || FinishCheckIfCancelledLocked(silentOffline)) {
+        UnlockState();
+        return;
+    }
     currentRelease = rel;
+    currentReleaseIsDowngrade = isTrackDowngrade;
     snprintf(currentStatus.latestVersion, sizeof(currentStatus.latestVersion), "%s", rel.version);
     snprintf(currentStatus.releaseTag, sizeof(currentStatus.releaseTag), "%s", rel.tag);
     snprintf(currentStatus.assetName, sizeof(currentStatus.assetName), "%s", rel.assetName);
     currentStatus.bytesDone = 0;
     currentStatus.bytesTotal = rel.assetSize;
+    currentStatus.isDowngrade = isTrackDowngrade;
     currentStatus.state = PORT_UPDATE_AVAILABLE;
-    snprintf(currentStatus.detail, sizeof(currentStatus.detail), "Release v%s ready", rel.version);
+    snprintf(currentStatus.detail, sizeof(currentStatus.detail),
+             PortLocGet(isTrackDowngrade ? "upd.status.switch_ready_fmt" : "upd.status.ready_fmt"), rel.version);
     snprintf(currentStatus.releaseNotes, sizeof(currentStatus.releaseNotes), "%s", rel.releaseNotes);
     UnlockState();
-    PortDiagEvent("updater available", rel.tag);
+    PortDiagEvent(isTrackDowngrade ? "updater switch available" : "updater available", rel.tag);
 }
 
 void OnCiaInstallProgress(uint32_t done, uint32_t total, void *)
 {
     SetProgress(done, total);
+}
+
+void OnBannerInstallStage(enum PortUpdateState state, const char *detail, void *)
+{
+    SetState(state, detail);
 }
 
 // Hash a package saved by an earlier attempt and compare it with the published checksum.
@@ -466,7 +692,7 @@ bool StagedPackageMatches(const char *path, const char *expectedHex, uint32_t *b
         fclose(file);
         return false;
     }
-    SetState(PORT_UPDATE_VERIFYING, "Checking the saved package...");
+    SetState(PORT_UPDATE_VERIFYING, PortLocGet("upd.status.checking_saved"));
     PortUpdateSha256 sha;
     PortUpdateSha256Init(&sha);
     *bytes = 0;
@@ -496,7 +722,7 @@ bool DownloadPackage(const PortUpdateReleaseInfo &rel, const char *expectedHex, 
 
     FILE *file = fopen(tmpPath, "wb");
     if (!file) {
-        SetState(PORT_UPDATE_ERROR, "Cannot create temp file");
+        SetState(PORT_UPDATE_ERROR, PortLocGet("upd.status.no_temp"));
         return false;
     }
     char *fileBuf = (char *)malloc(DOWNLOAD_FILE_BUFFER_BYTES);
@@ -505,8 +731,8 @@ bool DownloadPackage(const PortUpdateReleaseInfo &rel, const char *expectedHex, 
         fileBuf = NULL;
     }
 
-    char dlMsg[128];
-    snprintf(dlMsg, sizeof(dlMsg), "Downloading %s", rel.assetName);
+    char dlMsg[160];
+    snprintf(dlMsg, sizeof(dlMsg), PortLocGet("upd.status.downloading_fmt"), rel.assetName);
     SetProgress(0, rel.assetSize);
     SetState(PORT_UPDATE_DOWNLOADING, dlMsg);
 
@@ -530,16 +756,16 @@ bool DownloadPackage(const PortUpdateReleaseInfo &rel, const char *expectedHex, 
         if (fileSink.missingSpace > 0) {
             SetNoSpace(rel.assetName, fileSink.missingSpace);
         } else if (CheckCancelled(NULL)) {
-            SetState(PORT_UPDATE_AVAILABLE, "Download cancelled");
+            SetState(PORT_UPDATE_AVAILABLE, PortLocGet("upd.status.dl_cancelled"));
         } else {
-            const char *msg = error[0] ? error : "Download write failed";
+            const char *msg = error[0] ? error : PortLocGet("upd.status.dl_write_failed");
             PortDiagEvent("updater download failed", msg);
             SetState(PORT_UPDATE_ERROR, msg);
         }
         return false;
     }
 
-    SetState(PORT_UPDATE_VERIFYING, "Verifying SHA256...");
+    SetState(PORT_UPDATE_VERIFYING, PortLocGet("upd.status.verifying"));
     uint8_t digest[32];
     char actualHex[65];
     PortUpdateSha256Final(&fileSink.sha, digest);
@@ -547,12 +773,12 @@ bool DownloadPackage(const PortUpdateReleaseInfo &rel, const char *expectedHex, 
     if (strcasecmp(actualHex, expectedHex) != 0) {
         unlink(tmpPath);
         PortDiagEvent("updater sha256 mismatch", actualHex);
-        SetState(PORT_UPDATE_ERROR, "SHA256 verification failed");
+        SetState(PORT_UPDATE_ERROR, PortLocGet("upd.status.sha_failed"));
         return false;
     }
     if (CheckCancelled(NULL)) {
         unlink(tmpPath);
-        SetState(PORT_UPDATE_AVAILABLE, "Download cancelled");
+        SetState(PORT_UPDATE_AVAILABLE, PortLocGet("upd.status.dl_cancelled"));
         return false;
     }
     *bytes = fileSink.written;
@@ -563,30 +789,31 @@ void RunInstall()
 {
     LockState();
     PortUpdateReleaseInfo rel = currentRelease;
+    const bool downgradeSwitch = currentReleaseIsDowngrade;
     UnlockState();
 
     if (!rel.assetUrl[0]) {
-        SetState(PORT_UPDATE_ERROR, "No update selected");
+        SetState(PORT_UPDATE_ERROR, PortLocGet("upd.status.no_selected"));
         return;
     }
     if (!rel.checksumUrl[0]) {
-        SetState(PORT_UPDATE_ERROR, "Release missing SHA256 asset");
+        SetState(PORT_UPDATE_ERROR, PortLocGet("upd.status.no_sha_asset"));
         return;
     }
     if (!PortUpdateNetWifiReady()) {
-        SetState(PORT_UPDATE_ERROR, "No Wi-Fi connection");
+        SetState(PORT_UPDATE_ERROR, PortLocGet("upd.status.no_wifi"));
         return;
     }
 
     // Fetch expected SHA-256 checksum before downloading payload
-    SetState(PORT_UPDATE_DOWNLOADING, "Fetching SHA256 checksum...");
+    SetState(PORT_UPDATE_DOWNLOADING, PortLocGet("upd.status.fetching_sha"));
     MemorySink sumSink;
     sumSink.buffer = (char *)malloc(MAX_CHECKSUM_BYTES);
     sumSink.size = 0;
     sumSink.limit = MAX_CHECKSUM_BYTES;
     sumSink.overflow = false;
     if (!sumSink.buffer) {
-        SetState(PORT_UPDATE_ERROR, "Out of memory");
+        SetState(PORT_UPDATE_ERROR, PortLocGet("upd.status.oom"));
         return;
     }
     sumSink.buffer[0] = '\0';
@@ -597,17 +824,20 @@ void RunInstall()
     bool sumOk = FetchHttps(rel.checksumUrl, "application/octet-stream",
                             WriteMemoryChunk, &sumSink, NULL, &statusCode, error, sizeof(error));
     char expectedHex[65];
+    const bool sumOverflow = sumSink.overflow;
     bool foundHash = sumOk && PortUpdateFindSha256(sumSink.buffer, rel.assetName, expectedHex);
     free(sumSink.buffer);
     if (!sumOk) {
-        if (!CheckCancelled(NULL))
-            PortDiagEvent("updater checksum failed", error);
-        SetState(CheckCancelled(NULL) ? PORT_UPDATE_AVAILABLE : PORT_UPDATE_ERROR,
-                 CheckCancelled(NULL) ? "Download cancelled" : error);
+        const bool cancelled = CheckCancelled(NULL) != 0;
+        if (!cancelled)
+            PortDiagEvent("updater checksum failed", sumOverflow ? "checksum too large" : error);
+        SetState(cancelled ? PORT_UPDATE_AVAILABLE : PORT_UPDATE_ERROR,
+                 cancelled ? PortLocGet("upd.status.dl_cancelled")
+                           : (sumOverflow ? PortLocGet("upd.status.invalid_meta") : error));
         return;
     }
     if (!foundHash) {
-        SetState(PORT_UPDATE_ERROR, "Asset hash not in SHA256");
+        SetState(PORT_UPDATE_ERROR, PortLocGet("upd.status.hash_missing"));
         return;
     }
 
@@ -620,7 +850,7 @@ void RunInstall()
     uint32_t packageBytes = 0;
     const bool staged = StagedPackageMatches(finalPath, expectedHex, &packageBytes);
     if (CheckCancelled(NULL)) {
-        SetState(PORT_UPDATE_AVAILABLE, "Download cancelled");
+        SetState(PORT_UPDATE_AVAILABLE, PortLocGet("upd.status.dl_cancelled"));
         return;
     }
     if (staged)
@@ -628,42 +858,168 @@ void RunInstall()
     else if (!DownloadPackage(rel, expectedHex, tmpPath, &packageBytes))
         return;
 
-    SetState(PORT_UPDATE_INSTALLING, "Installing CIA...");
     if (!staged && !PortPersistReplace(tmpPath, finalPath, true)) {
         unlink(tmpPath);
-        SetState(PORT_UPDATE_ERROR, "CIA stage save failed");
+        SetState(PORT_UPDATE_ERROR, PortLocGet("upd.status.stage_failed"));
+        return;
+    }
+    // Lower-version track switches stay staged on SD for manual installation via FBI.
+    if (downgradeSwitch) {
+        PortDiagEvent("updater staged downgrade cia", finalPath);
+        LockState();
+        currentStatus.state = PORT_UPDATE_STAGED_CIA;
+        currentStatus.installResult = 0;
+        currentStatus.isDowngrade = true;
+        snprintf(currentStatus.detail, sizeof(currentStatus.detail),
+                 PortLocGet("upd.status.switch_staged_fmt"), rel.version);
+        snprintf(currentStatus.nextStep, sizeof(currentStatus.nextStep),
+                 PortLocGet("upd.status.fbi_downgrade_fmt"), rel.version);
+        UnlockState();
         return;
     }
     SetProgress(0, packageBytes);
     error[0] = '\0';
     uint32_t result = 0;
-    if (PortUpdateNetInstallCia(finalPath, OnCiaInstallProgress, CheckCancelled, NULL, &result, error,
+
+    PortUpdateBannerInstallFn hook = __atomic_load_n(&bannerInstallHook, __ATOMIC_ACQUIRE);
+#ifdef __3DS__
+    if (!hook)
+        hook = PortBannerDefaultUpdaterHook;
+#endif
+    bool deferredBanner = false;
+    if (hook) {
+        LockState();
+        recordedBannerPreset = -1;
+        recordedBannerDeferred = false;
+        const bool cancelledBeforeHook = __atomic_load_n(&cancelFlag, __ATOMIC_RELAXED) != 0;
+        if (!cancelledBeforeHook)
+            __atomic_store_n(&bannerBuildActive, 1, __ATOMIC_RELEASE);
+        UnlockState();
+        if (cancelledBeforeHook) {
+            SetState(PORT_UPDATE_AVAILABLE, PortLocGet("upd.status.install_cancelled"));
+            return;
+        }
+        PortUpdateBannerResult bannerRes =
+            hook(finalPath, rel.version, OnBannerInstallStage, OnCiaInstallProgress, CheckCancelled, NULL,
+                 &result, error, sizeof(error));
+        __atomic_store_n(&bannerBuildActive, 0, __ATOMIC_RELEASE);
+        if (bannerRes == PORT_UPDATE_BANNER_INSTALLED) {
+            unlink(finalPath);
+            PortDiagEvent("updater installed patched cia", rel.tag);
+            LockState();
+            if (recordedBannerPreset >= 0) {
+                pendingBannerPreset = recordedBannerPreset;
+                recordedBannerPreset = -1;
+            }
+            recordedBannerDeferred = false;
+            const bool cancelledLate = CheckInstallCancelled(NULL) != 0;
+            readyRestartAtMs = cancelledLate ? 0 : osGetTime();
+            currentStatus.state = PORT_UPDATE_READY_RESTART;
+            currentStatus.nextStep[0] = '\0';
+            currentStatus.installResult = 0;
+            currentStatus.isDowngrade = false;
+            snprintf(currentStatus.detail, sizeof(currentStatus.detail), "%s",
+                     cancelledLate ? PortLocGet("upd.status.installed_restart")
+                                   : PortLocGet("upd.status.installed_restarting"));
+            UnlockState();
+            return;
+        }
+        LockState();
+        recordedBannerPreset = -1;
+        deferredBanner = (bannerRes == PORT_UPDATE_BANNER_PASSTHROUGH && recordedBannerDeferred);
+        recordedBannerDeferred = false;
+        UnlockState();
+        if (bannerRes == PORT_UPDATE_BANNER_CANCELLED) {
+            SetState(PORT_UPDATE_AVAILABLE, PortLocGet("upd.status.install_cancelled"));
+            return;
+        }
+        if (bannerRes == PORT_UPDATE_BANNER_FAILED) {
+            const char *reason = error[0] ? error : PortLocGet("upd.status.banner_failed");
+            const bool lowerVersion = result == INSTALL_RESULT_LOWER_VERSION;
+            if (lowerVersion)
+                reason = PortLocGet("upd.err.higher_ver");
+            else if (result != 0 && MissingSdSpace(packageBytes) > 0)
+                reason = PortLocGet("upd.err.sd_full");
+            PortDiagEvent("updater patched cia install failed", reason);
+            if (lowerVersion)
+                unlink(finalPath);
+            else
+                PortDiagEvent("updater cia staged", finalPath);
+            LockState();
+            SetInstallFailed(reason, result, rel.version);
+            if (lowerVersion) {
+                currentStatus.state = PORT_UPDATE_ERROR;
+                snprintf(currentStatus.nextStep, sizeof(currentStatus.nextStep),
+                         PortLocGet("upd.next.lower_version"), rel.version);
+            }
+            UnlockState();
+            return;
+        }
+    }
+
+    LockState();
+    const bool cancelledBeforeInstall = __atomic_load_n(&cancelFlag, __ATOMIC_RELAXED) != 0;
+    if (!cancelledBeforeInstall) {
+        currentStatus.state = PORT_UPDATE_INSTALLING;
+        snprintf(currentStatus.detail, sizeof(currentStatus.detail), "%s", PortLocGet("upd.status.installing"));
+    }
+    UnlockState();
+    if (cancelledBeforeInstall) {
+        SetState(PORT_UPDATE_AVAILABLE, PortLocGet("upd.status.install_cancelled"));
+        return;
+    }
+    if (PortUpdateNetInstallCia(finalPath, OnCiaInstallProgress, CheckInstallCancelled, NULL, &result, error,
                                 sizeof(error)) == 0) {
         unlink(finalPath);
-        const bool cancelledLate = CheckCancelled(NULL) != 0;
+#ifdef __3DS__
+        if (deferredBanner) {
+            PortBannerState pending;
+            memset(&pending, 0, sizeof(pending));
+            pending.prompted = false;
+            pending.declined = false;
+            pending.wantedPreset = PORT_BANNER_PRESET_GROVE_STREET;
+            pending.appliedPreset = PORT_BANNER_PRESET_DEFAULT;
+            PortBannerSaveState(PortGameUserDirectory(), pending);
+        }
+#else
+        (void)deferredBanner;
+#endif
         PortDiagEvent("updater installed cia", rel.tag);
         LockState();
+        const bool cancelledLate = CheckInstallCancelled(NULL) != 0;
         readyRestartAtMs = cancelledLate ? 0 : osGetTime();
         currentStatus.state = PORT_UPDATE_READY_RESTART;
+        currentStatus.nextStep[0] = '\0';
+        currentStatus.installResult = 0;
+        currentStatus.isDowngrade = false;
         snprintf(currentStatus.detail, sizeof(currentStatus.detail), "%s",
-                 cancelledLate ? "Update installed - restart to apply" : "Update installed - restarting...");
+                 cancelledLate ? PortLocGet("upd.status.installed_restart")
+                               : PortLocGet("upd.status.installed_restarting"));
         UnlockState();
         return;
     }
-    if (CheckCancelled(NULL)) {
-        unlink(finalPath);
-        SetState(PORT_UPDATE_AVAILABLE, "Install cancelled");
+    if (result == 0 && strcmp(error, "CANCELLED") == 0) {
+        SetState(PORT_UPDATE_AVAILABLE, PortLocGet("upd.status.install_cancelled"));
         return;
     }
-    const char *reason = error[0] ? error : "unknown error";
-    if (result == INSTALL_RESULT_LOWER_VERSION)
-        reason = "higher version installed";
+    const char *reason = error[0] ? error : PortLocGet("upd.err.unknown");
+    const bool lowerVersion = result == INSTALL_RESULT_LOWER_VERSION;
+    if (lowerVersion)
+        reason = PortLocGet("upd.err.higher_ver");
     else if (result != 0 && MissingSdSpace(packageBytes) > 0)
-        reason = "the SD card is full";
+        reason = PortLocGet("upd.err.sd_full");
     PortDiagEvent("updater cia install failed", reason);
-    PortDiagEvent("updater cia staged", finalPath);
+    if (lowerVersion)
+        unlink(finalPath);
+    else
+        PortDiagEvent("updater cia staged", finalPath);
     LockState();
     SetInstallFailed(reason, result, rel.version);
+    if (lowerVersion) {
+        currentStatus.state = PORT_UPDATE_ERROR;
+        snprintf(currentStatus.nextStep, sizeof(currentStatus.nextStep),
+                 PortLocGet("upd.next.lower_version"), rel.version);
+    }
     UnlockState();
 }
 
@@ -672,11 +1028,16 @@ void WorkerEntry(void *)
     // Wait until the creator captures workerHandle and applies install APT locks.
     LightLock_Lock(&workerGate);
     LightLock_Unlock(&workerGate);
-    if (activeAction == ACTION_CHECK_BG)
-        RunCheck(true);
-    else if (activeAction == ACTION_CHECK_MANUAL)
-        RunCheck(false);
-    else if (activeAction == ACTION_INSTALL)
+    LockState();
+    const WorkerAction action = activeAction;
+    const PortUpdateChannel channel = workerChannel;
+    const uint32_t checkGen = workerCheckGen;
+    UnlockState();
+    if (action == ACTION_CHECK_BG)
+        RunCheck(true, channel, checkGen);
+    else if (action == ACTION_CHECK_MANUAL)
+        RunCheck(false, channel, checkGen);
+    else if (action == ACTION_INSTALL)
         RunInstall();
     PortMemoryWorkerStackLeave(&workerWatermark);
     __atomic_store_n(&workerDone, 1, __ATOMIC_RELEASE);
@@ -684,19 +1045,32 @@ void WorkerEntry(void *)
 
 bool StartWorker(WorkerAction action)
 {
-    ReapWorkerIfDone();
+#ifdef GTASA_3DS_SEPARATE_ROOT
+    // Releases carry the standard title, so installing one would replace that title.
+    if (action != ACTION_NONE) {
+        SetState(PORT_UPDATE_IDLE, "Updates are off in this build");
+        return false;
+    }
+#endif
+    ReapWorkerIfDone(false);
     if (__atomic_load_n(&workerRunning, __ATOMIC_ACQUIRE))
         return false;
     if (!PortMemoryWorkerStackAlloc(UPDATER_STACK_SIZE)) {
-        SetState(PORT_UPDATE_ERROR, "Worker stack budget full");
+        SetState(PORT_UPDATE_ERROR, PortLocGet("upd.status.worker_stack"));
         return false;
     }
     workerStackReserved = true;
-    activeAction = action;
     LockState();
+    activeAction = action;
+    workerChannel = currentStatus.channel;
+    workerCheckGen = checkGeneration;
+    pendingManualCheck = false;
     readyRestartAtMs = 0;
     UnlockState();
     __atomic_store_n(&cancelFlag, 0, __ATOMIC_RELEASE);
+    __atomic_store_n(&userCancelFlag, 0, __ATOMIC_RELEASE);
+    __atomic_store_n(&cancelFromSuspend, 0, __ATOMIC_RELEASE);
+    __atomic_store_n(&bannerBuildActive, 0, __ATOMIC_RELEASE);
     __atomic_store_n(&workerDone, 0, __ATOMIC_RELEASE);
     __atomic_store_n(&workerRunning, 1, __ATOMIC_RELEASE);
 
@@ -717,7 +1091,7 @@ bool StartWorker(WorkerAction action)
         PortMemoryWorkerStackFree(UPDATER_STACK_SIZE);
         workerStackReserved = false;
         __atomic_store_n(&workerRunning, 0, __ATOMIC_RELEASE);
-        SetState(PORT_UPDATE_ERROR, "Cannot start worker");
+        SetState(PORT_UPDATE_ERROR, PortLocGet("upd.status.worker_start"));
         return false;
     }
     return true;
@@ -761,13 +1135,13 @@ void LoadTestMock()
         snprintf(currentStatus.assetName, sizeof(currentStatus.assetName), "%s", pkg);
         currentStatus.bytesDone = 0;
         currentStatus.bytesTotal = 6186598;
-        snprintf(currentStatus.detail, sizeof(currentStatus.detail), "Release v%s ready", v);
+        snprintf(currentStatus.detail, sizeof(currentStatus.detail), PortLocGet("upd.status.ready_fmt"), v);
         snprintf(currentStatus.releaseNotes, sizeof(currentStatus.releaseNotes),
                  "- Master Shadows toggle in Advanced Effects.\n"
                  "- Skip initial title banner after update restart.\n"
                  "- Granular Circle Pad and C-Stick tuning.");
         if (mockStaged)
-            SetInstallFailed("installer does not answer", INSTALL_RESULT_LOWER_VERSION, v);
+            SetInstallFailed("installer does not answer", 0xD8A08004u, v);
     } else if (strcasecmp(mode, "downloading") == 0) {
         const char *v = (count >= 2 && strcasecmp(ver, "open") != 0 && strcasecmp(ver, "branded") != 0) ? ver : "0.2.0";
         unsigned pct = (count >= 3 && strcasecmp(arg3, "open") != 0 && strcasecmp(arg3, "branded") != 0)
@@ -781,20 +1155,20 @@ void LoadTestMock()
         snprintf(currentStatus.assetName, sizeof(currentStatus.assetName), "%s", pkg);
         currentStatus.bytesTotal = 6186598;
         currentStatus.bytesDone = (uint32_t)((uint64_t)currentStatus.bytesTotal * pct / 100u);
-        snprintf(currentStatus.detail, sizeof(currentStatus.detail), "Downloading %s", pkg);
+        snprintf(currentStatus.detail, sizeof(currentStatus.detail), PortLocGet("upd.status.downloading_fmt"), pkg);
     } else if (strcasecmp(mode, "ready") == 0) {
         const char *v = (count >= 2 && strcasecmp(ver, "open") != 0 && strcasecmp(ver, "branded") != 0) ? ver : "0.2.0";
         currentStatus.state = PORT_UPDATE_READY_RESTART;
         snprintf(currentStatus.latestVersion, sizeof(currentStatus.latestVersion), "%s", v);
         snprintf(currentStatus.releaseTag, sizeof(currentStatus.releaseTag), "v%s", v);
-        snprintf(currentStatus.detail, sizeof(currentStatus.detail), "CIA installed - restart now");
+        snprintf(currentStatus.detail, sizeof(currentStatus.detail), "%s", PortLocGet("upd.status.installed_now"));
     } else if (strcasecmp(mode, "uptodate") == 0) {
         currentStatus.state = PORT_UPDATE_UP_TO_DATE;
         snprintf(currentStatus.latestVersion, sizeof(currentStatus.latestVersion), "%s", GTASA_3DS_VERSION);
-        snprintf(currentStatus.detail, sizeof(currentStatus.detail), "Already on latest version");
+        snprintf(currentStatus.detail, sizeof(currentStatus.detail), "%s", PortLocGet("upd.status.up_to_date"));
     } else if (strcasecmp(mode, "error") == 0) {
         currentStatus.state = PORT_UPDATE_ERROR;
-        snprintf(currentStatus.detail, sizeof(currentStatus.detail), "No Wi-Fi connection");
+        snprintf(currentStatus.detail, sizeof(currentStatus.detail), "%s", PortLocGet("upd.status.no_wifi"));
     }
     UnlockState();
     PortDiagEvent("test switch", "update mock");
@@ -803,11 +1177,33 @@ void LoadTestMock()
 
 }  // namespace
 
+extern "C" void PortUpdateSetBannerInstallHook(PortUpdateBannerInstallFn hook)
+{
+    __atomic_store_n(&bannerInstallHook, hook, __ATOMIC_RELEASE);
+}
+
+extern "C" void PortUpdateRecordAppliedBannerPreset(int preset)
+{
+    if (!stateInitialized)
+        return;
+    LockState();
+    recordedBannerPreset = preset;
+    UnlockState();
+}
+
+extern "C" void PortUpdateRecordDeferredBanner()
+{
+    if (!stateInitialized)
+        return;
+    LockState();
+    recordedBannerDeferred = true;
+    UnlockState();
+}
+
 extern "C" void PortUpdateInit(int argc, char **argv, bool installedCia)
 {
     (void)argc;
     (void)argv;
-    (void)installedCia;
     if (!stateInitialized) {
         LightLock_Init(&stateLock);
         LightLock_Init(&workerGate);
@@ -816,15 +1212,26 @@ extern "C" void PortUpdateInit(int argc, char **argv, bool installedCia)
     LockState();
     memset(&currentStatus, 0, sizeof(currentStatus));
     memset(&currentRelease, 0, sizeof(currentRelease));
+    currentReleaseIsDowngrade = false;
     currentStatus.state = PORT_UPDATE_IDLE;
-    currentStatus.isCia = true;
+    currentStatus.channel = PORT_UPDATE_CHANNEL_STABLE;
+    currentStatus.isCia = installedCia;
     currentStatus.customBranding = (GTASA_3DS_CUSTOM_BRANDING != 0);
     snprintf(currentStatus.currentVersion, sizeof(currentStatus.currentVersion), "%s", GTASA_3DS_VERSION);
     UnlockState();
 
+    LockState();
     backgroundCheckStarted = false;
-    restartPending = false;
+    checkGeneration = 0;
+    workerChannel = PORT_UPDATE_CHANNEL_STABLE;
+    workerCheckGen = 0;
+    pendingManualCheck = false;
+    recordedBannerPreset = -1;
+    pendingBannerPreset = -1;
+    recordedBannerDeferred = false;
     readyRestartAtMs = 0;
+    UnlockState();
+    restartPending = false;
     skipInitialBanner = PortUpdateConsumeRestartSkipMarker(PortGameUserDirectory());
     if (skipInitialBanner)
         PortDiagEvent("updater", "skip initial banner");
@@ -835,15 +1242,76 @@ extern "C" void PortUpdateInit(int argc, char **argv, bool installedCia)
 #endif
 }
 
-extern "C" void PortUpdateStartBackgroundCheck()
+extern "C" PortUpdateChannel PortUpdateGetChannel()
 {
-    if (!stateInitialized || backgroundCheckStarted)
+    if (!stateInitialized)
+        return PORT_UPDATE_CHANNEL_STABLE;
+    LockState();
+    const PortUpdateChannel channel = currentStatus.channel;
+    UnlockState();
+    return channel;
+}
+
+extern "C" void PortUpdateSetChannel(PortUpdateChannel channel)
+{
+#ifdef GTASA_3DS_SEPARATE_ROOT
+    (void)channel;
+    return;
+#endif
+    if (!stateInitialized)
         return;
 #ifdef GTASA_3DS_TEST_HARNESS
     if (mockActive)
         return;
 #endif
-    backgroundCheckStarted = true;
+    ReapWorkerIfDone(false);
+    const PortUpdateChannel clean = ClampChannel(channel);
+    bool cancelCheck = false;
+    LockState();
+    const PortUpdateState state = currentStatus.state;
+    const bool running = __atomic_load_n(&workerRunning, __ATOMIC_ACQUIRE) != 0;
+    const bool locked = state == PORT_UPDATE_DOWNLOADING || state == PORT_UPDATE_VERIFYING ||
+                        state == PORT_UPDATE_INSTALLING || state == PORT_UPDATE_READY_RESTART ||
+                        __atomic_load_n(&bannerBuildActive, __ATOMIC_ACQUIRE) != 0 ||
+                        (running && activeAction == ACTION_INSTALL);
+    if (locked || currentStatus.channel == clean) {
+        UnlockState();
+        return;
+    }
+    cancelCheck = state == PORT_UPDATE_CHECKING || running;
+    checkGeneration++;
+    pendingManualCheck = false;
+    currentStatus.channel = clean;
+    currentStatus.state = PORT_UPDATE_IDLE;
+    currentStatus.detail[0] = '\0';
+    ClearReleaseMetadataLocked();
+    if (cancelCheck) {
+        __atomic_store_n(&userCancelFlag, 1, __ATOMIC_RELEASE);
+        __atomic_store_n(&cancelFlag, 1, __ATOMIC_RELEASE);
+    }
+    UnlockState();
+    if (cancelCheck)
+        CancelWorker(false);
+}
+
+extern "C" void PortUpdateStartBackgroundCheck()
+{
+    if (!stateInitialized)
+        return;
+#ifdef GTASA_3DS_TEST_HARNESS
+    if (mockActive)
+        return;
+#endif
+    ReapWorkerIfDone();
+    if (__atomic_load_n(&workerRunning, __ATOMIC_ACQUIRE))
+        return;
+    LockState();
+    const bool alreadyStarted = backgroundCheckStarted;
+    if (!alreadyStarted)
+        backgroundCheckStarted = true;
+    UnlockState();
+    if (alreadyStarted)
+        return;
     StartWorker(ACTION_CHECK_BG);
 }
 
@@ -855,7 +1323,34 @@ extern "C" void PortUpdateCheckNow()
     if (mockActive)
         return;
 #endif
+    ReapWorkerIfDone(false);
+    bool deferBehindCheck = false;
+    LockState();
     backgroundCheckStarted = true;
+    const bool running = __atomic_load_n(&workerRunning, __ATOMIC_ACQUIRE) != 0;
+    if (running && activeAction != ACTION_INSTALL) {
+        pendingManualCheck = true;
+        checkGeneration++;
+        currentStatus.state = PORT_UPDATE_CHECKING;
+        snprintf(currentStatus.detail, sizeof(currentStatus.detail), "%s", PortLocGet("upd.status.contacting"));
+        __atomic_store_n(&userCancelFlag, 1, __ATOMIC_RELEASE);
+        __atomic_store_n(&cancelFlag, 1, __ATOMIC_RELEASE);
+        deferBehindCheck = true;
+    }
+    UnlockState();
+    if (deferBehindCheck) {
+        CancelWorker(false);
+        bool startNow = false;
+        LockState();
+        if (!__atomic_load_n(&workerRunning, __ATOMIC_ACQUIRE) && pendingManualCheck) {
+            pendingManualCheck = false;
+            startNow = true;
+        }
+        UnlockState();
+        if (startNow)
+            StartWorker(ACTION_CHECK_MANUAL);
+        return;
+    }
     StartWorker(ACTION_CHECK_MANUAL);
 }
 
@@ -874,13 +1369,15 @@ extern "C" void PortUpdateCancel()
 {
     if (!stateInitialized)
         return;
-    __atomic_store_n(&cancelFlag, 1, __ATOMIC_RELEASE);
     LockState();
+    pendingManualCheck = false;
+    __atomic_store_n(&userCancelFlag, 1, __ATOMIC_RELEASE);
+    __atomic_store_n(&cancelFlag, 1, __ATOMIC_RELEASE);
     readyRestartAtMs = 0;
     if (currentStatus.state == PORT_UPDATE_READY_RESTART)
-        snprintf(currentStatus.detail, sizeof(currentStatus.detail), "Update installed - restart to apply");
+        snprintf(currentStatus.detail, sizeof(currentStatus.detail), "%s", PortLocGet("upd.status.installed_restart"));
     UnlockState();
-    ReapWorkerIfDone();
+    ReapWorkerIfDone(false);
 }
 
 // Reap finished updater workers so APT locks and worker threads release outside the screen.
@@ -889,24 +1386,44 @@ extern "C" void PortUpdatePoll()
     if (!stateInitialized)
         return;
     ReapWorkerIfDone();
+    FlushPendingBannerPreset();
 }
 
 extern "C" void PortUpdateShutdown()
 {
     if (!stateInitialized)
         return;
+    LockState();
+    pendingManualCheck = false;
+    UnlockState();
     CancelWorker(true);
-    ReleaseInstallAptLock();
+    if (!__atomic_load_n(&workerRunning, __ATOMIC_ACQUIRE))
+        ReleaseInstallAptLock();
+    FlushPendingBannerPreset();
 }
 
-// Cancel any active updater worker with a bounded wait so suspend never stalls.
+// Cancel active updater work; wait for an in-flight package install to finish.
 void PortUpdateSuspend()
 {
     if (!stateInitialized)
         return;
-    if (!workerThread && !__atomic_load_n(&workerRunning, __ATOMIC_ACQUIRE))
+    LockState();
+    pendingManualCheck = false;
+    UnlockState();
+    if (!workerThread && !__atomic_load_n(&workerRunning, __ATOMIC_ACQUIRE)) {
+#ifdef __3DS__
+        FlushPendingBannerPreset();
+#endif
         return;
-    CancelWorker(false);
+    }
+    LockState();
+    if (__atomic_load_n(&userCancelFlag, __ATOMIC_ACQUIRE) == 0)
+        __atomic_store_n(&cancelFromSuspend, 1, __ATOMIC_RELEASE);
+    UnlockState();
+    CancelWorker(true);
+#ifdef __3DS__
+    FlushPendingBannerPreset();
+#endif
 }
 
 extern "C" void PortUpdateGetStatus(PortUpdateStatus *out)
@@ -915,7 +1432,7 @@ extern "C" void PortUpdateGetStatus(PortUpdateStatus *out)
         return;
     if (!stateInitialized) {
         memset(out, 0, sizeof(*out));
-        out->isCia = true;
+        out->isCia = false;
         out->customBranding = (GTASA_3DS_CUSTOM_BRANDING != 0);
         return;
     }
@@ -936,7 +1453,7 @@ extern "C" bool PortUpdateHasAvailable()
         return false;
     ReapWorkerIfDone();
     LockState();
-    bool avail = currentStatus.state == PORT_UPDATE_AVAILABLE;
+    bool avail = PortUpdateShowsMainMenuEntry(currentStatus.state);
     UnlockState();
     return avail;
 }
@@ -962,6 +1479,7 @@ extern "C" bool PortUpdateAutoRestartReady()
         return false;
 #endif
     ReapWorkerIfDone();
+    FlushPendingBannerPreset();
     LockState();
     const bool ready = currentStatus.state == PORT_UPDATE_READY_RESTART &&
                        PortUpdateAutoRestartElapsed(readyRestartAtMs, osGetTime(), AUTO_RESTART_DELAY_MS);
@@ -971,7 +1489,13 @@ extern "C" bool PortUpdateAutoRestartReady()
 
 extern "C" void PortUpdateRequestRestart()
 {
+    FlushPendingBannerPreset();
     restartPending = true;
+    PortUpdateWriteRestartSkipMarker(PortGameUserDirectory());
+}
+
+extern "C" void PortUpdateMarkRestartSkip()
+{
     PortUpdateWriteRestartSkipMarker(PortGameUserDirectory());
 }
 

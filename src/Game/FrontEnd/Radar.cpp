@@ -54,6 +54,20 @@
 #include "radar_tiles_3ds.h"
 #include "radar_upscale_3ds.h"
 #include "render_hooks_3ds.h"
+#include "ui_typography_3ds.h"
+
+static float s_legendMaxIconH = 0.0f;
+static float s_legendMaxRightX = 0.0f;
+static float s_legendScaleX = 0.0f;
+static float s_legendScaleY = 0.0f;
+
+void PortRadarSetLegendLayout(float maxIconH, float maxRightX, float scaleX, float scaleY)
+{
+    s_legendMaxIconH = maxIconH;
+    s_legendMaxRightX = maxRightX;
+    s_legendScaleX = scaleX;
+    s_legendScaleY = scaleY;
+}
 #endif
 
 // The numbers left bare in this file (#4452) are Android's literals too: CRGBA colours and full alphas (255), the
@@ -630,7 +644,17 @@ CSprite2d CRadar::RadarBlipSprites[MAX_RADAR_SPRITE_BLIPS];
 // the radar's size and position are given for a 640 x 448 screen (SCALE_HUD_X and SCALE_HUD_Y)
 // MAP_SCREEN_X: a place on the menu's map screen, laid out on PC's stretched 640 wide screen as the menus are, which
 // drawMenu's transform draws as a 4:3 screen in the middle (#5554)
+#ifdef PLATFORM_3DS
+static inline float MapScreenX(float x)
+{
+    if (FrontEndMenuManager.InOptionsMenu)
+        return (float)RsGlobal.screenWidth * 0.5f + (x - MAP_CENTRE_X) * HUD_MULT_Y;
+    return x * HUD_STRETCH_X;
+}
+#define MAP_SCREEN_X(x) MapScreenX(x)
+#else
 #define MAP_SCREEN_X(x) ((x) * HUD_STRETCH_X)
+#endif
 // Maths.h's DEGTORAD: libGTASA's rows 1169:38 and 1325:98 put the multiply and the divide in one column (was written
 // out, `x * PI / 180.0f`)
 
@@ -1020,16 +1044,48 @@ void CRadar::DrawLegend(Int32 x_position, Int32 y_position, Int32 legend_list_nu
     }
 
     if (pText)
-        CFont::PrintString(x_position + HUD_MULT_X * RADAR_LEGEND_TEXT_OFFSET_X,
-                           y_position + HUD_MULT_Y * RADAR_LEGEND_TEXT_OFFSET_Y, pText);
+    {
+        const float textX = x_position + HUD_MULT_X * RADAR_LEGEND_TEXT_OFFSET_X;
+        const float textY = y_position + HUD_MULT_Y * RADAR_LEGEND_TEXT_OFFSET_Y;
+#ifdef PLATFORM_3DS
+        const float maxW = s_legendMaxRightX - textX;
+        const bool fitScale = s_legendScaleX > 0.0f && s_legendScaleY > 0.0f && maxW > 1.0f;
+        const float savedWrapX = CFont::GetDetails().WrapEnd;
+        if (fitScale)
+        {
+            float fitSx = s_legendScaleX;
+            float fitSy = s_legendScaleY;
+            const float fitW = maxW > 2.0f ? maxW - 1.0f : maxW;
+            PortUiFitScaleUniform(fitW, CFont::GetStringWidth(pText, true, false), &fitSx, &fitSy);
+            CFont::SetScale(fitSx, fitSy);
+            CFont::SetWrapx((float)RsGlobal.screenWidth);
+        }
+        CFont::PrintString(textX, textY, pText);
+        if (fitScale)
+        {
+            CFont::SetWrapx(savedWrapX);
+            CFont::SetScale(s_legendScaleX, s_legendScaleY);
+        }
+#else
+        CFont::PrintString(textX, textY, pText);
+#endif
+    }
 
     if (legend_list_num >= 0)
     {
         // square on the screen: PC's height was HUD_MULT_X's too, narrowed with x in the 4:3 box (#5675)
-        RadarBlipSprites[legend_list_num].Draw(
-            CRect(x_position, y_position, x_position + HUD_MULT_X * RADAR_LEGEND_ICON_SIZE,
-                  y_position + CSprite2d::SquareHeight(HUD_MULT_X * RADAR_LEGEND_ICON_SIZE)),
-            CRGBA(255, 255, 255, 255));
+        float iconW = HUD_MULT_X * RADAR_LEGEND_ICON_SIZE;
+        float iconH = CSprite2d::SquareHeight(iconW);
+#ifdef PLATFORM_3DS
+        if (s_legendMaxIconH > 0.0f && iconH > s_legendMaxIconH)
+        {
+            const float scale = s_legendMaxIconH / iconH;
+            iconW *= scale;
+            iconH = s_legendMaxIconH;
+        }
+#endif
+        RadarBlipSprites[legend_list_num].Draw(CRect(x_position, y_position, x_position + iconW, y_position + iconH),
+                                               CRGBA(255, 255, 255, 255));
     }
     else
     {
@@ -1051,6 +1107,70 @@ void CRadar::DrawLegend(Int32 x_position, Int32 y_position, Int32 legend_list_nu
         // the triangles reach 7 (outline) or 5 (colour) up or down and to the sides, the outline's base 6 the other
         // way, and the squares are 5 and 4 each way. ShowRadarTraceWithHeight draws the same shapes from the blip's
         // size: outline Size + 3 (base Size + 2), colour Size + 1, squares Size + 1 and Size
+#ifdef PLATFORM_3DS
+        float arrowScale = 1.0f;
+        float centerOffY = HUD_MULT_Y * (RADAR_LEGEND_ICON_SIZE / 2);
+        if (s_legendMaxIconH > 0.0f)
+        {
+            const float fullArrowH = 14.0f * HUD_MULT_Y;
+            if (fullArrowH > s_legendMaxIconH)
+                arrowScale = s_legendMaxIconH / fullArrowH;
+            if (s_legendMaxIconH * 0.5f < centerOffY)
+                centerOffY = s_legendMaxIconH * 0.5f;
+        }
+        const float ax = HUD_MULT_X * arrowScale;
+        const float ay = HUD_MULT_Y * arrowScale;
+        x_position = x_position + HUD_MULT_X * (RADAR_LEGEND_ICON_SIZE / 2);
+        y_position = y_position + centerOffY;
+
+        switch (WhichToDisplay)
+        {
+        case BLIP_HEIGHER_THAN_PLAYER:
+            CSprite2d::Draw2DPolygon(x_position + ax * 7.0f,
+                                     y_position + ay * 6.0f,
+                                     x_position - ax * 7.0f,
+                                     y_position + ay * 6.0f, x_position,
+                                     y_position - ay * 7.0f, x_position,
+                                     y_position - ay * 7.0f,
+                                     CRGBA(0, 0, 0, 255));
+            CSprite2d::Draw2DPolygon(x_position + ax * 5.0f,
+                                     y_position + ay * 5.0f,
+                                     x_position - ax * 5.0f,
+                                     y_position + ay * 5.0f, x_position,
+                                     y_position - ay * 5.0f, x_position,
+                                     y_position - ay * 5.0f,
+                                     thisBlipColour);
+            break;
+        case BLIP_LOWER_THAN_PLAYER:
+            CSprite2d::Draw2DPolygon(x_position, y_position + ay * 7.0f,
+                                     x_position, y_position + ay * 7.0f,
+                                     x_position + ax * 7.0f,
+                                     y_position + ay * -6.0f,
+                                     x_position - ax * 7.0f,
+                                     y_position + ay * -6.0f,
+                                     CRGBA(0, 0, 0, 255));
+            CSprite2d::Draw2DPolygon(x_position, y_position + ay * 5.0f,
+                                     x_position, y_position + ay * 5.0f,
+                                     x_position + ax * 5.0f,
+                                     y_position - ay * 5.0f,
+                                     x_position - ax * 5.0f,
+                                     y_position - ay * 5.0f,
+                                     thisBlipColour);
+            break;
+        case BLIP_LEVEL_TO_PLAYER:
+            CSprite2d::DrawRect(CRect(x_position - ax * 5.0f,
+                                      y_position - ay * 5.0f,
+                                      x_position + ax * 5.0f,
+                                      y_position + ay * 5.0f),
+                                CRGBA(0, 0, 0, 255));
+            CSprite2d::DrawRect(CRect(x_position - ax * 4.0f,
+                                      y_position - ay * 4.0f,
+                                      x_position + ax * 4.0f,
+                                      y_position + ay * 4.0f),
+                                thisBlipColour);
+            break;
+        }
+#else
         x_position = x_position + HUD_MULT_X * (RADAR_LEGEND_ICON_SIZE / 2);
         y_position = y_position + HUD_MULT_Y * (RADAR_LEGEND_ICON_SIZE / 2);
 
@@ -1101,6 +1221,7 @@ void CRadar::DrawLegend(Int32 x_position, Int32 y_position, Int32 legend_list_nu
                                 thisBlipColour);
             break;
         }
+#endif
     }
 }
 

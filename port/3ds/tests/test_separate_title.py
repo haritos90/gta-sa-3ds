@@ -1,0 +1,60 @@
+#!/usr/bin/env python3
+"""Checks the title of a build with its own card folder against the standard one."""
+
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import unittest
+
+PORT = Path(__file__).resolve().parents[1]
+CHECK = PORT / "tools" / "separate-title.cmake"
+LISTS = (PORT / "CMakeLists.txt").read_text(encoding="utf-8")
+STANDARD = dict(re.findall(r'set\((GTASA_CIA_[A-Z_]+) "?([^")]+)"?\)', LISTS))
+
+
+@unittest.skipUnless(shutil.which("cmake"), "needs cmake")
+class SeparateTitleTest(unittest.TestCase):
+    def check(self, root="", title="", name=""):
+        values = {"GTASA_3DS_ROOT": root, "GTASA_3DS_TITLE_ID": title, "GTASA_3DS_TITLE_NAME": name,
+                  **{key: STANDARD[key] for key in ("GTASA_CIA_UNIQUE_ID", "GTASA_CIA_NAME")}}
+        ran = subprocess.run(["cmake", *(f"-D{key}={value}" for key, value in values.items()), "-P", str(CHECK)],
+                             capture_output=True, text=True, check=False)
+        return ran.returncode == 0, re.sub(r"\s+", " ", ran.stdout + ran.stderr)
+
+    def refused(self, text, **values):
+        done, output = self.check(**values)
+        self.assertFalse(done, values)
+        self.assertIn(text, output)
+
+    def test_the_standard_title_is_fixed_and_says_nothing(self):
+        self.assertEqual({key: STANDARD[key] for key in ("GTASA_CIA_UNIQUE_ID", "GTASA_CIA_PRODUCT_CODE",
+                                                         "GTASA_CIA_PROCESS_NAME", "GTASA_CIA_NAME")},
+                         {"GTASA_CIA_UNIQUE_ID": "0xF8A5A", "GTASA_CIA_PRODUCT_CODE": "CTR-P-SA3D",
+                          "GTASA_CIA_PROCESS_NAME": "GTASA3DS", "GTASA_CIA_NAME": "GTA San Andreas"})
+        self.assertEqual(self.check(), (True, ""))
+
+    def test_a_folder_of_its_own_brings_its_own_title(self):
+        for root, title, name in (("/3ds/salt2", "000400000F8A5B00", "GTA SA test title"),
+                                  ("/3ds/salab", "000400000F8A5C00", "GTA SA PC data test")):
+            done, output = self.check(root, title, name)
+            self.assertTrue(done, output)
+            self.assertIn(f"3DS title: {title} '{name}' in {root}", output)
+
+    def test_values_that_touch_the_standard_title_are_refused(self):
+        own = {"root": "/3ds/salab", "title": "000400000F8A5C00", "name": "GTA SA PC data test"}
+        self.refused("belong to a build with its own GTASA_3DS_ROOT", title=own["title"])
+        self.refused("belong to a build with its own GTASA_3DS_ROOT", name=own["name"])
+        self.refused("names the standard folder", **{**own, "root": "/3ds/gtasa"})
+        self.refused("is the standard title's", **{**own, "title": "000400000F8A5A00"})
+        self.refused("must tell the title apart", **{**own, "name": "GTA San Andreas"})
+        self.refused("must tell the title apart", **{**own, "name": ""})
+        for title in ("", "000400000F8A5C0", "000400000f8a5c00", "0004000E0F8A5C00", "000400000F8A5C01"):
+            self.refused("must be a title id like", **{**own, "title": title})
+        for root in ("/3ds/SaLab", "/3ds/", "/salab", "/3ds/salab/user"):
+            self.refused("must be a folder like", **{**own, "root": root})
+        self.refused("must be at most 10 characters", **{**own, "root": "/3ds/salab2"})
+
+
+if __name__ == "__main__":
+    unittest.main()

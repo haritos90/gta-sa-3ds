@@ -31,6 +31,8 @@ static_assert(SAVE_FILE_NAME_LENGTH == PORT_SAVE_SLOT_MAX_NAME_LEN, "save slot c
 static_assert(SAVE_SLOT_DATE_LENGTH == PORT_SAVE_SLOT_MAX_DATE_LEN, "save slot cache date size mismatch");
 // A slot of the last listing may hold a save that could not be read.
 static bool s_slotUnread;
+// Run backup recovery on the first listing and after any failed save.
+static bool s_recoveryPending = true;
 
 // Returns false only for a slot without a file; a failed answer leaves size and time at zero.
 static bool SlotFileMayExist(const char *pFileName, struct stat *pStat)
@@ -74,6 +76,9 @@ Int8 C_PcSave::SaveSlot(int8 SlotNum)
     if (CGenericGameStorage::GenericSave(0))
         return NO_ERR_SUCCESS;
 
+#ifdef PLATFORM_3DS
+    s_recoveryPending = true;
+#endif
     return SAVE_NOT_SUCCESS_WRITE_ERR;
 }
 
@@ -140,7 +145,13 @@ void C_PcSave::PopulateSlotInfo()
 
 #ifdef PLATFORM_3DS
     bool recoveredUserFiles = false;
-    s_slotUnread = false;
+    if (s_recoveryPending)
+    {
+        recoveredUserFiles = true;
+        if (PortPersistRecoverUserFiles())
+            s_recoveryPending = false;
+    }
+    s_slotUnread = s_recoveryPending;
 #endif
     for (SlotIndex = 0; SlotIndex < NUM_SAVE_SLOTS; SlotIndex++)
     {
@@ -153,11 +164,26 @@ void C_PcSave::PopulateSlotInfo()
         {
             // Recover stranded .bak files if an earlier save failed between renames.
             recoveredUserFiles = true;
-            PortPersistRecoverUserFiles();
+            if (!PortPersistRecoverUserFiles())
+            {
+                s_recoveryPending = true;
+                s_slotUnread = true;
+            }
             slotExists = SlotFileMayExist(FileToOpen, &slotStat);
         }
         if (!slotExists)
         {
+            char slotPath[MAX_PATH];
+            snprintf(slotPath, sizeof(slotPath), "%s/GTASAsf%d.b", PortGameUserDirectory(), SlotIndex + 1);
+            if (PortPersistOnlyBackup(slotPath))
+            {
+                // Keep stranded backups unreadable instead of offering the slot as free.
+                *CGenericGameStorage::GetSlotPC(SlotIndex) = SLOT_FILLED;
+                s_recoveryPending = true;
+                s_slotUnread = true;
+                PortSaveSlotCacheInvalidate(&s_slotCache, SlotIndex);
+                continue;
+            }
             *CGenericGameStorage::GetSlotPC(SlotIndex) = SLOT_FREE;
             CGenericGameStorage::GetSlotFileNamePC(SlotIndex)[0] = 0;
             CGenericGameStorage::ms_SlotSaveDate[SlotIndex][0] = 0;

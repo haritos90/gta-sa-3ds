@@ -442,6 +442,12 @@ const UserSettingsKey UserSettingsKeys[] = {
     {"Game", "StreamingBufferKB",
      "Kilobytes of the buffer the world's models are read into, 0 (the default: PC's, as big as the largest file) to"
      " 65536; never less than the largest file"},
+#ifdef PLATFORM_3DS
+    {"Port", "BannerPreset",
+     "HOME Menu banner preset: 0 default (the default), 1 Grove Street"},
+    {"Port", "UpdateChannel",
+     "Update track: 0 stable (the default), 1 unstable"},
+#endif
     {"Port", "RendererNote", NULL},
     {"Port", "RendererStarting", NULL},
     {"Port", "CrashReportShown", NULL},
@@ -1222,6 +1228,10 @@ const NamedKey NamedKeys[] = {
     // #5712: streaming.cpp's STREAMING_BUFFER_MOST_KB; 0 is PC's size, from the largest file
     {"ShowMissingAssets", "Game", "ShowMissingAssets", false, NamedKey::BOOL, 0, 1, "1"},  // #5711, #5712
     {"StreamingBufferKB", "Game", "StreamingBufferKB", false, NamedKey::NUMBER, 0, 65536, "0"},
+#ifdef PLATFORM_3DS
+    {"BannerPreset", "Port", "BannerPreset", false, NamedKey::NUMBER, 0, 1, "0"},
+    {"UpdateChannel", "Port", "UpdateChannel", false, NamedKey::NUMBER, 0, 1, "0"},
+#endif
     {"RendererNote", "Port", "RendererNote", false, NamedKey::TEXT, 0, 0, NULL},
     {"RendererStarting", "Port", "RendererStarting", false, NamedKey::TEXT, 0, 0, NULL},
     {"CrashReportShown", "Port", "CrashReportShown", false, NamedKey::TEXT, 0, 0, NULL},

@@ -102,6 +102,7 @@ enum PortBottomMenuItemId {
     PORT_MENU_ITEM_ADV_FPS_COUNTER,
     PORT_MENU_ITEM_ADV_VISUAL_EFFECTS,
     PORT_MENU_ITEM_GRAPHICS_DEFAULTS,
+    PORT_MENU_ITEM_GRAPHICS_CANCEL,
     PORT_MENU_ITEM_VFX_BLOOM,
     PORT_MENU_ITEM_VFX_SHADOWS,
     PORT_MENU_ITEM_VFX_PLAYER_SHADOW,
@@ -341,6 +342,7 @@ struct PortBottomRenderFingerprint {
     int menuScreen;
     int menuOption;
     int menuItemId;
+    uint32_t menuStateFlags;
     bool menuMain;
     int updateState;
     bool updateCustom;
@@ -363,6 +365,7 @@ struct PortBottomRenderFingerprint {
     bool radioTunable;
     bool weaponsLocked;
     uint32_t poolHash;
+    uint32_t locRevision;
 };
 
 struct PortBottomThrottleState {

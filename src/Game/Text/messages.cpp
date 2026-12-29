@@ -66,6 +66,9 @@ void CMessages::GxtStringCopy(char *pDest, char *pSource, UInt16 MaxLength)
 {
     UInt16 loop = 0;
 
+    if (pDest == NULL || MaxLength == 0)
+        return;
+
     if (pSource == NULL)
     {
         while (loop < MaxLength - 1)
@@ -80,6 +83,12 @@ void CMessages::GxtStringCopy(char *pDest, char *pSource, UInt16 MaxLength)
         {
             pDest[loop] = pSource[loop];
             loop++;
+        }
+        if (pSource[loop] != 0)
+        {
+            size_t cut = PortMsgClampUtf8(pDest, loop);
+            cut = PortMsgClampOpenTilde(pDest, cut, strchr(pSource + loop, '~') != NULL, (unsigned char)pSource[cut]);
+            loop = (UInt16)cut;
         }
     }
 
@@ -207,27 +216,60 @@ void CMessages::Display(Bool8 bBeforeFade)
 
 Int16 CMessages::CutString(Int16 CharNum, char *pInString, char **ppCutStrings)
 {
-    Int16 NumStrings = 0;
-    Int16 Pos = 0;
-    Int16 TotalLength;
+    if (pInString == NULL || ppCutStrings == NULL)
+        return 0;
 
-    TotalLength = strlen(pInString);
+    Int16 NumStrings = 0;
+    size_t Pos = 0;
+    const size_t TotalLength = strlen(pInString);
+    const size_t MaxChars = CharNum > 0 ? (size_t)CharNum : 0;
 
     while (Pos < TotalLength && NumStrings < MAX_CUT_STRINGS)
     {
         ppCutStrings[NumStrings] = &pInString[Pos];
         NumStrings++;
 
-        if (Pos + CharNum < TotalLength)
+        if (MaxChars > 0 && TotalLength - Pos > MaxChars)
         {
-            Pos += CharNum;
-            while (pInString[Pos] != ' ')
+            const size_t start = Pos;
+            const size_t limit = start + MaxChars;
+            size_t split = start;
+            bool inToken = false;
+            bool found = false;
+            for (size_t i = start; i <= limit; i++)
             {
-                Pos--;
+                if (pInString[i] == '~')
+                    inToken = !inToken;
+                else if (pInString[i] == ' ' && i > start && !inToken)
+                {
+                    split = i;
+                    found = true;
+                }
             }
-
-            pInString[Pos] = 0;
-            Pos++;
+            if (!found)
+            {
+                // Avoid deleting characters or splitting UTF-8 or token sequences.
+                for (size_t i = limit + 1; i < TotalLength; i++)
+                {
+                    if (pInString[i] == '~')
+                        inToken = !inToken;
+                    else if (pInString[i] == ' ' && !inToken)
+                    {
+                        split = i;
+                        found = true;
+                        break;
+                    }
+                }
+            }
+            if (found)
+            {
+                pInString[split] = 0;
+                Pos = split + 1;
+            }
+            else
+            {
+                Pos = TotalLength;
+            }
         }
         else
         {
@@ -451,12 +493,19 @@ void CMessages::InsertNumberInString(char *pOriginalString, Int32 NumberToInsert
                                      Int32 NumberToInsert3, Int32 NumberToInsert4, Int32 NumberToInsert5,
                                      Int32 NumberToInsert6, char *pNewString)
 {
-    char NumberAsAsciiString[10];
-    char NumberAsGxtString[10];
-    UInt32 NumberStringLength, OriginalStringLength, UpdatedStringLength;
+    char Buf[MAX_MESSAGE_LENGTH];
+    char NumberAsAsciiString[16];
+    char NumberAsGxtString[16];
+    UInt32 NumberStringLength, OriginalStringLength;
     UInt32 CharLoop, NewCharLoop, NumberCharLoop;
     char *pCurrChar;
     UInt8 NumberOfNumbersInserted;
+    bool truncated = false;
+    bool hasClosingTilde = false;
+    int nextByte = -1;
+
+    if (pNewString == NULL)
+        return;
 
     if (pOriginalString == NULL)
     {
@@ -465,7 +514,7 @@ void CMessages::InsertNumberInString(char *pOriginalString, Int32 NumberToInsert
     }
 
     NumberOfNumbersInserted = 0;
-    sprintf(NumberAsAsciiString, "%d", NumberToInsert);
+    snprintf(NumberAsAsciiString, sizeof(NumberAsAsciiString), "%d", NumberToInsert);
     NumberStringLength = (UInt32)strlen(NumberAsAsciiString);
     AsciiToGxtChar(NumberAsAsciiString, NumberAsGxtString);
 
@@ -477,59 +526,84 @@ void CMessages::InsertNumberInString(char *pOriginalString, Int32 NumberToInsert
         pCurrChar++;
     }
 
-    UpdatedStringLength = OriginalStringLength;
-
     NewCharLoop = 0;
     CharLoop = 0;
-    while (CharLoop < UpdatedStringLength)
+    while (CharLoop < OriginalStringLength && NewCharLoop < MAX_MESSAGE_LENGTH - 1)
     {
-        if (pOriginalString[CharLoop] == '~' && pOriginalString[CharLoop + 1] == '1' &&
-            pOriginalString[CharLoop + 2] == '~')
+        if (CharLoop + 2 < OriginalStringLength && pOriginalString[CharLoop] == '~' &&
+            pOriginalString[CharLoop + 1] == '1' && pOriginalString[CharLoop + 2] == '~')
         {
             CharLoop += 3;
             for (NumberCharLoop = 0; NumberCharLoop < NumberStringLength; NumberCharLoop++)
             {
-                pNewString[NewCharLoop++] = NumberAsGxtString[NumberCharLoop];
+                if (NewCharLoop < MAX_MESSAGE_LENGTH - 1)
+                {
+                    Buf[NewCharLoop++] = NumberAsGxtString[NumberCharLoop];
+                }
+                else
+                {
+                    truncated = true;
+                    nextByte = (unsigned char)NumberAsGxtString[NumberCharLoop];
+                    hasClosingTilde = strchr(pOriginalString + CharLoop, '~') != NULL;
+                    break;
+                }
             }
 
-            NumberOfNumbersInserted++;
-
-            switch (NumberOfNumbersInserted)
+            if (NumberOfNumbersInserted < 6)
             {
-            case 1:
-                sprintf(NumberAsAsciiString, "%d", NumberToInsert2);
-                break;
-            case 2:
-                sprintf(NumberAsAsciiString, "%d", NumberToInsert3);
-                break;
-            case 3:
-                sprintf(NumberAsAsciiString, "%d", NumberToInsert4);
-                break;
-            case 4:
-                sprintf(NumberAsAsciiString, "%d", NumberToInsert5);
-                break;
-            case 5:
-                sprintf(NumberAsAsciiString, "%d", NumberToInsert6);
-                break;
-            }
+                NumberOfNumbersInserted++;
 
-            NumberStringLength = (UInt32)strlen(NumberAsAsciiString);
-            AsciiToGxtChar(NumberAsAsciiString, NumberAsGxtString);
+                switch (NumberOfNumbersInserted)
+                {
+                case 1:
+                    snprintf(NumberAsAsciiString, sizeof(NumberAsAsciiString), "%d", NumberToInsert2);
+                    break;
+                case 2:
+                    snprintf(NumberAsAsciiString, sizeof(NumberAsAsciiString), "%d", NumberToInsert3);
+                    break;
+                case 3:
+                    snprintf(NumberAsAsciiString, sizeof(NumberAsAsciiString), "%d", NumberToInsert4);
+                    break;
+                case 4:
+                    snprintf(NumberAsAsciiString, sizeof(NumberAsAsciiString), "%d", NumberToInsert5);
+                    break;
+                case 5:
+                    snprintf(NumberAsAsciiString, sizeof(NumberAsAsciiString), "%d", NumberToInsert6);
+                    break;
+                }
+
+                NumberStringLength = (UInt32)strlen(NumberAsAsciiString);
+                AsciiToGxtChar(NumberAsAsciiString, NumberAsGxtString);
+            }
         }
         else
         {
-            pNewString[NewCharLoop++] = pOriginalString[CharLoop++];
+            Buf[NewCharLoop++] = pOriginalString[CharLoop++];
         }
     }
 
-    pNewString[NewCharLoop] = 0;
+    if (!truncated && CharLoop < OriginalStringLength)
+    {
+        truncated = true;
+        nextByte = (unsigned char)pOriginalString[CharLoop];
+        hasClosingTilde = strchr(pOriginalString + CharLoop, '~') != NULL;
+    }
+    if (truncated)
+    {
+        size_t cut = PortMsgClampUtf8(Buf, NewCharLoop);
+        const int cutNext = cut < NewCharLoop ? (unsigned char)Buf[cut] : nextByte;
+        cut = PortMsgClampOpenTilde(Buf, cut, hasClosingTilde, cutNext);
+        NewCharLoop = (UInt32)cut;
+    }
+
+    Buf[NewCharLoop] = 0;
+    memcpy(pNewString, Buf, NewCharLoop + 1);
 }
 
 void CMessages::InsertStringInString(char *pBigString, char *pSmallString)
 {
     char TotalString[MAX_MESSAGE_LENGTH];
-    UInt8 NumberOfSubstringsInserted;
-    UInt16 BigStringLength, SmallStringLength, TotalLength;
+    UInt16 BigStringLength, SmallStringLength;
     UInt16 CharLoop, NewCharLoop, SmallStringCharLoop;
     char *pCurrChar;
 
@@ -552,21 +626,32 @@ void CMessages::InsertStringInString(char *pBigString, char *pSmallString)
         pCurrChar++;
     }
 
-    TotalLength = (BigStringLength + SmallStringLength);
-
-    NumberOfSubstringsInserted = 0;
     CharLoop = 0;
     NewCharLoop = 0;
-    while (NewCharLoop < TotalLength)
+    bool truncated = false;
+    bool hasClosingTilde = false;
+    int nextByte = -1;
+    while (CharLoop < BigStringLength && NewCharLoop < MAX_MESSAGE_LENGTH - 1)
     {
-        if (pBigString[CharLoop] == '~' && pBigString[CharLoop + 1] == 'a' && pBigString[CharLoop + 2] == '~')
+        if (CharLoop + 2 < BigStringLength && pBigString[CharLoop] == '~' && pBigString[CharLoop + 1] == 'a' &&
+            pBigString[CharLoop + 2] == '~')
         {
-            NumberOfSubstringsInserted++;
             CharLoop += 3;
 
             for (SmallStringCharLoop = 0; SmallStringCharLoop < SmallStringLength; SmallStringCharLoop++)
             {
-                TotalString[NewCharLoop++] = pSmallString[SmallStringCharLoop];
+                if (NewCharLoop < MAX_MESSAGE_LENGTH - 1)
+                {
+                    TotalString[NewCharLoop++] = pSmallString[SmallStringCharLoop];
+                }
+                else
+                {
+                    truncated = true;
+                    nextByte = (unsigned char)pSmallString[SmallStringCharLoop];
+                    hasClosingTilde = strchr(pSmallString + SmallStringCharLoop, '~') != NULL ||
+                                      strchr(pBigString + CharLoop, '~') != NULL;
+                    break;
+                }
             }
         }
         else
@@ -575,9 +660,24 @@ void CMessages::InsertStringInString(char *pBigString, char *pSmallString)
         }
     }
 
+    if (!truncated && CharLoop < BigStringLength)
+    {
+        truncated = true;
+        nextByte = (unsigned char)pBigString[CharLoop];
+        hasClosingTilde = strchr(pBigString + CharLoop, '~') != NULL;
+    }
+    if (truncated)
+    {
+        size_t cut = PortMsgClampUtf8(TotalString, NewCharLoop);
+        const int cutNext = cut < NewCharLoop ? (unsigned char)TotalString[cut] : nextByte;
+        cut = PortMsgClampOpenTilde(TotalString, cut, hasClosingTilde, cutNext);
+        NewCharLoop = (UInt16)cut;
+    }
+
     TotalString[NewCharLoop] = 0;
 
-    for (NewCharLoop = 0; NewCharLoop < TotalLength; NewCharLoop++)
+    const UInt16 CopyLength = NewCharLoop;
+    for (NewCharLoop = 0; NewCharLoop <= CopyLength; NewCharLoop++)
     {
         pBigString[NewCharLoop] = TotalString[NewCharLoop];
     }
@@ -589,7 +689,10 @@ void CMessages::InsertStringInString(char *pBigString, char *pSmallString)
     }
 }
 
-void CMessages::InsertPlayerControlKeysInString(char *pString)
+#if defined(__GNUC__)
+__attribute__((noinline))
+#endif
+static void InsertPlayerControlKeysInStringSlow(char *pString, UInt16 firstTokenOffset)
 {
     char TotalString[MAX_MESSAGE_LENGTH];
     char KeyString[MAX_MESSAGE_LENGTH];
@@ -600,9 +703,8 @@ void CMessages::InsertPlayerControlKeysInString(char *pString)
     if (pString == NULL)
         return;
 
-    char *pCurrChar;
-    StringLength = 0;
-    pCurrChar = pString;
+    char *pCurrChar = pString + firstTokenOffset;
+    StringLength = firstTokenOffset;
     while (*pCurrChar != 0)
     {
         StringLength++;
@@ -613,47 +715,95 @@ void CMessages::InsertPlayerControlKeysInString(char *pString)
 
     NewCharLoop = 0;
     CharLoop = 0;
+    bool truncated = false;
+    bool hasClosingTilde = false;
+    int nextByte = -1;
     while (CharLoop < StringLength)
     {
-        if (pString[CharLoop] == '~' && pString[CharLoop + 1] == 'k' && pString[CharLoop + 2] == '~')
+        if (CharLoop + 2 < StringLength && pString[CharLoop] == '~' && pString[CharLoop + 1] == 'k' &&
+            pString[CharLoop + 2] == '~')
         {
-            CharLoop += 4;
-            Found = false;
-
-            for (Action = 0; Action < NUM_OF_CONTROLLER_ACTIONS && !Found; Action++)
+            CharLoop += 3;
+            if (CharLoop >= StringLength)
+                break;
+            if (pString[CharLoop] == '~')
             {
-                pCurrChar = ControlsManager.m_arrControllerActionName[Action];
-                NameLength = 0;
-                while (*pCurrChar != 0)
-                {
-                    NameLength++;
-                    pCurrChar++;
-                }
+                CharLoop++;
+                if (CharLoop >= StringLength)
+                    break;
+                Found = false;
 
-                if (NameLength > 0 && GxtStringCompare(&pString[CharLoop], ControlsManager.m_arrControllerActionName[Action], NameLength) &&
-                    pString[CharLoop + NameLength] == '~')
+                for (Action = 0; Action < NUM_OF_CONTROLLER_ACTIONS && !Found; Action++)
                 {
-                    Found = true;
-                    ControlsManager.GetGxtStringOfCommandKeys(Action, KeyString, MAX_MESSAGE_LENGTH);
-                    CharLoop += NameLength + 1;
-                    KeyLength = GetGxtStringLength(KeyString);
-
-                    for (KeyLoop = 0; KeyLoop < KeyLength; KeyLoop++)
+                    pCurrChar = ControlsManager.m_arrControllerActionName[Action];
+                    NameLength = 0;
+                    while (*pCurrChar != 0)
                     {
-                        TotalString[NewCharLoop++] = KeyString[KeyLoop];
-                        KeyString[KeyLoop] = 0;
+                        NameLength++;
+                        pCurrChar++;
                     }
+
+                    if (NameLength > 0 && CharLoop + NameLength < StringLength &&
+                        CMessages::GxtStringCompare(&pString[CharLoop],
+                                                    ControlsManager.m_arrControllerActionName[Action], NameLength) &&
+                        pString[CharLoop + NameLength] == '~')
+                    {
+                        Found = true;
+                        ControlsManager.GetGxtStringOfCommandKeys(Action, KeyString, MAX_MESSAGE_LENGTH);
+                        CharLoop += NameLength + 1;
+                        KeyLength = CMessages::GetGxtStringLength(KeyString);
+
+                        for (KeyLoop = 0; KeyLoop < KeyLength; KeyLoop++)
+                        {
+                            if (NewCharLoop < MAX_MESSAGE_LENGTH - 1)
+                            {
+                                TotalString[NewCharLoop++] = KeyString[KeyLoop];
+                            }
+                            else if (!truncated)
+                            {
+                                truncated = true;
+                                nextByte = (unsigned char)KeyString[KeyLoop];
+                                hasClosingTilde = strchr(KeyString + KeyLoop, '~') != NULL ||
+                                                  strchr(pString + CharLoop, '~') != NULL;
+                            }
+                            KeyString[KeyLoop] = 0;
+                        }
+                    }
+                }
+                if (!Found)
+                {
+                    // Drop unrecognized action tokens cleanly without leaving trailing tildes.
+                    while (CharLoop < StringLength && pString[CharLoop] != '~')
+                        CharLoop++;
+                    if (CharLoop < StringLength && pString[CharLoop] == '~')
+                        CharLoop++;
                 }
             }
         }
-        else
+        else if (NewCharLoop < MAX_MESSAGE_LENGTH - 1)
         {
             TotalString[NewCharLoop++] = pString[CharLoop++];
         }
+        else
+        {
+            truncated = true;
+            if (nextByte < 0)
+                nextByte = (unsigned char)pString[CharLoop];
+            hasClosingTilde = hasClosingTilde || strchr(pString + CharLoop, '~') != NULL;
+            break;
+        }
+    }
+
+    if (truncated)
+    {
+        size_t cut = PortMsgClampUtf8(TotalString, NewCharLoop);
+        const int cutNext = cut < NewCharLoop ? (unsigned char)TotalString[cut] : nextByte;
+        cut = PortMsgClampOpenTilde(TotalString, cut, hasClosingTilde, cutNext);
+        NewCharLoop = (UInt16)cut;
     }
 
     TotalString[NewCharLoop] = 0;
-    TotalLength = GetGxtStringLength(TotalString);
+    TotalLength = CMessages::GetGxtStringLength(TotalString);
 
     for (NewCharLoop = 0; NewCharLoop < TotalLength; NewCharLoop++)
     {
@@ -664,6 +814,24 @@ void CMessages::InsertPlayerControlKeysInString(char *pString)
     {
         pString[NewCharLoop] = 0;
         NewCharLoop++;
+    }
+}
+
+void CMessages::InsertPlayerControlKeysInString(char *pString)
+{
+    if (pString == NULL)
+        return;
+
+    // Skip buffer allocation and copying when no control key token appears.
+    const char *pScan = pString;
+    while (*pScan != 0)
+    {
+        if (pScan[0] == '~' && pScan[1] == 'k' && pScan[2] == '~')
+        {
+            InsertPlayerControlKeysInStringSlow(pString, (UInt16)(pScan - pString));
+            return;
+        }
+        pScan++;
     }
 }
 

@@ -135,6 +135,9 @@ bool PortRenderIsBottomPass() { return bottomPass; }
 int PortRenderPhysical2DWidth() { return physicalWidth; }
 bool PortPixelFontReady() { return true; }
 void PortPixelFontSetRenderState() {}
+void PortPixelFontUnicodeInit() {}
+bool PortPixelFontUnicodeReady() { return false; }
+void PortPixelFontUnicodeSetRenderState() {}
 void PortPixelFontShutdown() {}
 
 namespace {
@@ -347,8 +350,36 @@ void CheckMenuRow()
         }
     }
 
+    CFont::SetScale(MENU_TEXT_SCALE * HUD_MULT_X * 0.95f, HUD_MULT_Y * 0.95f);
+    CFontDetails condDetails = CFont::GetDetails();
+    condDetails.CondensedPixel = 1;
+    CFont::SetDetails(condDetails);
+    const float condensed = CFont::GetStringWidth(rowSample, true, false);
+    CHECK(condensed > 0.0f && condensed < smaller);
     CHECK(DrawMenuRow(smaller - pixel) <= smaller - pixel);
+    CHECK(CountSqueezed() == 0);
+    CHECK(DrawMenuRow(condensed - pixel) <= condensed - pixel);
     CHECK(CountSqueezed() > 0);
+}
+
+void CheckMsgClampUtf8()
+{
+    // Standalone EFIGS single-byte accented characters (0x80..0xB1) must remain intact.
+    CHECK(PortMsgClampUtf8("Caf\x9a", 4) == 4);
+    CHECK(PortMsgClampUtf8("\x80", 1) == 1);
+    CHECK(PortMsgClampUtf8("\x94\x9b\xa2\xae", 4) == 4);
+    CHECK(PortMsgClampUtf8("abc\xb1", 4) == 4);
+    CHECK(PortMsgClampUtf8("a\xC3\xA9\x94", 4) == 4);
+    // Complete UTF-8 sequences must remain intact.
+    CHECK(PortMsgClampUtf8("a\xC3\xA9", 3) == 3);
+    CHECK(PortMsgClampUtf8("a\xE2\x80\x94", 4) == 4);
+    CHECK(PortMsgClampUtf8("a\xF0\x9F\x98\x80", 5) == 5);
+    // Truncated trailing UTF-8 sequences must be stripped to their lead byte.
+    CHECK(PortMsgClampUtf8("a\xC3", 2) == 1);
+    CHECK(PortMsgClampUtf8("a\xE2\x80", 3) == 1);
+    CHECK(PortMsgClampUtf8("a\xF0\x9F\x98", 4) == 1);
+    CHECK(PortMsgClampUtf8("\xE2\x80", 2) == 0);
+    CHECK(PortMsgClampUtf8("", 0) == 0);
 }
 
 }  // namespace
@@ -361,6 +392,7 @@ int main()
     RsGlobal.screenWidth = 400;
     RsGlobal.screenHeight = 240;
     BakeLetters();
+    CheckMsgClampUtf8();
 
     for (int layout = 0; layout < 2; layout++) {
         PortHudLayoutSetMode(layout);

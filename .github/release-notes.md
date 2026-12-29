@@ -1,7 +1,7 @@
-- Restores verified 1.1.0 build for players
-- Fixes 1.8.0 car door and prompt issues
-- New LIGHTING setting: PC or PS2 colors
-- Sky, shadows and cars look like on PC
-- Flames stay visible in thick smoke
-- Dance and lowrider follow the music
-- Safer saves, low memory and closing
+- Stable or Unstable update track picker
+- Grove Street 3D HOME Menu banner option
+- Full-screen pause map and bottom legend
+- Ten UI languages and condensed fonts
+- Compact progress screen and single bar
+- Graphics Cancel and 3D 400x240 lock
+- Adrenaline and save recovery fixes

@@ -1324,7 +1324,7 @@ void CheckMenuDescriptionsAndWrap()
         CHECK(desc.optionTitle[0] != '\0' && desc.body[0] != '\0');
     }
     PortBottomDescribeMenuOption(PORT_MENU_ITEM_ADV_VISUAL_EFFECTS, false, false, &desc);
-    CHECK(strcmp(desc.optionTitle, "ADVANCED EFFECTS") == 0);
+    CHECK(strcmp(desc.optionTitle, "EFFECTS & SHADOWS") == 0);
     CHECK(strstr(desc.body, "bloom") != NULL && strstr(desc.body, "GPU skinning") != NULL);
     CHECK(strstr(desc.body, "PC or PS2 lighting") != NULL);
 
@@ -1336,7 +1336,7 @@ void CheckMenuDescriptionsAndWrap()
     PortBottomDescribeMenuOption(PORT_MENU_ITEM_VFX_TOP_2D_MODE, false, false, &desc);
     CHECK(desc.hasContent);
     CHECK(strcmp(desc.screenTitle, "GRAPHICS") == 0);
-    CHECK(strcmp(desc.optionTitle, "TOP 2D MODE") == 0);
+    CHECK(strcmp(desc.optionTitle, "TOP SCREEN RESOLUTION") == 0);
     CHECK(desc.badges == PORT_MENU_BADGE_2D_ONLY);
     CHECK(strstr(desc.body, "2x AA") != NULL);
     CHECK(strstr(desc.body, "equal GPU cost") != NULL && strstr(desc.body, "800x240 is sharpest") != NULL);
@@ -1349,7 +1349,7 @@ void CheckMenuDescriptionsAndWrap()
     // Restart-required advanced effects option carries the RESTART REQUIRED badge.
     PortBottomDescribeMenuOption(PORT_MENU_ITEM_VFX_HQ_TEXTURES, false, false, &desc);
     CHECK(desc.hasContent);
-    CHECK(strcmp(desc.screenTitle, "ADVANCED EFFECTS") == 0);
+    CHECK(strcmp(desc.screenTitle, "EFFECTS & SHADOWS") == 0);
     CHECK(desc.badges == PORT_MENU_BADGE_RESTART);
     CHECK(strstr(desc.body, "32-bit") != NULL);
     CHECK(strstr(desc.body, "transparent") != NULL);
@@ -1357,7 +1357,7 @@ void CheckMenuDescriptionsAndWrap()
     // Stencil shadows carries both the 20 FPS ONLY and 2D ONLY badges.
     PortBottomDescribeMenuOption(PORT_MENU_ITEM_VFX_STENCIL_SHADOWS, false, false, &desc);
     CHECK(desc.hasContent);
-    CHECK(strcmp(desc.screenTitle, "ADVANCED EFFECTS") == 0);
+    CHECK(strcmp(desc.screenTitle, "EFFECTS & SHADOWS") == 0);
     CHECK(desc.badges == (uint32_t)(PORT_MENU_BADGE_20FPS | PORT_MENU_BADGE_2D_ONLY));
     CHECK(strstr(desc.body, "20 FPS") != NULL);
     CHECK(strstr(desc.body, "Skipped automatically in Stereoscopic 3D.") != NULL);
@@ -1365,7 +1365,7 @@ void CheckMenuDescriptionsAndWrap()
     // Master Shadows toggle works in both 2D and Stereoscopic 3D and carries no 2D ONLY badge.
     PortBottomDescribeMenuOption(PORT_MENU_ITEM_VFX_SHADOWS, false, false, &desc);
     CHECK(desc.hasContent);
-    CHECK(strcmp(desc.screenTitle, "ADVANCED EFFECTS") == 0);
+    CHECK(strcmp(desc.screenTitle, "EFFECTS & SHADOWS") == 0);
     CHECK(strcmp(desc.optionTitle, "SHADOWS") == 0);
     CHECK(desc.badges == PORT_MENU_BADGE_NONE);
     CHECK(strstr(desc.body, "headlights") != NULL && strstr(desc.body, "Default: On.") != NULL);
@@ -1376,7 +1376,7 @@ void CheckMenuDescriptionsAndWrap()
     // GPU skinning works in both 2D and Stereoscopic 3D and carries no 2D ONLY badge.
     PortBottomDescribeMenuOption(PORT_MENU_ITEM_VFX_GPU_SKINNING, false, false, &desc);
     CHECK(desc.hasContent);
-    CHECK(strcmp(desc.screenTitle, "ADVANCED EFFECTS") == 0);
+    CHECK(strcmp(desc.screenTitle, "EFFECTS & SHADOWS") == 0);
     CHECK(strcmp(desc.optionTitle, "GPU SKINNING") == 0);
     CHECK(desc.badges == PORT_MENU_BADGE_NONE);
     CHECK(strstr(desc.body, "both 2D and Stereoscopic 3D") != NULL);
@@ -1384,7 +1384,7 @@ void CheckMenuDescriptionsAndWrap()
     // The lighting choice works in both 2D and Stereoscopic 3D and names both of its values.
     PortBottomDescribeMenuOption(PORT_MENU_ITEM_VFX_LIGHTING, false, false, &desc);
     CHECK(desc.hasContent);
-    CHECK(strcmp(desc.screenTitle, "ADVANCED EFFECTS") == 0);
+    CHECK(strcmp(desc.screenTitle, "EFFECTS & SHADOWS") == 0);
     CHECK(strcmp(desc.optionTitle, "LIGHTING") == 0);
     CHECK(desc.badges == PORT_MENU_BADGE_NONE);
     CHECK(strstr(desc.body, "PC: ") != NULL && strstr(desc.body, "PS2: ") != NULL);
@@ -1396,12 +1396,12 @@ void CheckMenuDescriptionsAndWrap()
     // The glow is drawn in Stereoscopic 3D as well, so its card carries no badge.
     PortBottomDescribeMenuOption(PORT_MENU_ITEM_VFX_BLOOM, false, false, &desc);
     CHECK(desc.hasContent);
-    CHECK(strcmp(desc.screenTitle, "ADVANCED EFFECTS") == 0);
+    CHECK(strcmp(desc.screenTitle, "EFFECTS & SHADOWS") == 0);
     CHECK(strcmp(desc.optionTitle, "BLOOM / RADIOSITY") == 0);
     CHECK(desc.badges == PORT_MENU_BADGE_NONE);
     CHECK(strstr(desc.body, "Works in 2D and Stereoscopic 3D.") != NULL);
 
-    // Remaining 2D-only advanced effects options carry the 2D ONLY badge under ADVANCED EFFECTS.
+    // Remaining 2D-only advanced effects options carry the 2D ONLY badge under EFFECTS & SHADOWS.
     const PortBottomMenuItemId twoDAdvEffects[] = {
         PORT_MENU_ITEM_VFX_PLAYER_SHADOW,
         PORT_MENU_ITEM_VFX_PED_FRAG_LIGHT,
@@ -1410,7 +1410,7 @@ void CheckMenuDescriptionsAndWrap()
     for (int i = 0; i < (int)(sizeof(twoDAdvEffects) / sizeof(twoDAdvEffects[0])); i++) {
         PortBottomDescribeMenuOption(twoDAdvEffects[i], false, false, &desc);
         CHECK(desc.hasContent);
-        CHECK(strcmp(desc.screenTitle, "ADVANCED EFFECTS") == 0);
+        CHECK(strcmp(desc.screenTitle, "EFFECTS & SHADOWS") == 0);
         CHECK(desc.badges == PORT_MENU_BADGE_2D_ONLY);
         CHECK(desc.optionTitle[0] != '\0' && desc.body[0] != '\0');
     }

@@ -10,6 +10,10 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "banner_builder_3ds.h"
+#include "data_root_3ds.h"
+#include "loc_3ds.h"
+#include "pixel_font_3ds.h"
 #include "progress_screen_3ds.h"
 #include "repeatable_3ds.h"
 #include "suspend_3ds.h"
@@ -30,28 +34,13 @@ RwTexture *RwTextureGtaStreamRead(RwStream *stream);
 
 namespace {
 
-const char LOADSCS_PATH[] = "sdmc:/3ds/gtasa/models/txd/loadscs.txd";
+const char LOADSCS_PATH[] = GTASA_3DS_ROOT_PATH "/models/txd/loadscs.txd";
 
 const float SCREEN_W = 400.0f;
 const float SCREEN_H = 240.0f;
 
-// Progress mode layout: slim top header and bottom telemetry card over bright splash art.
-const float HEADER_TOP = 8.0f;
-const float HEADER_BOTTOM = 34.0f;
-const float HEADER_PAD_X = 14.0f;
-
-const float TELE_LEFT = 12.0f;
-const float TELE_TOP = 136.0f;
-const float COMPACT_TOP = 186.0f;
-const float TELE_RIGHT = 388.0f;
-const float TELE_BOTTOM = 232.0f;
-const float TELE_INNER_LEFT = 22.0f;
-const float TELE_INNER_RIGHT = 378.0f;
-const float TELE_CONTENT_W = TELE_INNER_RIGHT - TELE_INNER_LEFT;
-const float TELE_COL0_RIGHT = 196.0f;
-const float TELE_COL1_LEFT = 210.0f;
-
-// High-contrast palette for crisp edge-free text on dark translucent cards.
+// Solid dark chrome and high-contrast text palette for edge-anchored progress bars.
+const CRGBA COL_BAR_BG(10, 12, 16, 255);
 const CRGBA COL_TEXT_VALUE(240, 242, 245, 255);
 const CRGBA COL_TEXT_LABEL(165, 175, 188, 255);
 const CRGBA COL_TEXT_FOOTER(182, 190, 202, 255);
@@ -88,7 +77,7 @@ u64 loadLastDrawMs;
 bool loadColCacheSeen;
 char loadLastStage[64];
 
-// Sanitize ASCII for CFont (strip trailing spaces, avoid tokens)
+// Sanitize UTF-8 text for CFont while stripping tokens and invalid control bytes.
 void FormatFontString(const char *src, char *dst, size_t cap)
 {
     if (!cap)
@@ -96,14 +85,33 @@ void FormatFontString(const char *src, char *dst, size_t cap)
     dst[0] = '\0';
     if (!src)
         return;
+    size_t inPos = 0;
     size_t len = 0;
-    while (src[len] && len + 1 < cap) {
-        unsigned char c = (unsigned char)src[len];
-        if (c == '~')
-            c = '-';
-        else if (c < 0x20 || c >= 0x7f)
-            c = ' ';
-        dst[len++] = (char)c;
+    while (src[inPos] && len + 1 < cap) {
+        unsigned char c = (unsigned char)src[inPos];
+        if (c == '~') {
+            dst[len++] = '-';
+            inPos++;
+        } else if (c < 0x20u || c == 0x7Fu) {
+            dst[len++] = ' ';
+            inPos++;
+        } else if (c >= 0x80u) {
+            uint32_t cp = 0;
+            const int step = PortPixelFontDecodeUtf8(src + inPos, &cp);
+            if (step >= 2) {
+                if (len + (size_t)step >= cap)
+                    break;
+                memcpy(dst + len, src + inPos, (size_t)step);
+                len += (size_t)step;
+                inPos += (size_t)step;
+            } else {
+                dst[len++] = ' ';
+                inPos++;
+            }
+        } else {
+            dst[len++] = (char)c;
+            inPos++;
+        }
     }
     while (len > 0 && dst[len - 1] == ' ')
         len--;
@@ -178,6 +186,8 @@ void EllipsizeToWidth(char *text, size_t cap, float maxWidth)
     const char ellipsis[] = "...";
     while (len > 0) {
         len--;
+        while (len > 0 && ((unsigned char)text[len] & 0xC0u) == 0x80u)
+            len--;
         while (len > 0 && text[len - 1] == ' ')
             len--;
         if (len + sizeof(ellipsis) <= cap) {
@@ -195,31 +205,46 @@ void EllipsizeToWidth(char *text, size_t cap, float maxWidth)
     text[0] = '\0';
 }
 
-void DrawSplashBackdrop(bool modalMode, bool compactMode)
+// Premultiply an accent color against black so 1 px dividers stay opaque.
+CRGBA MakeOpaqueAccent(const CRGBA &color, unsigned weight)
+{
+    return CRGBA((uint8)((color.red * weight) / 255u), (uint8)((color.green * weight) / 255u),
+                 (uint8)((color.blue * weight) / 255u), 255);
+}
+
+void DrawSplashBand(const PortProgressLayout &layout)
+{
+    RwRenderStateSet(rwRENDERSTATESHADEMODE, (void *)rwSHADEMODEGOURAUD);
+    if (splashSprite.mpTexture) {
+        // Fill the entire splash band with pure black for clean left and right pillarboxes.
+        CSprite2d::DrawRect(CRect(0.0f, layout.bandTop, layout.screenW, layout.bandBottom), CRGBA(0, 0, 0, 255));
+        RwRenderStateSet(rwRENDERSTATETEXTUREADDRESS, (void *)rwTEXTUREADDRESSCLAMP);
+        RwRenderStateSet(rwRENDERSTATEVERTEXALPHAENABLE, (void *)FALSE);
+        splashSprite.Draw(CRect(layout.artLeft, layout.artTop, layout.artRight, layout.artBottom),
+                          CRGBA(255, 255, 255, 255), 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 1.0f, 1.0f, 1.0f);
+        RwRenderStateSet(rwRENDERSTATEVERTEXALPHAENABLE, (void *)TRUE);
+    } else {
+        // Vertical dark charcoal fallback gradient inside the unobstructed art band.
+        CSprite2d::DrawRectXLU(CRect(0.0f, layout.bandTop, layout.screenW, layout.bandBottom),
+                               CRGBA(8, 10, 14, 255), CRGBA(8, 10, 14, 255),
+                               CRGBA(22, 27, 36, 255), CRGBA(22, 27, 36, 255));
+    }
+}
+
+void DrawModalBackdrop()
 {
     RwRenderStateSet(rwRENDERSTATESHADEMODE, (void *)rwSHADEMODEGOURAUD);
     if (splashSprite.mpTexture) {
         RwRenderStateSet(rwRENDERSTATETEXTUREADDRESS, (void *)rwTEXTUREADDRESSCLAMP);
         RwRenderStateSet(rwRENDERSTATEVERTEXALPHAENABLE, (void *)FALSE);
-        // Crop vertical UVs slightly for natural 5:3 framing
+        // Crop vertical UVs slightly for natural 5:3 framing behind centered modal cards.
         splashSprite.Draw(CRect(0.0f, 0.0f, SCREEN_W, SCREEN_H), CRGBA(255, 255, 255, 255),
                           0.0f, 0.08f, 1.0f, 0.08f, 0.0f, 0.88f, 1.0f, 0.88f);
-        if (modalMode) {
-            CSprite2d::DrawRectXLU(CRect(0.0f, 0.0f, SCREEN_W, SCREEN_H),
-                                   CRGBA(6, 8, 12, 156), CRGBA(6, 8, 12, 156),
-                                   CRGBA(6, 8, 12, 118), CRGBA(6, 8, 12, 118));
-        } else {
-            // Keep upper splash art bright and darken only behind the active bottom card.
-            const float splitY = compactMode ? 176.0f : 124.0f;
-            CSprite2d::DrawRectXLU(CRect(0.0f, 0.0f, SCREEN_W, splitY),
-                                   CRGBA(6, 8, 12, 36), CRGBA(6, 8, 12, 36),
-                                   CRGBA(6, 8, 12, 20), CRGBA(6, 8, 12, 20));
-            CSprite2d::DrawRectXLU(CRect(0.0f, splitY, SCREEN_W, SCREEN_H),
-                                   CRGBA(6, 8, 12, 24), CRGBA(6, 8, 12, 24),
-                                   CRGBA(6, 8, 12, 148), CRGBA(6, 8, 12, 148));
-        }
+        CSprite2d::DrawRectXLU(CRect(0.0f, 0.0f, SCREEN_W, SCREEN_H),
+                               CRGBA(6, 8, 12, 156), CRGBA(6, 8, 12, 156),
+                               CRGBA(6, 8, 12, 118), CRGBA(6, 8, 12, 118));
     } else {
-        // Vertical dark charcoal GTA SA fallback gradient
+        // Vertical dark charcoal GTA SA fallback gradient.
         CSprite2d::DrawRectXLU(CRect(0.0f, 0.0f, SCREEN_W, SCREEN_H),
                                CRGBA(8, 10, 14, 255), CRGBA(8, 10, 14, 255),
                                CRGBA(22, 27, 36, 255), CRGBA(22, 27, 36, 255));
@@ -239,6 +264,28 @@ void ResetCommonFont(float wrapLeft, float wrapRight, float centreSize, int8 edg
     CFont::SetWrapx(wrapRight);
     CFont::SetRightJustifyWrap(wrapLeft);
     CFont::SetCentreSize(centreSize);
+}
+
+size_t ClampUtf8Boundary(const char *s, size_t len)
+{
+    if (len == 0)
+        return 0;
+    size_t back = 0;
+    while (back < 3 && back < len && ((unsigned char)s[len - 1 - back] & 0xC0u) == 0x80u)
+        back++;
+    if (back >= len)
+        return len;
+    const unsigned char lead = (unsigned char)s[len - 1 - back];
+    size_t expected = 0;
+    if (lead >= 0xC2u && lead <= 0xDFu)
+        expected = 2;
+    else if (lead >= 0xE0u && lead <= 0xEFu)
+        expected = 3;
+    else if (lead >= 0xF0u && lead <= 0xF4u)
+        expected = 4;
+    if (expected > 0 && back + 1 < expected)
+        return len - 1 - back;
+    return len;
 }
 
 // Wrap a single paragraph into measured pixel-width lines before drawing.
@@ -268,7 +315,9 @@ int WrapNoticeLines(const char *src, float maxWidth, char outLines[][160], int m
                     p = wordStart;
                     break;
                 }
-                wordLen = sizeof(test) - 1;
+                wordLen = ClampUtf8Boundary(wordStart, sizeof(test) - 1);
+                if (!wordLen)
+                    break;
                 p = wordStart + wordLen;
             }
 
@@ -306,11 +355,11 @@ void FormatLoadSubtitle(const char *stage, char *out, size_t cap)
     if (!cap)
         return;
     if (!stage || !stage[0] || strcmp(stage, "Loading the Game") == 0 || strcmp(stage, "Starting Game") == 0) {
-        snprintf(out, cap, "Loading San Andreas...");
+        snprintf(out, cap, "%s", PortLocGet("prog.load.sub_loading"));
         return;
     }
     if (strncmp(stage, "Preparing Los Santos", 20) == 0) {
-        snprintf(out, cap, "Preparing San Andreas...");
+        snprintf(out, cap, "%s", PortLocGet("prog.load.sub_preparing"));
         return;
     }
     if (strncmp(stage, "Loading ", 8) == 0 || strncmp(stage, "Initializing ", 13) == 0 ||
@@ -343,12 +392,14 @@ void FormatLoadSubtitle(const char *stage, char *out, size_t cap)
     snprintf(out, cap, "Loading %s", stage);
 }
 
-void DrawProgressHeader(const char *title, float fraction)
+void DrawProgressHeader(const PortProgressLayout &layout, const char *title, float fraction)
 {
     CRGBA lightBlue = HudColour.GetRGBA(HUD_COLOUR_LIGHTBLUE);
-    CSprite2d::DrawRect(CRect(0.0f, HEADER_TOP, SCREEN_W, HEADER_BOTTOM), CRGBA(10, 12, 16, 176));
-    CSprite2d::DrawRect(CRect(0.0f, HEADER_BOTTOM, SCREEN_W, HEADER_BOTTOM + 1.0f),
-                        CRGBA(lightBlue.red, lightBlue.green, lightBlue.blue, 135));
+    const CRGBA accentLine = MakeOpaqueAccent(lightBlue, 215);
+    CSprite2d::DrawRect(CRect(layout.headerLeft, layout.headerTop, layout.headerRight, layout.headerBottom),
+                        COL_BAR_BG);
+    CSprite2d::DrawRect(CRect(layout.headerLeft, layout.headerAccentTop, layout.headerRight, layout.headerAccentBottom),
+                        accentLine);
 
     // Draw right-aligned percentage badge first so title shrinks cleanly against its width.
     char badgeGxt[16];
@@ -363,15 +414,15 @@ void DrawProgressHeader(const char *title, float fraction)
     }
 
     float badgeSx = 0.0f, badgeSy = 0.0f;
-    PortUiDirectFontScale(true, 16.0f, 1.0f, &badgeSx, &badgeSy);
-    ResetCommonFont(0.0f, SCREEN_W, SCREEN_W, 1);
+    PortUiDirectFontScale(true, 14.0f, 1.0f, &badgeSx, &badgeSy);
+    ResetCommonFont(0.0f, layout.screenW, layout.screenW, 1);
     CFont::SetFontStyle(FO_FONT_STYLE_HEADING);
     CFont::SetScale(badgeSx, badgeSy);
     float badgeW = CFont::GetStringWidth(badgeGxt, true, false);
     CFont::SetOrientation(FO_RIGHT);
     CFont::SetRightJustifyWrap(0.0f);
     CFont::SetColor(fraction >= 0.0f ? lightBlue : COL_GOLD);
-    CFont::PrintString(SCREEN_W - HEADER_PAD_X, HEADER_TOP + 5.0f, badgeGxt);
+    CFont::PrintString(layout.headerRight - layout.headerPadX, layout.badgeY, badgeGxt);
 
     if (!title || !title[0])
         return;
@@ -381,27 +432,27 @@ void DrawProgressHeader(const char *title, float fraction)
         return;
 
     float titleSx = 0.0f, titleSy = 0.0f;
-    PortUiDirectFontScale(true, 20.0f, 0.95f, &titleSx, &titleSy);
+    PortUiDirectFontScale(true, 17.0f, 0.95f, &titleSx, &titleSy);
     const float baseTitleSy = titleSy;
-    ResetCommonFont(HEADER_PAD_X, SCREEN_W, SCREEN_W, 1);
+    ResetCommonFont(layout.headerPadX, layout.screenW, layout.screenW, 1);
     CFont::SetOrientation(FO_LEFT);
     CFont::SetFontStyle(FO_FONT_STYLE_BANK);
     CFont::SetScale(titleSx, titleSy);
-    const float maxTitleW = (SCREEN_W - HEADER_PAD_X) - badgeW - HEADER_PAD_X - 12.0f;
+    const float maxTitleW = (layout.headerRight - layout.headerPadX) - badgeW - layout.headerPadX - 12.0f;
     PortUiFitScaleUniform(maxTitleW, CFont::GetStringWidth(titleGxt, true, false), &titleSx, &titleSy);
     CFont::SetScale(titleSx, titleSy);
     const float heightShrink = baseTitleSy > 0.0f ? (titleSy / baseTitleSy) : 1.0f;
-    const float titleY = HEADER_TOP + 3.0f + (1.0f - heightShrink) * 10.0f;
+    const float titleY = layout.titleY + (1.0f - heightShrink) * 8.5f;
     CFont::SetColor(COL_TEXT_VALUE);
-    CFont::PrintString(HEADER_PAD_X, titleY, titleGxt);
+    CFont::PrintString(layout.headerPadX, titleY, titleGxt);
 }
 
-void DrawProgressBarFull(float barY, float fraction)
+void DrawProgressBarFull(const PortProgressLayout &layout, float fraction)
 {
-    const float barLeft = TELE_INNER_LEFT;
-    const float barRight = TELE_INNER_RIGHT;
-    const float barTop = (float)(int)(barY + 0.5f);
-    const float barBottom = barTop + 10.0f;
+    const float barLeft = layout.innerLeft;
+    const float barRight = layout.innerRight;
+    const float barTop = (float)(int)(layout.barTop + 0.5f);
+    const float barBottom = (float)(int)(layout.barBottom + 0.5f);
     const float innerLeft = barLeft + 1.0f;
     const float innerTop = barTop + 1.0f;
     const float innerRight = barRight - 1.0f;
@@ -467,7 +518,7 @@ void DrawNoticeFrame(const char *title, const char *const *lines, int lineCount,
     if (!BeginFrame())
         return;
 
-    DrawSplashBackdrop(true, false);
+    DrawModalBackdrop();
 
     CRGBA lightBlue = HudColour.GetRGBA(HUD_COLOUR_LIGHTBLUE);
     CSprite2d::DrawRect(CRect(NOTICE_LEFT - 2.0f, NOTICE_TOP - 2.0f, NOTICE_RIGHT + 2.0f, NOTICE_BOTTOM + 2.0f),
@@ -511,7 +562,7 @@ void DrawNoticeFrame(const char *title, const char *const *lines, int lineCount,
             y += 5.0f;
             continue;
         }
-        char gxt[160];
+        char gxt[256];
         FormatFontString(lines[i], gxt, sizeof(gxt));
         if (!gxt[0]) {
             y += 5.0f;
@@ -581,6 +632,177 @@ void DrawNoticeFrame(const char *title, const char *const *lines, int lineCount,
     CFont::SetDetails(savedFont);
 }
 
+void DrawBannerChoiceFrame()
+{
+    const CFontDetails savedFont = CFont::GetDetails();
+    if (!BeginFrame())
+        return;
+
+    DrawModalBackdrop();
+
+    CRGBA lightBlue = HudColour.GetRGBA(HUD_COLOUR_LIGHTBLUE);
+    CSprite2d::DrawRect(CRect(NOTICE_LEFT - 2.0f, NOTICE_TOP - 2.0f, NOTICE_RIGHT + 2.0f, NOTICE_BOTTOM + 2.0f),
+                        CRGBA(0, 0, 0, 245));
+    CSprite2d::DrawRect(CRect(NOTICE_LEFT, NOTICE_TOP, NOTICE_RIGHT, NOTICE_BOTTOM),
+                        CRGBA(lightBlue.red, lightBlue.green, lightBlue.blue, 215));
+    CSprite2d::DrawRect(CRect(NOTICE_LEFT + 1.0f, NOTICE_TOP + 1.0f, NOTICE_RIGHT - 1.0f, NOTICE_BOTTOM - 1.0f),
+                        CRGBA(12, 14, 18, 238));
+    CSprite2d::DrawRect(CRect(NOTICE_LEFT + 1.0f, NOTICE_TOP + 1.0f, NOTICE_RIGHT - 1.0f, 61.0f),
+                        CRGBA(20, 27, 38, 238));
+    CSprite2d::DrawRect(CRect(NOTICE_INNER_LEFT, 61.0f, NOTICE_INNER_RIGHT, 62.0f),
+                        CRGBA(lightBlue.red, lightBlue.green, lightBlue.blue, 130));
+
+    // Header title
+    {
+        char titleGxt[96];
+        FormatFontString(PortLocGet("prog.banner.title"), titleGxt, sizeof(titleGxt));
+        if (titleGxt[0]) {
+            float tsx = 0.0f, tsy = 0.0f;
+            PortUiDirectFontScale(true, 19.0f, 1.0f, &tsx, &tsy);
+            const float baseSy = tsy;
+            ResetCommonFont(NOTICE_INNER_LEFT, SCREEN_W, NOTICE_CONTENT_W, 0);
+            CFont::SetOrientation(FO_LEFT);
+            CFont::SetFontStyle(FO_FONT_STYLE_BANK);
+            CFont::SetScale(tsx, tsy);
+            PortUiFitScaleUniform(NOTICE_CONTENT_W, CFont::GetStringWidth(titleGxt, true, false), &tsx, &tsy);
+            CFont::SetScale(tsx, tsy);
+            const float titleY = 37.0f + (1.0f - (baseSy > 0.0f ? tsy / baseSy : 1.0f)) * 9.0f;
+            CFont::SetColor(lightBlue);
+            CFont::PrintString(NOTICE_INNER_LEFT, titleY, titleGxt);
+        }
+    }
+
+    // Subtitle
+    {
+        char subGxt[160];
+        FormatFontString(PortLocGet("prog.banner.sub"), subGxt, sizeof(subGxt));
+        if (subGxt[0]) {
+            float bsx = 0.0f, bsy = 0.0f;
+            PortUiDirectFontScale(true, 12.0f, 1.0f, &bsx, &bsy);
+            ResetCommonFont(NOTICE_INNER_LEFT, SCREEN_W, SCREEN_W, 0);
+            CFont::SetFontStyle(FO_FONT_STYLE_STANDARD);
+            CFont::SetOrientation(FO_LEFT);
+            CFont::SetScale(bsx, bsy);
+            char wrapped[3][160];
+            int count = WrapNoticeLines(subGxt, NOTICE_CONTENT_W, wrapped, 2);
+            float y = 70.0f;
+            for (int k = 0; k < count; k++) {
+                CFont::SetColor(COL_TEXT_VALUE);
+                CFont::PrintString(NOTICE_INNER_LEFT, y, wrapped[k]);
+                y += 15.0f;
+            }
+        }
+    }
+
+    // Single-banner overview box
+    CSprite2d::DrawRect(CRect(NOTICE_INNER_LEFT, 108.0f, NOTICE_INNER_RIGHT, 152.0f),
+                        CRGBA(lightBlue.red, lightBlue.green, lightBlue.blue, 120));
+    CSprite2d::DrawRect(CRect(NOTICE_INNER_LEFT + 1.0f, 109.0f, NOTICE_INNER_RIGHT - 1.0f, 151.0f),
+                        CRGBA(20, 28, 42, 245));
+    {
+        char descGxt[192];
+        FormatFontString(PortLocGet("prog.banner.desc_grove_street"), descGxt, sizeof(descGxt));
+        if (descGxt[0]) {
+            float dsx = 0.0f, dsy = 0.0f;
+            PortUiDirectFontScale(true, 11.0f, 1.0f, &dsx, &dsy);
+            ResetCommonFont(NOTICE_INNER_LEFT + 8.0f, SCREEN_W, SCREEN_W, 0);
+            CFont::SetFontStyle(FO_FONT_STYLE_STANDARD);
+            CFont::SetOrientation(FO_LEFT);
+            CFont::SetScale(dsx, dsy);
+            char wrapped[3][160];
+            int count = WrapNoticeLines(descGxt, NOTICE_CONTENT_W - 16.0f, wrapped, 3);
+            float y = (count <= 2) ? 116.0f : 112.0f;
+            for (int k = 0; k < count; k++) {
+                CFont::SetColor(COL_TEXT_VALUE);
+                CFont::PrintString(NOTICE_INNER_LEFT + 8.0f, y, wrapped[k]);
+                y += 13.0f;
+            }
+        }
+    }
+
+    // Footer hint
+    {
+        char footGxt[160];
+        FormatFontString(PortLocGet("prog.banner.footer"), footGxt, sizeof(footGxt));
+        if (footGxt[0]) {
+            float fsx = 0.0f, fsy = 0.0f;
+            PortUiDirectFontScale(true, 10.5f, 1.0f, &fsx, &fsy);
+            ResetCommonFont(NOTICE_INNER_LEFT, SCREEN_W, SCREEN_W, 0);
+            CFont::SetFontStyle(FO_FONT_STYLE_STANDARD);
+            CFont::SetOrientation(FO_LEFT);
+            CFont::SetScale(fsx, fsy);
+            PortUiFitScaleUniform(NOTICE_CONTENT_W, CFont::GetStringWidth(footGxt, true, false), &fsx, &fsy);
+            CFont::SetScale(fsx, fsy);
+            CFont::SetColor(COL_TEXT_FOOTER);
+            CFont::PrintString(NOTICE_INNER_LEFT, 163.0f, footGxt);
+        }
+    }
+
+    // Bottom prompt bar
+    CSprite2d::DrawRect(CRect(NOTICE_INNER_LEFT, 184.0f, NOTICE_INNER_RIGHT, 185.0f),
+                        CRGBA(lightBlue.red, lightBlue.green, lightBlue.blue, 105));
+    {
+        char gxt[128];
+        FormatFontString(PortLocGet("prog.banner.prompt"), gxt, sizeof(gxt));
+        if (gxt[0]) {
+            float psx = 0.0f, psy = 0.0f;
+            PortUiDirectFontScale(true, 12.5f, 1.0f, &psx, &psy);
+            const float basePsy = psy;
+            ResetCommonFont(0.0f, SCREEN_W, SCREEN_W, 0);
+            CFont::SetFontStyle(FO_FONT_STYLE_STANDARD);
+            CFont::SetOrientation(FO_CENTRE);
+            CFont::SetScale(psx, psy);
+            PortUiFitScaleUniform(NOTICE_CONTENT_W, CFont::GetStringWidth(gxt, true, false), &psx, &psy);
+            CFont::SetScale(psx, psy);
+            CFont::SetCentreSize(SCREEN_W);
+            const float promptY = 191.0f + (1.0f - (basePsy > 0.0f ? psy / basePsy : 1.0f)) * 6.0f;
+            CFont::SetColor(COL_GOLD);
+            CFont::PrintString(SCREEN_W * 0.5f, promptY, gxt);
+        }
+    }
+
+    EndFrame();
+    CFont::SetDetails(savedFont);
+}
+
+struct BannerApplyProgressCtx {
+    u64 lastDrawMs;
+    int lastPhase;
+    float maxFraction;
+};
+
+void OnBannerApplyProgress(uint64_t done, uint64_t total, void *rawCtx)
+{
+    BannerApplyProgressCtx *ctx = (BannerApplyProgressCtx *)rawCtx;
+    const int phase = (done < 15u) ? 0 : 1;
+    const u64 now = osGetTime();
+    float frac = (total > 0u) ? (float)done / (float)total : 0.0f;
+    if (frac < 0.0f)
+        frac = 0.0f;
+    if (frac > 1.0f)
+        frac = 1.0f;
+    if (frac < ctx->maxFraction)
+        frac = ctx->maxFraction;
+    else
+        ctx->maxFraction = frac;
+
+    const bool force = (done == 0u || done >= total || phase != ctx->lastPhase || ctx->lastDrawMs == 0u);
+    if (!force && now - ctx->lastDrawMs < LOAD_DRAW_MS)
+        return;
+    ctx->lastDrawMs = now;
+    ctx->lastPhase = phase;
+
+    PortProgressState state;
+    memset(&state, 0, sizeof(state));
+    state.title = PortLocGet("prog.banner.applying_title");
+    state.subtitle = PortLocGet(phase == 0 ? "prog.banner.building_sub" : "prog.banner.installing_sub");
+    state.fraction = frac;
+    state.rows = NULL;
+    state.rowCount = 0;
+    state.footer = PortLocGet("prog.banner.applying_footer");
+    PortProgressScreenRender(state);
+}
+
 void RenderGameLoad(const char *stage, int done, int total, float fraction, bool buildingColCache, bool force)
 {
     if (!loadActive || !screenActive)
@@ -619,21 +841,21 @@ void RenderGameLoad(const char *stage, int done, int total, float fraction, bool
         if (total > 0)
             snprintf(progressBuf, sizeof(progressBuf), "%d / %d", done, total);
         else
-            snprintf(progressBuf, sizeof(progressBuf), "Step %d / %d", loadChunksDone, LOAD_TOTAL_CHUNKS);
+            snprintf(progressBuf, sizeof(progressBuf), PortLocGet("prog.step_fmt"), loadChunksDone, LOAD_TOTAL_CHUNKS);
 
         PortProgressRow rows[3];
-        rows[0].label = "PROGRESS:";
+        rows[0].label = PortLocGet("prog.row.progress");
         rows[0].value = progressBuf;
-        rows[1].label = "ELAPSED:";
+        rows[1].label = PortLocGet("prog.row.elapsed");
         rows[1].value = elapsed;
-        rows[2].label = "STAGE:";
-        rows[2].value = loadLastStage[0] ? loadLastStage : "Indexing world";
+        rows[2].label = PortLocGet("prog.row.stage");
+        rows[2].value = loadLastStage[0] ? loadLastStage : PortLocGet("prog.indexing_world");
 
-        state.title = "First-Run Setup";
-        state.subtitle = "First launch only: indexing world collision data.";
+        state.title = PortLocGet("prog.first_run.title");
+        state.subtitle = PortLocGet("prog.first_run.sub");
         state.rows = rows;
         state.rowCount = 3;
-        state.footer = "One-time cache saved to SD for faster future launches.";
+        state.footer = PortLocGet("prog.first_run.footer");
         PortProgressScreenRender(state);
         return;
     }
@@ -641,7 +863,7 @@ void RenderGameLoad(const char *stage, int done, int total, float fraction, bool
     char loadSubtitle[96];
     FormatLoadSubtitle(loadLastStage, loadSubtitle, sizeof(loadSubtitle));
 
-    state.title = "Loading San Andreas";
+    state.title = PortLocGet("prog.load.title");
     state.subtitle = loadSubtitle;
     state.rows = NULL;
     state.rowCount = 0;
@@ -682,61 +904,56 @@ void PortProgressScreenRender(const PortProgressState &state)
     if (!BeginFrame())
         return;
 
-    const bool compactMode = (!state.rows || state.rowCount <= 0) &&
-                             (!state.footer || !state.footer[0]) &&
-                             (!state.prompt || !state.prompt[0]);
-    const float cardTop = compactMode ? COMPACT_TOP : TELE_TOP;
-    const float subY = compactMode ? 193.0f : 141.0f;
-    const float barY = compactMode ? 212.0f : 158.0f;
+    const int activeRows = (state.rows && state.rowCount > 0) ? state.rowCount : 0;
+    const bool hasFooterOrPrompt = (state.footer && state.footer[0]) || (state.prompt && state.prompt[0]);
+    const PortProgressLayout layout = PortProgressComputeLayoutForState(activeRows, hasFooterOrPrompt);
 
-    DrawSplashBackdrop(false, compactMode);
-    DrawProgressHeader(state.title, state.fraction);
+    DrawSplashBand(layout);
+    DrawProgressHeader(layout, state.title, state.fraction);
 
     CRGBA lightBlue = HudColour.GetRGBA(HUD_COLOUR_LIGHTBLUE);
-    // Bottom loading card: compact strip for normal loads, full card for setup telemetry.
-    CSprite2d::DrawRect(CRect(TELE_LEFT - 1.0f, cardTop - 1.0f, TELE_RIGHT + 1.0f, TELE_BOTTOM + 1.0f),
-                        CRGBA(0, 0, 0, 220));
-    CSprite2d::DrawRect(CRect(TELE_LEFT, cardTop, TELE_RIGHT, TELE_BOTTOM), CRGBA(10, 12, 16, 232));
-    CSprite2d::DrawRect(CRect(TELE_LEFT, cardTop, TELE_RIGHT, cardTop + 1.0f),
-                        CRGBA(lightBlue.red, lightBlue.green, lightBlue.blue, 215));
+    const CRGBA accentLine = MakeOpaqueAccent(lightBlue, 215);
+    // Edge-to-edge bottom panel sized tightly to active rows and footer.
+    CSprite2d::DrawRect(CRect(layout.cardLeft, layout.cardAccentTop, layout.cardRight, layout.cardAccentBottom),
+                        accentLine);
+    CSprite2d::DrawRect(CRect(layout.cardLeft, layout.cardTop, layout.cardRight, layout.cardBottom), COL_BAR_BG);
 
     if (state.subtitle && state.subtitle[0]) {
         char subGxt[160];
         FormatFontString(state.subtitle, subGxt, sizeof(subGxt));
         if (subGxt[0]) {
             float ssx = 0.0f, ssy = 0.0f;
-            PortUiDirectFontScale(true, 12.5f, 1.0f, &ssx, &ssy);
-            ResetCommonFont(TELE_INNER_LEFT, SCREEN_W, SCREEN_W, 0);
+            PortUiDirectFontScale(true, 11.5f, 1.0f, &ssx, &ssy);
+            ResetCommonFont(layout.innerLeft, layout.screenW, layout.screenW, 0);
             CFont::SetFontStyle(FO_FONT_STYLE_STANDARD);
             CFont::SetOrientation(FO_LEFT);
             CFont::SetScale(ssx, ssy);
-            EllipsizeToWidth(subGxt, sizeof(subGxt), TELE_CONTENT_W);
+            EllipsizeToWidth(subGxt, sizeof(subGxt), layout.contentWidth);
             CFont::SetColor(COL_TEXT_VALUE);
-            CFont::PrintString(TELE_INNER_LEFT, subY, subGxt);
+            CFont::PrintString(layout.innerLeft, layout.subtitleY, subGxt);
         }
     }
 
-    DrawProgressBarFull(barY, state.fraction);
+    DrawProgressBarFull(layout, state.fraction);
 
     if (state.rows && state.rowCount > 0) {
         float msx = 0.0f, msy = 0.0f;
-        PortUiDirectFontScale(true, 12.0f, 1.0f, &msx, &msy);
+        PortUiDirectFontScale(true, 11.0f, 1.0f, &msx, &msy);
         const int maxRows = state.rowCount < 4 ? state.rowCount : 4;
-        const float rowY[2] = {173.0f, 189.0f};
         for (int i = 0; i < maxRows; i++) {
             const int gridRow = i / 2;
             const int gridCol = i % 2;
-            const float colLeft = gridCol == 0 ? TELE_INNER_LEFT : TELE_COL1_LEFT;
+            const float colLeft = gridCol == 0 ? layout.innerLeft : layout.col1Left;
             const bool spanBoth = (gridCol == 0) && (i + 1 >= maxRows);
-            const float colRight = (gridCol == 0 && !spanBoth) ? TELE_COL0_RIGHT : TELE_INNER_RIGHT;
-            const float y = rowY[gridRow];
+            const float colRight = (gridCol == 0 && !spanBoth) ? layout.col0Right : layout.innerRight;
+            const float y = layout.rowY[gridRow];
 
             char labelGxt[64];
             char valueGxt[96];
             FormatFontString(state.rows[i].label, labelGxt, sizeof(labelGxt));
             FormatFontString(state.rows[i].value, valueGxt, sizeof(valueGxt));
 
-            ResetCommonFont(0.0f, SCREEN_W, SCREEN_W, 0);
+            ResetCommonFont(0.0f, layout.screenW, layout.screenW, 0);
             CFont::SetFontStyle(FO_FONT_STYLE_STANDARD);
             CFont::SetScale(msx, msy);
             float labelW = 0.0f;
@@ -760,40 +977,56 @@ void PortProgressScreenRender(const PortProgressState &state)
     }
 
     if (state.footer && state.footer[0]) {
-        CSprite2d::DrawRect(CRect(TELE_INNER_LEFT, 207.0f, TELE_INNER_RIGHT, 208.0f),
+        CSprite2d::DrawRect(CRect(layout.innerLeft, layout.dividerTop, layout.innerRight, layout.dividerBottom),
                             CRGBA(lightBlue.red, lightBlue.green, lightBlue.blue, 90));
         char gxt[256];
         FormatFontString(state.footer, gxt, sizeof(gxt));
         if (gxt[0]) {
             float fsx = 0.0f, fsy = 0.0f;
-            PortUiDirectFontScale(true, 11.0f, 1.0f, &fsx, &fsy);
-            ResetCommonFont(TELE_INNER_LEFT, TELE_INNER_RIGHT, TELE_CONTENT_W, 0);
+            PortUiDirectFontScale(true, 10.5f, 1.0f, &fsx, &fsy);
+            const float baseFsy = fsy;
+            ResetCommonFont(layout.innerLeft, layout.screenW, layout.screenW, 0);
             CFont::SetFontStyle(FO_FONT_STYLE_STANDARD);
             CFont::SetOrientation(FO_LEFT);
             CFont::SetScale(fsx, fsy);
-            CFont::SetWrapx(TELE_INNER_RIGHT);
+            const float rawW = CFont::GetStringWidth(gxt, true, false);
+            if (rawW > layout.contentWidth) {
+                PortUiFitScaleUniform(layout.contentWidth, rawW, &fsx, &fsy);
+                const float minSy = baseFsy * 0.78f;
+                if (fsy < minSy) {
+                    const float ratio = minSy / fsy;
+                    fsx *= ratio;
+                    fsy = minSy;
+                    CFont::SetScale(fsx, fsy);
+                    EllipsizeToWidth(gxt, sizeof(gxt), layout.contentWidth);
+                } else {
+                    CFont::SetScale(fsx, fsy);
+                }
+            }
+            const float footerY =
+                layout.footerSingleY + (1.0f - (baseFsy > 0.0f ? fsy / baseFsy : 1.0f)) * 5.0f;
             CFont::SetColor(COL_TEXT_FOOTER);
-            Int16 lines = CFont::GetNumberLines(TELE_INNER_LEFT, 209.0f, gxt);
-            const float footerY = lines <= 1 ? 214.0f : 209.0f;
-            CFont::PrintString(TELE_INNER_LEFT, footerY, gxt);
+            CFont::PrintString(layout.innerLeft, footerY, gxt);
         }
     } else if (state.prompt && state.prompt[0]) {
-        CSprite2d::DrawRect(CRect(TELE_INNER_LEFT, 207.0f, TELE_INNER_RIGHT, 208.0f),
+        CSprite2d::DrawRect(CRect(layout.innerLeft, layout.dividerTop, layout.innerRight, layout.dividerBottom),
                             CRGBA(lightBlue.red, lightBlue.green, lightBlue.blue, 95));
         char gxt[128];
         FormatFontString(state.prompt, gxt, sizeof(gxt));
         if (gxt[0]) {
             float psx = 0.0f, psy = 0.0f;
-            PortUiDirectFontScale(true, 12.0f, 1.0f, &psx, &psy);
-            ResetCommonFont(0.0f, SCREEN_W, SCREEN_W, 0);
+            PortUiDirectFontScale(true, 11.0f, 1.0f, &psx, &psy);
+            const float basePsy = psy;
+            ResetCommonFont(0.0f, layout.screenW, layout.screenW, 0);
             CFont::SetFontStyle(FO_FONT_STYLE_STANDARD);
             CFont::SetOrientation(FO_CENTRE);
             CFont::SetScale(psx, psy);
-            PortUiFitScaleUniform(TELE_CONTENT_W, CFont::GetStringWidth(gxt, true, false), &psx, &psy);
+            PortUiFitScaleUniform(layout.contentWidth, CFont::GetStringWidth(gxt, true, false), &psx, &psy);
             CFont::SetScale(psx, psy);
-            CFont::SetCentreSize(SCREEN_W);
+            CFont::SetCentreSize(layout.screenW);
+            const float promptY = layout.promptY + (1.0f - (basePsy > 0.0f ? psy / basePsy : 1.0f)) * 5.0f;
             CFont::SetColor(COL_GOLD);
-            CFont::PrintString(SCREEN_W * 0.5f, 213.0f, gxt);
+            CFont::PrintString(layout.screenW * 0.5f, promptY, gxt);
         }
     }
 
@@ -839,7 +1072,7 @@ bool PortProgressScreenShowNotice(const char *title, const char *const *lines, i
                 u64 rem = (timeoutMs - elapsed + 999u) / 1000u;
                 char countdown[128];
                 snprintf(countdown, sizeof(countdown), "%s (%lus)",
-                         prompt && prompt[0] ? prompt : "Press any button to continue", (unsigned long)rem);
+                         prompt && prompt[0] ? prompt : PortLocGet("prog.press_continue"), (unsigned long)rem);
                 DrawNoticeFrame(title, lines, lineCount, countdown);
             } else {
                 DrawNoticeFrame(title, lines, lineCount, prompt);
@@ -853,6 +1086,74 @@ bool PortProgressScreenShowNotice(const char *title, const char *const *lines, i
     return result;
 }
 
+bool PortProgressScreenShowBannerChoice(int *inOutPreset)
+{
+    bool ownSession = !screenActive;
+    if (ownSession)
+        PortProgressScreenBegin(true);
+
+    bool released = false;
+    bool apply = false;
+    bool needDraw = true;
+
+    for (;;) {
+        if (!PortSuspendPumpApt()) {
+            PortSuspendOnExit();
+            apply = false;
+            break;
+        }
+        if (PortSuspendOnResumeFrame())
+            needDraw = true;
+
+        hidScanInput();
+        u32 down = hidKeysDown();
+        if (released) {
+            if (down & KEY_A) {
+                if (inOutPreset)
+                    *inOutPreset = PORT_BANNER_PRESET_GROVE_STREET;
+                apply = true;
+                break;
+            } else if (down & KEY_B) {
+                apply = false;
+                break;
+            }
+        }
+        released = released || !hidKeysHeld();
+
+        if (needDraw) {
+            DrawBannerChoiceFrame();
+            needDraw = false;
+        }
+        gspWaitForVBlank();
+    }
+
+    if (ownSession)
+        PortProgressScreenEnd();
+    return apply;
+}
+
+int32_t PortProgressScreenApplyBanner(uint64_t titleId, const char *gameRootDir, const char *userDir,
+                                      int preset, const char *appVersion, bool loadSplash,
+                                      uint32_t *outResult)
+{
+    bool ownSession = !screenActive;
+    if (ownSession)
+        PortProgressScreenBegin(loadSplash);
+
+    BannerApplyProgressCtx ctx;
+    ctx.lastDrawMs = 0u;
+    ctx.lastPhase = -1;
+    ctx.maxFraction = 0.0f;
+
+    PortBannerStatus status = PortBannerApplySelfRepack(
+        titleId, gameRootDir, userDir, preset, appVersion,
+        OnBannerApplyProgress, &ctx, outResult);
+
+    if (ownSession)
+        PortProgressScreenEnd();
+    return status;
+}
+
 void PortLoadProgressBegin()
 {
     loadActive = true;
@@ -863,7 +1164,7 @@ void PortLoadProgressBegin()
     loadColCacheSeen = false;
     loadLastStage[0] = '\0';
     PortProgressScreenBegin(true);
-    RenderGameLoad("Initializing game data...", 0, 0, 0.02f, false, true);
+    RenderGameLoad(PortLocGet("prog.load.init_data"), 0, 0, 0.02f, false, true);
 }
 
 void PortLoadProgressEnd()

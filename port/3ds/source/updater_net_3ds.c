@@ -7,6 +7,7 @@
 #include <mbedtls/entropy.h>
 #include <mbedtls/net_sockets.h>
 #include <mbedtls/ssl.h>
+#include <mbedtls/version.h>
 #include <mbedtls/x509.h>
 #include <mbedtls/x509_crt.h>
 
@@ -125,6 +126,10 @@ static int BioSend(void *ctx, const unsigned char *buf, size_t len)
         return MBEDTLS_ERR_NET_SEND_FAILED;
     }
     ssize_t sent = send(bio->sock, buf, len, 0);
+    if (sent == 0 && len > 0) {
+        bio->lastErrno = EPIPE;
+        return MBEDTLS_ERR_NET_SEND_FAILED;
+    }
     if (sent < 0) {
         bio->lastErrno = errno;
         if (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR)
@@ -416,7 +421,11 @@ int PortUpdateNetHttpsRequest(const char *host, uint16_t port, const char *path,
         SetErrorFmt(errorOut, errorSize, "TLS CONFIG (-0x%04X)", absRc);
         goto cleanup;
     }
+#if defined(MBEDTLS_VERSION_NUMBER) && MBEDTLS_VERSION_NUMBER >= 0x03000000
+    mbedtls_ssl_conf_min_tls_version(&conf, MBEDTLS_SSL_VERSION_TLS1_2);
+#else
     mbedtls_ssl_conf_min_version(&conf, MBEDTLS_SSL_MAJOR_VERSION_3, MBEDTLS_SSL_MINOR_VERSION_3);
+#endif
     mbedtls_ssl_conf_authmode(&conf, MBEDTLS_SSL_VERIFY_REQUIRED);
     mbedtls_ssl_conf_ca_chain(&conf, &cacert, NULL);
     mbedtls_ssl_conf_rng(&conf, mbedtls_ctr_drbg_random, &drbg);
@@ -502,7 +511,9 @@ int PortUpdateNetHttpsRequest(const char *host, uint16_t port, const char *path,
         rc = mbedtls_ssl_write(&ssl, (const unsigned char *)request + written, (size_t)(reqLen - written));
         if (rc > 0) {
             written += rc;
-        } else if (rc != MBEDTLS_ERR_SSL_WANT_READ && rc != MBEDTLS_ERR_SSL_WANT_WRITE) {
+        } else if (rc == MBEDTLS_ERR_SSL_WANT_READ || rc == MBEDTLS_ERR_SSL_WANT_WRITE) {
+            continue;
+        } else {
             unsigned absRc = rc < 0 ? (unsigned)(-rc) : (unsigned)rc;
             char diag[128];
             snprintf(diag, sizeof(diag), "host=%s write rc=-0x%04X errno=%d", host, absRc, bio.lastErrno);
@@ -536,6 +547,10 @@ int PortUpdateNetHttpsRequest(const char *host, uint16_t port, const char *path,
         if (rc == 0 || rc == MBEDTLS_ERR_SSL_PEER_CLOSE_NOTIFY)
             break;
         if (rc < 0) {
+            if (shouldCancel && shouldCancel(user)) {
+                SetError(errorOut, errorSize, "CANCELLED");
+                goto cleanup;
+            }
             unsigned absRc = (unsigned)(-rc);
             char diag[128];
             snprintf(diag, sizeof(diag), "host=%s read rc=-0x%04X errno=%d revents=0x%X",
@@ -715,7 +730,7 @@ int PortUpdateNetInstallCia(const char *ciaPath, PortUpdateProgressFn onProgress
             Result res = FSFILE_Write(ciaHandle, &written, offset, buf + done, (u32)(got - done), 0);
             if (R_FAILED(res) || written == 0) {
                 ReportInstallFailure("write", res, offset);
-                *resultOut = (uint32_t)res;
+                *resultOut = R_FAILED(res) ? (uint32_t)res : (uint32_t)-1;
                 SetError(errorOut, errorSize, "package not written");
                 ok = 0;
                 break;
@@ -742,7 +757,6 @@ int PortUpdateNetInstallCia(const char *ciaPath, PortUpdateProgressFn onProgress
     Result finishRes = AM_FinishCiaInstall(ciaHandle);
     if (R_FAILED(finishRes)) {
         ReportInstallFailure("finish", finishRes, offset);
-        AM_CancelCIAInstall(ciaHandle);
         if (haveOwnTitleId)
             AM_DeletePendingTitle(MEDIATYPE_SD, ownTitleId);
         amExit();

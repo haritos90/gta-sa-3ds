@@ -432,6 +432,14 @@ sdmc_directory=/private/assets/
             options = emulator_run.parse_args()
         self.assertTrue(options.new_game)
         self.assertEqual(options.input_script, script.resolve())
+        for bad in ("0 car 492 100,200 90\n", "0 name longscript\n", "10 A\n5 B\n", ""):
+            script.write_text(bad, encoding="utf-8")
+            stderr = io.StringIO()
+            with mock.patch.object(sys, "argv", base + ["--input-script", str(script)]):
+                with self.assertRaises(SystemExit) as caught, mock.patch("sys.stderr", stderr):
+                    emulator_run.parse_args()
+            self.assertEqual(caught.exception.code, 2, bad)
+            self.assertIn("invalid input script", stderr.getvalue(), bad)
 
     def test_input_script_exists_only_inside_the_run(self):
         profile = Path(self.temporary.name) / "profile"
@@ -448,6 +456,30 @@ sdmc_directory=/private/assets/
         emulator_run.set_input_script(profile, source)
         with emulator_run.NewGameSwitch(profile, True):
             self.assertFalse(target.exists())
+
+    def test_check_loadsave_slot_requires_save_file_or_sd_file(self):
+        profile = Path(self.temporary.name) / "profile"
+        user_dir = profile / emulator_run.AZAHAR_DATA / "sdmc" / emulator_run.USER_DIRECTORY
+        user_dir.mkdir(parents=True)
+        script = Path(self.temporary.name) / "load.input"
+        script.write_text("0 loadsave 3\n10 quit\n", encoding="utf-8")
+        empty_file = Path(self.temporary.name) / "empty.b"
+        empty_file.write_bytes(b"")
+        save_file = Path(self.temporary.name) / "save.b"
+        save_file.write_bytes(b"save")
+        options = SimpleNamespace(input_script=script, sd_files=[])
+        with self.assertRaisesRegex(emulator_run.RunnerError, "GTASAsf3.b is missing or empty"):
+            emulator_run.check_loadsave_slot(options, profile)
+        options.sd_files = [("GTASAsf3.b", empty_file)]
+        with self.assertRaisesRegex(emulator_run.RunnerError, "missing or empty"):
+            emulator_run.check_loadsave_slot(options, profile)
+        options.sd_files = [("gtasasf3.b", save_file)]
+        emulator_run.check_loadsave_slot(options, profile)
+        options.sd_files = []
+        (user_dir / "gtasasf3.b").write_bytes(b"save")
+        emulator_run.check_loadsave_slot(options, profile)
+        script.write_text("0 -\n10 quit\n", encoding="utf-8")
+        emulator_run.check_loadsave_slot(options, profile)
 
     def make_tail(self):
         directory = Path(self.temporary.name)

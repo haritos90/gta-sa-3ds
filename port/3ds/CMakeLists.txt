@@ -39,6 +39,18 @@ option(GTASA_3DS_RENDER_STAGES "Time the render part of the frame per stage in t
 # Requires GTASA_3DS_RENDER_STAGES to be enabled.
 option(GTASA_3DS_ENTITY_PARTS "Time map model entities in parts in test builds" OFF)
 set(GTASA_3DS_TEST_GRANT_MIB 0 CACHE STRING "Test builds: pretend the memory grant is this many MiB; 0 is off")
+# A build with its own card folder is a title of its own beside the standard one.
+set(GTASA_3DS_ROOT "" CACHE STRING "Card folder for the data, caches and user files, such as /3ds/salab; empty keeps the standard folder")
+set(GTASA_3DS_TITLE_ID "" CACHE STRING "Title id of a build that sets GTASA_3DS_ROOT, such as 000400000F8A5C00")
+set(GTASA_3DS_TITLE_NAME "" CACHE STRING "HOME Menu name of a build that sets GTASA_3DS_ROOT")
+# Title ids avoid the reference ports (0x2F60-0x2F62, 0xF5A35, 0xF5A37).
+set(GTASA_CIA_UNIQUE_ID 0xF8A5A)
+set(GTASA_CIA_PRODUCT_CODE CTR-P-SA3D)
+set(GTASA_CIA_PROCESS_NAME GTASA3DS)
+set(GTASA_CIA_NAME "GTA San Andreas")
+set(GTASA_CIA_LONG_NAME "GTA San Andreas for New Nintendo 3DS")
+set(GTASA_CIA_AUTHOR "Community port")
+include(${CMAKE_CURRENT_SOURCE_DIR}/tools/separate-title.cmake)
 set(GTASA_3DS_RENDER_DEBUG 0 CACHE STRING "Test builds: world colour debug mode (render_3ds.cpp); 0 is off")
 
 # Optional code generation overrides, both disabled by default:
@@ -87,6 +99,9 @@ set(PORT_INCLUDE ${CMAKE_CURRENT_SOURCE_DIR}/include)
 set(LINUX_INCLUDE ${ROOT}/port/linux/include)
 add_library(gtasa_3ds_flags INTERFACE)
 target_compile_definitions(gtasa_3ds_flags INTERFACE PLATFORM_LINUX PLATFORM_3DS NOASM __3DS__)
+if(NOT "${GTASA_3DS_ROOT}" STREQUAL "")
+  target_compile_definitions(gtasa_3ds_flags INTERFACE GTASA_3DS_ROOT="${GTASA_3DS_ROOT}")
+endif()
 if(GTASA_3DS_DIAGNOSTICS_SCREEN)
   target_compile_definitions(gtasa_3ds_flags INTERFACE GTASA_3DS_DIAGNOSTICS_SCREEN=1)
 endif()
@@ -350,9 +365,11 @@ add_library(gtasa_texcache OBJECT
   ${CMAKE_CURRENT_SOURCE_DIR}/texcache/etc1_fast.cpp
   ${CMAKE_CURRENT_SOURCE_DIR}/texcache/geocache.cpp
   ${ROOT}/thirdparty/rg_etc1/rg_etc1.cpp)
+target_compile_definitions(gtasa_texcache PRIVATE __3DS__)
 target_compile_options(gtasa_texcache PRIVATE -std=gnu++98 -fno-exceptions -fno-rtti -fno-math-errno
   -fno-trapping-math -ffp-contract=off -fno-short-enums -ffunction-sections -fdata-sections)
 target_include_directories(gtasa_texcache PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/texcache ${ROOT}/thirdparty/rg_etc1)
+target_include_directories(gtasa_texcache SYSTEM PRIVATE $ENV{DEVKITPRO}/libctru/include)
 
 set(PLATFORM_OPTIONAL_SOURCES)
 if(GTASA_3DS_COUNTERS)
@@ -361,7 +378,7 @@ if(GTASA_3DS_COUNTERS)
 endif()
 if(GTASA_3DS_TEST_HARNESS)
   list(APPEND PLATFORM_OPTIONAL_SOURCES source/etc1_bench_3ds.cpp source/shot_writer_3ds.cpp
-    source/sound_dump_3ds.cpp)
+    source/sound_dump_3ds.cpp source/test_queue_3ds.cpp source/test_queue_system_3ds.c)
 endif()
 
 add_library(gtasa_platform OBJECT
@@ -377,6 +394,11 @@ add_library(gtasa_platform OBJECT
   source/updater_core_3ds.cpp
   source/updater_3ds.cpp
   source/updater_net_3ds.c
+  source/banner_cgfx_3ds.cpp
+  source/banner_assets_3ds.cpp
+  source/banner_repack_3ds.cpp
+  source/banner_repack_sys_3ds.c
+  source/banner_builder_3ds.cpp
   source/gpu_release_3ds.cpp
   source/gamma_3ds.cpp
   source/gyro_3ds.cpp
@@ -389,6 +411,7 @@ add_library(gtasa_platform OBJECT
   source/vehicle_lod_3ds.cpp
   source/grass_reach_3ds.cpp
   source/pixel_font_3ds.cpp
+  source/loc_3ds.cpp
   source/radar_upscale_3ds.cpp
   source/radar_roads_3ds.cpp
   source/view_aspect_3ds.cpp
@@ -424,9 +447,31 @@ if(NOT "${GTASA_GAME_DATA_DIR}" STREQUAL ""
    OR NOT "${GTASA_CIA_AUDIO_FILE}" STREQUAL "")
   set(GTASA_3DS_CUSTOM_BRANDING_VAL 1)
 endif()
+set(GTASA_3DS_LTO_VAL 0)
+if(GTASA_3DS_LTO)
+  set(GTASA_3DS_LTO_VAL 1)
+endif()
+set(GTASA_3DS_HARNESS_VAL 0)
+if(GTASA_3DS_TEST_HARNESS)
+  set(GTASA_3DS_HARNESS_VAL 1)
+endif()
+set(GTASA_3DS_COUNTERS_VAL 0)
+if(GTASA_3DS_COUNTERS)
+  set(GTASA_3DS_COUNTERS_VAL 1)
+endif()
+set(GTASA_3DS_DIAG_VAL 0)
+if(GTASA_3DS_DIAGNOSTICS_SCREEN)
+  set(GTASA_3DS_DIAG_VAL 1)
+endif()
+set(GTASA_3DS_REPORTS_VAL 0)
+if(GTASA_3DS_RUN_REPORTS)
+  set(GTASA_3DS_REPORTS_VAL 1)
+endif()
+set(GTASA_3DS_BUILD_CONFIG_VAL "gtasa-cfg:lto=${GTASA_3DS_LTO_VAL},harness=${GTASA_3DS_HARNESS_VAL},counters=${GTASA_3DS_COUNTERS_VAL},diag=${GTASA_3DS_DIAG_VAL},reports=${GTASA_3DS_REPORTS_VAL},grant=${GTASA_3DS_TEST_GRANT_MIB},rdebug=${GTASA_3DS_RENDER_DEBUG}")
 add_custom_target(gtasa_3ds_build_id
   COMMAND ${CMAKE_COMMAND} -DROOT=${ROOT} -DOUT=${CMAKE_CURRENT_BINARY_DIR}/build_id_3ds.h
           -DGTASA_3DS_CUSTOM_BRANDING=${GTASA_3DS_CUSTOM_BRANDING_VAL}
+          -DGTASA_3DS_BUILD_CONFIG=${GTASA_3DS_BUILD_CONFIG_VAL}
           -P ${CMAKE_CURRENT_SOURCE_DIR}/tools/build-id.cmake
   BYPRODUCTS ${CMAKE_CURRENT_BINARY_DIR}/build_id_3ds.h
   VERBATIM)
@@ -437,6 +482,37 @@ set_property(SOURCE source/ctru_abi_3ds.c APPEND PROPERTY COMPILE_OPTIONS -fshor
 # Match Mbed TLS portlib short-enum ABI and keep outside LTO across the enum boundary.
 set_property(SOURCE source/updater_net_3ds.c APPEND PROPERTY COMPILE_OPTIONS -fshort-enums -fno-lto
              -isystem $ENV{DEVKITPRO}/portlibs/3ds/include)
+# Match libctru short-enum ABI for PxiFS0, CTR NAND, and AM calls across the enum boundary.
+set_property(SOURCE source/banner_repack_sys_3ds.c APPEND PROPERTY COMPILE_OPTIONS -fshort-enums -fno-lto)
+# Compile cold banner, localization, updater, progress, and bottom UI units for smaller size.
+set_property(SOURCE
+  source/banner_assets_3ds.cpp
+  source/banner_cgfx_3ds.cpp
+  source/banner_builder_3ds.cpp
+  source/banner_repack_3ds.cpp
+  source/banner_repack_sys_3ds.c
+  source/cheat_keyboard_3ds.cpp
+  source/loc_3ds.cpp
+  source/updater_core_3ds.cpp
+  source/updater_3ds.cpp
+  source/updater_net_3ds.c
+  source/progress_screen_3ds.cpp
+  source/bottom_ui_3ds.cpp
+  APPEND PROPERTY COMPILE_OPTIONS -Os)
+# Use C++17 on standalone banner and localization units that use modern standard library helpers.
+set_property(SOURCE
+  source/banner_assets_3ds.cpp
+  source/banner_cgfx_3ds.cpp
+  source/banner_builder_3ds.cpp
+  source/banner_repack_3ds.cpp
+  source/loc_3ds.cpp
+  APPEND PROPERTY COMPILE_OPTIONS -std=gnu++17 -Wno-template-body)
+if(GTASA_3DS_TEST_HARNESS)
+  # Match libctru short-enum ABI for APT and AM service calls outside LTO.
+  set_property(SOURCE source/test_queue_system_3ds.c APPEND PROPERTY COMPILE_OPTIONS -fshort-enums -fno-lto)
+  set_property(SOURCE source/test_queue_system_3ds.c APPEND PROPERTY COMPILE_DEFINITIONS
+               GTASA_3DS_CIA_UNIQUE_ID=${GTASA_CIA_UNIQUE_ID})
+endif()
 if(GTASA_3DS_RENDER_DEBUG GREATER 0)
   set_property(SOURCE source/render_3ds.cpp source/render_far_3ds.cpp source/render_textures_3ds.cpp
                source/render_post_3ds.cpp source/render_rw_device_3ds.cpp
@@ -614,8 +690,8 @@ endif()
 find_program(GTASA_SMDHTOOL_EXECUTABLE NAMES smdhtool HINTS $ENV{DEVKITPRO}/tools/bin)
 if(GTASA_SMDHTOOL_EXECUTABLE)
   add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/gtasa-3ds-link.smdh
-    COMMAND ${GTASA_SMDHTOOL_EXECUTABLE} --create "GTA San Andreas" "GTA San Andreas for New Nintendo 3DS"
-      "Community port" ${GTASA_CIA_ICON} ${CMAKE_CURRENT_BINARY_DIR}/gtasa-3ds-link.smdh
+    COMMAND ${GTASA_SMDHTOOL_EXECUTABLE} --create ${GTASA_CIA_NAME} ${GTASA_CIA_LONG_NAME}
+      "${GTASA_CIA_AUTHOR}" ${GTASA_CIA_ICON} ${CMAKE_CURRENT_BINARY_DIR}/gtasa-3ds-link.smdh
     DEPENDS ${GTASA_CIA_ICON}
     VERBATIM)
   add_custom_target(gtasa_3ds_smdh DEPENDS ${CMAKE_CURRENT_BINARY_DIR}/gtasa-3ds-link.smdh)
@@ -658,11 +734,13 @@ if(GTASA_BANNER_CUSTOM)
     add_dependencies(gtasa_3ds_banner gtasa_3ds_game_art)
   endif()
 endif()
-# Title ids avoid the reference ports (0x2F60-0x2F62, 0xF5A35, 0xF5A37).
-set(GTASA_CIA_UNIQUE_ID 0xF8A5A)
-set_property(SOURCE source/osw_3ds.cpp APPEND PROPERTY COMPILE_DEFINITIONS
+set_property(SOURCE source/osw_3ds.cpp source/frontend_3ds.cpp APPEND PROPERTY COMPILE_DEFINITIONS
              GTASA_3DS_CIA_UNIQUE_ID=${GTASA_CIA_UNIQUE_ID})
-set(GTASA_CIA_PRODUCT_CODE CTR-P-SA3D)
+set_property(SOURCE source/banner_builder_3ds.cpp APPEND PROPERTY COMPILE_DEFINITIONS
+             "GTASA_CIA_NAME=\"${GTASA_CIA_NAME}\""
+             "GTASA_CIA_LONG_NAME=\"${GTASA_CIA_LONG_NAME}\""
+             "GTASA_CIA_AUTHOR=\"${GTASA_CIA_AUTHOR}\""
+             GTASA_3DS_CIA_UNIQUE_ID=${GTASA_CIA_UNIQUE_ID})
 # The CIA title version is MAJOR.MINOR.PATCH of port/3ds/VERSION.
 set(GTASA_VERSION_FILE ${CMAKE_CURRENT_SOURCE_DIR}/VERSION)
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${GTASA_VERSION_FILE})
@@ -704,7 +782,7 @@ if(GTASA_MAKEROM_EXECUTABLE AND GTASA_SMDHTOOL_EXECUTABLE)
       -icon ${CMAKE_CURRENT_BINARY_DIR}/gtasa-3ds-link.smdh
       -banner ${GTASA_CIA_BANNER}
       -ver ${GTASA_CIA_VERSION_U16}
-      -DAPP_TITLE=GTASA3DS -DAPP_PRODUCT_CODE=${GTASA_CIA_PRODUCT_CODE} -DAPP_UNIQUE_ID=${GTASA_CIA_UNIQUE_ID}
+      -DAPP_TITLE=${GTASA_CIA_PROCESS_NAME} -DAPP_PRODUCT_CODE=${GTASA_CIA_PRODUCT_CODE} -DAPP_UNIQUE_ID=${GTASA_CIA_UNIQUE_ID}
     # makerom 0.19.0 drops the minor part, so the finished package receives it here.
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/cia-version.py
       ${CMAKE_CURRENT_BINARY_DIR}/gtasa-3ds-link.cia ${GTASA_CIA_MAJOR}.${GTASA_CIA_MINOR}.${GTASA_CIA_MICRO}

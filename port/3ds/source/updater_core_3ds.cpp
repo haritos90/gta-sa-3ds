@@ -134,8 +134,10 @@ void JsonSkipSpace(JsonCursor *c)
     }
 }
 
-bool JsonParseString(JsonCursor *c, char *out, size_t outSize)
+bool JsonParseString(JsonCursor *c, char *out, size_t outSize, bool *truncatedOut = NULL)
 {
+    if (truncatedOut)
+        *truncatedOut = false;
     JsonSkipSpace(c);
     if (c->pos >= c->length || c->data[c->pos] != '"')
         return false;
@@ -189,8 +191,12 @@ bool JsonParseString(JsonCursor *c, char *out, size_t outSize)
                 return false;
             }
         }
-        if (out && outSize && written + 1 < outSize)
-            out[written++] = ch;
+        if (out && outSize) {
+            if (written + 1 < outSize)
+                out[written++] = ch;
+            else if (truncatedOut)
+                *truncatedOut = true;
+        }
     }
     return false;
 }
@@ -355,6 +361,8 @@ bool JsonParseAssets(JsonCursor *c, PortUpdateReleaseInfo *out)
         char name[96];
         char url[2048];
         uint32_t size = 0;
+        bool nameTruncated = false;
+        bool urlTruncated = false;
         name[0] = '\0';
         url[0] = '\0';
 
@@ -371,10 +379,10 @@ bool JsonParseAssets(JsonCursor *c, PortUpdateReleaseInfo *out)
                 c->pos++;
 
                 if (strcmp(key, "name") == 0) {
-                    if (!JsonParseString(c, name, sizeof(name)))
+                    if (!JsonParseString(c, name, sizeof(name), &nameTruncated))
                         return false;
                 } else if (strcmp(key, "browser_download_url") == 0) {
-                    if (!JsonParseString(c, url, sizeof(url)))
+                    if (!JsonParseString(c, url, sizeof(url), &urlTruncated))
                         return false;
                 } else if (strcmp(key, "size") == 0) {
                     if (!JsonParseUint32(c, &size))
@@ -399,7 +407,7 @@ bool JsonParseAssets(JsonCursor *c, PortUpdateReleaseInfo *out)
             }
         }
 
-        if (name[0] && url[0]) {
+        if (!nameTruncated && !urlTruncated && name[0] && url[0]) {
             if (!out->assetUrl[0] && EndsWithIgnoreCase(name, ".cia")) {
                 snprintf(out->assetName, sizeof(out->assetName), "%s", name);
                 snprintf(out->assetUrl, sizeof(out->assetUrl), "%s", url);
@@ -581,7 +589,143 @@ bool PortUpdateIsNewer(const char *currentText, const char *candidateText)
     return PortUpdateCompareVersion(&current, &candidate) < 0;
 }
 
+bool PortUpdateVersionIsPrerelease(const char *text)
+{
+    PortUpdateVersion parsed;
+    if (!PortUpdateParseVersion(text, &parsed))
+        return false;
+    return parsed.prerelease[0] != '\0';
+}
+
+bool PortUpdateReleaseMatchesChannel(const PortUpdateReleaseInfo *rel, enum PortUpdateChannel channel)
+{
+    if (!rel || rel->draft)
+        return false;
+    const char *verText = rel->version[0] ? rel->version : rel->tag;
+    PortUpdateVersion parsed;
+    if (!PortUpdateParseVersion(verText, &parsed))
+        return false;
+    if (channel == PORT_UPDATE_CHANNEL_UNSTABLE)
+        return true;
+    // Reject prerelease flags and SemVer suffixes on the stable track.
+    return !rel->prerelease && parsed.prerelease[0] == '\0';
+}
+
+static bool ParseReleaseObject(JsonCursor *c, PortUpdateReleaseInfo *out, bool *validTagOut)
+{
+    if (!c || !out)
+        return false;
+    memset(out, 0, sizeof(*out));
+    if (validTagOut)
+        *validTagOut = false;
+
+    JsonSkipSpace(c);
+    if (c->pos >= c->length || c->data[c->pos] != '{')
+        return false;
+    c->pos++;
+    JsonSkipSpace(c);
+    if (c->pos < c->length && c->data[c->pos] == '}') {
+        c->pos++;
+        return true;
+    }
+
+    bool closed = false;
+    bool tagTruncated = false;
+    while (c->pos < c->length) {
+        char key[64];
+        if (!JsonParseString(c, key, sizeof(key)))
+            return false;
+        JsonSkipSpace(c);
+        if (c->pos >= c->length || c->data[c->pos] != ':')
+            return false;
+        c->pos++;
+
+        if (strcmp(key, "tag_name") == 0) {
+            if (!JsonParseString(c, out->tag, sizeof(out->tag), &tagTruncated))
+                return false;
+            if (tagTruncated)
+                out->tag[0] = '\0';
+        } else if (strcmp(key, "draft") == 0) {
+            if (!JsonParseBool(c, &out->draft))
+                return false;
+        } else if (strcmp(key, "prerelease") == 0) {
+            if (!JsonParseBool(c, &out->prerelease))
+                return false;
+        } else if (strcmp(key, "assets") == 0) {
+            if (!JsonParseAssets(c, out))
+                return false;
+        } else if (strcmp(key, "body") == 0) {
+            JsonSkipSpace(c);
+            if (c->pos + 4 <= c->length && strncmp(c->data + c->pos, "null", 4) == 0) {
+                c->pos += 4;
+                out->releaseNotes[0] = '\0';
+            } else {
+                char rawBody[4096];
+                if (!JsonParseString(c, rawBody, sizeof(rawBody)))
+                    return false;
+                PortUpdateFormatReleaseNotes(rawBody, out->releaseNotes, sizeof(out->releaseNotes));
+            }
+        } else {
+            if (!JsonSkipValue(c, 0))
+                return false;
+        }
+
+        JsonSkipSpace(c);
+        if (c->pos >= c->length)
+            return false;
+        if (c->data[c->pos] == ',') {
+            c->pos++;
+            continue;
+        }
+        if (c->data[c->pos] == '}') {
+            c->pos++;
+            closed = true;
+            break;
+        }
+        return false;
+    }
+
+    if (!closed)
+        return false;
+
+    PortUpdateVersion parsed;
+    if (!tagTruncated && out->tag[0] && PortUpdateParseVersion(out->tag, &parsed)) {
+        int written;
+        if (parsed.prerelease[0]) {
+            written = snprintf(out->version, sizeof(out->version), "%u.%u.%u-%s",
+                               parsed.major, parsed.minor, parsed.patch, parsed.prerelease);
+        } else {
+            written = snprintf(out->version, sizeof(out->version), "%u.%u.%u",
+                               parsed.major, parsed.minor, parsed.patch);
+        }
+        if (written >= 0 && (size_t)written < sizeof(out->version)) {
+            if (validTagOut)
+                *validTagOut = true;
+        } else {
+            out->version[0] = '\0';
+            if (validTagOut)
+                *validTagOut = false;
+        }
+    }
+    return true;
+}
+
 bool PortUpdateParseReleaseJson(const char *json, size_t length, PortUpdateReleaseInfo *out)
+{
+    if (!json || !out)
+        return false;
+    JsonCursor c;
+    c.data = json;
+    c.length = length;
+    c.pos = 0;
+    bool validTag = false;
+    if (!ParseReleaseObject(&c, out, &validTag) || !validTag)
+        return false;
+    return true;
+}
+
+bool PortUpdateParseReleaseListJson(const char *json, size_t length, enum PortUpdateChannel channel,
+                                    PortUpdateReleaseInfo *out)
 {
     if (!json || !out)
         return false;
@@ -592,50 +736,50 @@ bool PortUpdateParseReleaseJson(const char *json, size_t length, PortUpdateRelea
     c.pos = 0;
 
     JsonSkipSpace(&c);
-    if (c.pos >= c.length || c.data[c.pos] != '{')
+    if (c.pos >= c.length)
+        return false;
+
+    if (c.data[c.pos] == '{') {
+        PortUpdateReleaseInfo candidate;
+        bool validTag = false;
+        if (!ParseReleaseObject(&c, &candidate, &validTag) || !validTag)
+            return false;
+        JsonSkipSpace(&c);
+        if (c.pos != c.length)
+            return false;
+        if (PortUpdateReleaseMatchesChannel(&candidate, channel))
+            *out = candidate;
+        return true;
+    }
+
+    if (c.data[c.pos] != '[')
         return false;
     c.pos++;
     JsonSkipSpace(&c);
-    if (c.pos < c.length && c.data[c.pos] == '}')
-        return false;
+    if (c.pos < c.length && c.data[c.pos] == ']') {
+        c.pos++;
+        JsonSkipSpace(&c);
+        return c.pos == c.length;
+    }
+
+    bool hasBest = false;
+    PortUpdateVersion bestVersion;
+    memset(&bestVersion, 0, sizeof(bestVersion));
 
     while (c.pos < c.length) {
-        char key[64];
-        if (!JsonParseString(&c, key, sizeof(key)))
+        PortUpdateReleaseInfo candidate;
+        bool validTag = false;
+        if (!ParseReleaseObject(&c, &candidate, &validTag))
             return false;
-        JsonSkipSpace(&c);
-        if (c.pos >= c.length || c.data[c.pos] != ':')
-            return false;
-        c.pos++;
-
-        if (strcmp(key, "tag_name") == 0) {
-            if (!JsonParseString(&c, out->tag, sizeof(out->tag)))
-                return false;
-        } else if (strcmp(key, "draft") == 0) {
-            if (!JsonParseBool(&c, &out->draft))
-                return false;
-        } else if (strcmp(key, "prerelease") == 0) {
-            if (!JsonParseBool(&c, &out->prerelease))
-                return false;
-        } else if (strcmp(key, "assets") == 0) {
-            if (!JsonParseAssets(&c, out))
-                return false;
-        } else if (strcmp(key, "body") == 0) {
-            JsonSkipSpace(&c);
-            if (c.pos + 4 <= c.length && strncmp(c.data + c.pos, "null", 4) == 0) {
-                c.pos += 4;
-                out->releaseNotes[0] = '\0';
-            } else {
-                char rawBody[4096];
-                if (!JsonParseString(&c, rawBody, sizeof(rawBody)))
-                    return false;
-                PortUpdateFormatReleaseNotes(rawBody, out->releaseNotes, sizeof(out->releaseNotes));
+        if (validTag && PortUpdateReleaseMatchesChannel(&candidate, channel)) {
+            PortUpdateVersion candVersion;
+            if (PortUpdateParseVersion(candidate.version, &candVersion) &&
+                (!hasBest || PortUpdateCompareVersion(&candVersion, &bestVersion) > 0)) {
+                *out = candidate;
+                bestVersion = candVersion;
+                hasBest = true;
             }
-        } else {
-            if (!JsonSkipValue(&c, 0))
-                return false;
         }
-
         JsonSkipSpace(&c);
         if (c.pos >= c.length)
             return false;
@@ -643,21 +787,14 @@ bool PortUpdateParseReleaseJson(const char *json, size_t length, PortUpdateRelea
             c.pos++;
             continue;
         }
-        if (c.data[c.pos] == '}')
-            break;
+        if (c.data[c.pos] == ']') {
+            c.pos++;
+            JsonSkipSpace(&c);
+            return c.pos == c.length;
+        }
         return false;
     }
-
-    PortUpdateVersion parsed;
-    if (!out->tag[0] || !PortUpdateParseVersion(out->tag, &parsed))
-        return false;
-    if (parsed.prerelease[0]) {
-        snprintf(out->version, sizeof(out->version), "%u.%u.%u-%s",
-                 parsed.major, parsed.minor, parsed.patch, parsed.prerelease);
-    } else {
-        snprintf(out->version, sizeof(out->version), "%u.%u.%u", parsed.major, parsed.minor, parsed.patch);
-    }
-    return true;
+    return false;
 }
 
 static bool StartsWithIgnoreCase(const char *text, const char *prefix)
@@ -912,6 +1049,16 @@ bool PortUpdateFormatReleaseNotes(const char *rawBody, char *out, size_t outSize
     return out[0] != '\0';
 }
 
+static bool HasUnsafeUrlChar(const char *s, size_t len)
+{
+    for (size_t i = 0; i < len; i++) {
+        const unsigned char c = (unsigned char)s[i];
+        if (c <= 0x20u || c == 0x7fu)
+            return true;
+    }
+    return false;
+}
+
 bool PortUpdateParseUrl(const char *url, PortUpdateUrl *out)
 {
     if (!url || !out)
@@ -932,7 +1079,7 @@ bool PortUpdateParseUrl(const char *url, PortUpdateUrl *out)
     }
     const char *nameEnd = colon ? colon : hostEnd;
     size_t hostLen = (size_t)(nameEnd - p);
-    if (!hostLen || hostLen >= sizeof(out->host))
+    if (!hostLen || hostLen >= sizeof(out->host) || HasUnsafeUrlChar(p, hostLen))
         return false;
     memcpy(out->host, p, hostLen);
     out->host[hostLen] = '\0';
@@ -949,7 +1096,7 @@ bool PortUpdateParseUrl(const char *url, PortUpdateUrl *out)
 
     if (slash) {
         size_t pathLen = strlen(slash);
-        if (pathLen >= sizeof(out->path))
+        if (pathLen >= sizeof(out->path) || HasUnsafeUrlChar(slash, pathLen))
             return false;
         memcpy(out->path, slash, pathLen + 1);
     } else {

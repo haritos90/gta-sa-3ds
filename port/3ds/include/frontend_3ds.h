@@ -54,6 +54,10 @@ int32 GetTop2DMode();
 void SetTop2DMode(int32 mode);
 int32 GetBottomBrightness();
 void SetBottomBrightness(int32 level);
+int32 GetBannerPreset();
+void SetBannerPreset(int32 preset);
+int32 GetUpdateChannel();
+void SetUpdateChannel(int32 channel);
 
 // Persisted 3DS Circle Pad, C-Stick response curve, and gyroscope aiming settings.
 int32 GetCirclePadSensitivity();
@@ -92,6 +96,7 @@ void PortPrintFitInBox(float x, float y, char *text, PortUiFrontendTier tier, fl
 void PortFrontendInitScreens();
 void PortFrontendOnLoadSettings(CMenuManager *menu);
 bool PortFrontendHandleOption(CMenuManager *menu, uint8 action, int8 leftRight);
+bool PortFrontendConsumeSuppressSelect();
 void PortFrontendResetDisplayHudDefaults();
 void PortFrontendResetGraphicsDefaults();
 void PortFrontendResetControlsDefaults();
@@ -118,6 +123,10 @@ void PortFrontendPrintRadioStationList(CMenuManager *menu);
 // Whether to move up or down now, which repeats while the D-Pad or the stick is held.
 bool PortFrontendStepInput(bool up);
 void PortFrontendSetDefaultPreferences(CMenuManager *menu, int8 screenToDefault);
+bool PortFrontendShouldSaveOnScreenSwitch(int8 prevScreen, int8 newScreen);
+void PortFrontendOnScreenSwitch(CMenuManager *menu, int8 prevScreen, int8 newScreen);
+bool PortFrontendHasPendingGraphicsEdit();
+void PortFrontendDiscardPendingGraphicsEdit();
 
 // Shared Cheats keyboard state and touch hooks bridging frontend and bottom UI.
 const PortCheatKbLayout &PortCheatsKeyboardLayout();

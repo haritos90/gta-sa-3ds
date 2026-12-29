@@ -8,8 +8,11 @@
 #include "bottom_pickers_3ds.h"
 #include "bottom_ui_3ds.h"
 #include "cheat_keyboard_3ds.h"
+#include "data_root_3ds.h"
 #include "frontend_3ds.h"
 #include "gyro_3ds.h"
+#include "loc_3ds.h"
+#include "pixel_font_3ds.h"
 #include "pool_ui_3ds.h"
 #include "render_3ds.h"
 #include "ui_typography_3ds.h"
@@ -381,6 +384,7 @@ PortBottomRenderFingerprint BuildRenderFingerprint(PortBottomUiView view, CPlaye
     fp.activeWeaponSlot = g_uiState.activeWeaponSlot;
     fp.activeRadioStation = g_uiState.activeRadioStation;
     fp.hasUserTracks = g_uiState.hasUserTracks;
+    fp.locRevision = PortLocRevision();
 
     const PortBottomOverlayMode activeOverlay = PortBottomResolveOverlay(g_uiState);
     fp.overlayMode = (int)activeOverlay;
@@ -433,6 +437,7 @@ PortBottomRenderFingerprint BuildRenderFingerprint(PortBottomUiView view, CPlaye
         fp.menuOption = (int)FrontEndMenuManager.CurrentOption;
         fp.menuMain = FrontEndMenuManager.m_MainMenu != 0;
         fp.menuItemId = (int)ResolveActiveMenuItem(NULL);
+        fp.menuStateFlags = (GetStereo3D() ? 1u : 0u) | (FrontEndMenuManager.m_PrefsShowLegend ? 2u : 0u);
 
         if (fp.menuScreen == SCR_3DS_CHEATS) {
             const PortCheatKbState &kb = PortCheatsKeyboardState();
@@ -453,6 +458,7 @@ PortBottomRenderFingerprint BuildRenderFingerprint(PortBottomUiView view, CPlaye
         textHash ^= HashGxtText(updateStatus.latestVersion) * 16777619u;
         textHash ^= HashGxtText(updateStatus.detail) * 2166136261u;
         textHash = (textHash ^ HashGxtText(updateStatus.releaseNotes)) * 16777619u;
+        textHash ^= ((uint32_t)updateStatus.channel << 1) | (updateStatus.isDowngrade ? 1u : 0u);
         fp.updateTextHash = textHash;
         return fp;
     }
@@ -607,18 +613,42 @@ void ConfigureFont(float scaleX, float scaleY, uint8 style, uint8 orientation, b
     CFont::SetColor(color);
 }
 
+size_t ClampUtf8Boundary(const char *s, size_t len)
+{
+    if (len == 0)
+        return 0;
+    size_t back = 0;
+    while (back < 3 && back < len && ((unsigned char)s[len - 1 - back] & 0xC0u) == 0x80u)
+        back++;
+    if (back >= len)
+        return len;
+    const unsigned char lead = (unsigned char)s[len - 1 - back];
+    size_t expected = 0;
+    if (lead >= 0xC2u && lead <= 0xDFu)
+        expected = 2;
+    else if (lead >= 0xE0u && lead <= 0xEFu)
+        expected = 3;
+    else if (lead >= 0xF0u && lead <= 0xF4u)
+        expected = 4;
+    if (expected > 0 && back + 1 < expected)
+        return len - 1 - back;
+    return len;
+}
+
 void PrintGxtFit(float x, float y, float scaleX, float scaleY, uint8 style, uint8 orientation, bool proportional,
                  int8 edge, const CRGBA &color, const char *gxtText, float maxWidth)
 {
     if (!gxtText || !gxtText[0])
         return;
     ConfigureFont(scaleX, scaleY, style, orientation, proportional, edge, color);
-    char buf[96];
+    char buf[192];
     int i = 0;
     while (gxtText[i] && i < (int)sizeof(buf) - 1) {
         buf[i] = gxtText[i];
         i++;
     }
+    if (gxtText[i] != '\0')
+        i = (int)ClampUtf8Boundary(buf, (size_t)i);
     buf[i] = '\0';
     if (maxWidth > 0.0f) {
         // Scale uniformly to fit maxWidth so numbers and captions are never truncated.
@@ -636,16 +666,45 @@ void PrintAsciiFit(float x, float y, float scaleX, float scaleY, uint8 style, ui
 {
     if (!asciiText || !asciiText[0])
         return;
-    char gxtBuf[96];
-    char clipped[96];
+    char gxtBuf[192];
+    char clipped[192];
     int i = 0;
     while (asciiText[i] && i < (int)sizeof(clipped) - 1) {
         clipped[i] = asciiText[i];
         i++;
     }
+    if (asciiText[i] != '\0')
+        i = (int)ClampUtf8Boundary(clipped, (size_t)i);
     clipped[i] = '\0';
     AsciiToGxtChar(clipped, gxtBuf);
     PrintGxtFit(x, y, scaleX, scaleY, style, orientation, proportional, edge, color, gxtBuf, maxWidth);
+}
+
+void PrintFittedMetaLine(float x, float y, float scaleX, float scaleY, const CRGBA &color,
+                         const char *asciiText, float maxWidth)
+{
+    if (!asciiText || !asciiText[0])
+        return;
+    char clipped[192];
+    char gxtBuf[192];
+    int i = 0;
+    while (asciiText[i] && i < (int)sizeof(clipped) - 1) {
+        clipped[i] = asciiText[i];
+        i++;
+    }
+    if (asciiText[i] != '\0')
+        i = (int)ClampUtf8Boundary(clipped, (size_t)i);
+    clipped[i] = '\0';
+    AsciiToGxtChar(clipped, gxtBuf);
+    ConfigureFont(scaleX, scaleY, FO_FONT_STYLE_STANDARD, FO_LEFT, true, 0, color);
+    if (maxWidth > 0.0f && CFont::GetStringWidth(gxtBuf, true, false) > maxWidth) {
+        if (!CFont::PortFitPixelLetters(gxtBuf, maxWidth)) {
+            float measured = CFont::GetStringWidth(gxtBuf, true, false);
+            PortUiFitScaleUniform(maxWidth, measured, &scaleX, &scaleY);
+            CFont::SetScale(scaleX, scaleY);
+        }
+    }
+    CFont::PrintString(x, y, gxtBuf);
 }
 
 // Render pixel-exact bitmap text for picker labels without falling back below tier zero.
@@ -655,13 +714,15 @@ void PrintPickerAscii(int x, int y, float scaleX, float scaleY, uint8 orientatio
     if (!asciiText || !asciiText[0])
         return;
 
-    char clipped[64];
-    char gxtBuf[64];
+    char clipped[96];
+    char gxtBuf[96];
     int len = 0;
     while (asciiText[len] && len < (int)sizeof(clipped) - 1) {
         clipped[len] = asciiText[len];
         len++;
     }
+    if (asciiText[len] != '\0')
+        len = (int)ClampUtf8Boundary(clipped, (size_t)len);
     clipped[len] = '\0';
     AsciiToGxtChar(clipped, gxtBuf);
 
@@ -676,13 +737,17 @@ void PrintPickerAscii(int x, int y, float scaleX, float scaleY, uint8 orientatio
             CFont::SetScale(sx, sy);
             measured = CFont::GetStringWidth(gxtBuf, true, false);
         }
-        while (measured > (float)maxWidth && len > 1) {
+        while (measured > (float)maxWidth && len > 0) {
             len--;
+            while (len > 0 && ((unsigned char)clipped[len] & 0xC0u) == 0x80u)
+                len--;
             clipped[len] = '\0';
             AsciiToGxtChar(clipped, gxtBuf);
             measured = CFont::GetStringWidth(gxtBuf, true, false);
         }
     }
+    if (len == 0)
+        return;
     CFont::PrintString((float)x, (float)y, gxtBuf);
 }
 
@@ -2026,9 +2091,9 @@ float DrawWrappedAscii(float x, float y, float maxWidth, float maxY, float scale
         return y;
 
     ConfigureFont(scaleX, scaleY, FO_FONT_STYLE_STANDARD, FO_LEFT, true, 0, color);
-    char lineBuf[128];
-    char testBuf[128];
-    char gxtBuf[128];
+    char lineBuf[192];
+    char testBuf[192];
+    char gxtBuf[192];
 
     const char *p = text;
     float curY = y;
@@ -2059,7 +2124,9 @@ float DrawWrappedAscii(float x, float y, float maxWidth, float maxY, float scale
                     p = wordStart;
                     break;
                 }
-                wordLen = (int)sizeof(testBuf) - 2;
+                wordLen = (int)ClampUtf8Boundary(wordStart, sizeof(testBuf) - 2);
+                if (wordLen <= 0)
+                    break;
                 p = wordStart + wordLen;
             }
 
@@ -2142,49 +2209,49 @@ const char *ScreenHeaderFallback(int screen)
 {
     switch (screen) {
     case SCR_MAINMENU:
-        return "MAIN MENU";
+        return PortLocGet("menu.title.main");
     case SCR_PAUSEMENU:
-        return "PAUSE MENU";
+        return PortLocGet("menu.title.pause");
     case SCR_OPTIONS:
-        return "OPTIONS";
+        return PortLocGet("menu.title.options");
     case SCR_DISPLAY:
-        return "DISPLAY & HUD";
+        return PortLocGet("menu.title.display_hud");
     case SCR_DISPLAY_ADVANCED:
-        return "GRAPHICS";
+        return PortLocGet("menu.title.graphics");
     case SCR_3DS_EFFECTS:
-        return "ADVANCED EFFECTS";
+        return PortLocGet("menu.title.effects_shadows");
     case SCR_AUDIO:
-        return "AUDIO";
+        return PortLocGet("menu.title.audio");
     case SCR_CONTROLLER_CONFIG_PC:
-        return "CONTROLLER SETUP";
+        return PortLocGet("menu.title.controller_setup");
     case SCR_CONTROLLER_JOYPADSETTINGS:
-        return "JOYPAD SETTINGS";
+        return PortLocGet("menu.title.joypad_settings");
     case SCR_3DS_BUTTON_MAP:
-        return "BUTTONS";
+        return PortLocGet("menu.title.buttons");
     case SCR_3DS_STICK_MAP:
-        return "STICK MAPPING";
+        return PortLocGet("menu.title.stick_mapping");
     case SCR_3DS_GYRO:
-        return "CALIBRATE GYRO";
+        return PortLocGet("menu.title.calibrate_gyro");
     case SCR_GAME:
-        return "GAME";
+        return PortLocGet("menu.title.game");
     case SCR_LOADGAME:
-        return "LOAD GAME";
+        return PortLocGet("menu.title.load_game");
     case SCR_DELETEGAME:
-        return "DELETE GAME";
+        return PortLocGet("menu.title.delete_game");
     case SCR_SAVEGAMELIST:
-        return "SAVE GAME";
+        return PortLocGet("menu.title.save_game");
     case SCR_MAP:
-        return "SAN ANDREAS MAP";
+        return PortLocGet("menu.title.map");
     case SCR_STATS:
-        return "STATS";
+        return PortLocGet("menu.title.stats");
     case SCR_BRIEF:
-        return "BRIEF";
+        return PortLocGet("menu.title.brief");
     case SCR_LANGUAGE:
-        return "LANGUAGE";
+        return PortLocGet("menu.title.language");
     case SCR_UPDATE:
-        return "UPDATES";
+        return PortLocGet("menu.title.updates");
     case SCR_3DS_CHEATS:
-        return "CHEATS";
+        return PortLocGet("menu.title.cheats");
     case SCR_QUITTING_TO_OS:
         return "";
     default:
@@ -2293,6 +2360,8 @@ PortBottomMenuItemId ResolveActiveMenuItem(const char **outFallbackScreen)
         return PORT_MENU_ITEM_VFX_TOP_HUD;
     case MENUOPT_3DS_TOP_2D:
         return PORT_MENU_ITEM_VFX_TOP_2D_MODE;
+    case MENUOPT_3DS_GFX_CANCEL:
+        return PORT_MENU_ITEM_GRAPHICS_CANCEL;
     case MENUOPT_SLIDER_MUSICVOLUME:
         return PORT_MENU_ITEM_AUDIO_MUSIC_VOL;
     case MENUOPT_SLIDER_SFXVOLUME:
@@ -2412,6 +2481,72 @@ PortBottomMenuItemId ResolveActiveMenuItem(const char **outFallbackScreen)
     return PORT_MENU_ITEM_NONE;
 }
 
+// Localized word replacing ampersands missing from the Gothic heading font.
+const char *LocalizedGothicAnd()
+{
+    switch (PortLocGetActiveLanguage()) {
+    case PORT_LOC_FR:
+        return "et";
+    case PORT_LOC_DE:
+        return "und";
+    case PORT_LOC_IT:
+    case PORT_LOC_PT_BR:
+        return "e";
+    case PORT_LOC_ES:
+        return "y";
+    case PORT_LOC_RU:
+        return "\xD0\xB8";
+    case PORT_LOC_UK:
+        return "\xD1\x96";
+    case PORT_LOC_PL:
+        return "i";
+    case PORT_LOC_TR:
+        return "ve";
+    default:
+        return "and";
+    }
+}
+
+uint32_t LowercaseHeaderCodepoint(uint32_t cp)
+{
+    if (cp == 'I' && PortLocGetActiveLanguage() == PORT_LOC_TR)
+        return 0x0131u;
+    if ((cp >= 0x00C0u && cp <= 0x00D6u) || (cp >= 0x00D8u && cp <= 0x00DEu))
+        return cp + 0x20u;
+    if (cp >= 0x0410u && cp <= 0x042Fu)
+        return cp + 0x20u;
+    switch (cp) {
+    case 0x0104u:
+    case 0x0106u:
+    case 0x0118u:
+    case 0x011Eu:
+    case 0x0141u:
+    case 0x0143u:
+    case 0x0152u:
+    case 0x015Au:
+    case 0x015Eu:
+    case 0x0179u:
+    case 0x017Bu:
+        return cp + 1u;
+    case 0x0130u:
+        return 'i';
+    case 0x0178u:
+        return 0x00FFu;
+    case 0x0401u:
+        return 0x0451u;
+    case 0x0404u:
+        return 0x0454u;
+    case 0x0406u:
+        return 0x0456u;
+    case 0x0407u:
+        return 0x0457u;
+    case 0x0490u:
+        return 0x0491u;
+    default:
+        return cp;
+    }
+}
+
 // Format Gothic headers in Title Case and expand ampersands missing from the font.
 void FormatGothicHeader(const char *src, char *dst, size_t dstSize)
 {
@@ -2425,10 +2560,37 @@ void FormatGothicHeader(const char *src, char *dst, size_t dstSize)
     bool startOfWord = true;
     for (size_t i = 0; src[i] != '\0' && out + 1 < dstSize; i++) {
         const unsigned char ch = (unsigned char)src[i];
+        if (ch >= 0x80u) {
+            uint32_t cp = 0;
+            const int step = PortPixelFontDecodeUtf8(src + i, &cp);
+            if (step > 1 && out + (size_t)step < dstSize) {
+                uint32_t emitCp = startOfWord ? cp : LowercaseHeaderCodepoint(cp);
+                if (emitCp < 0x80u) {
+                    dst[out++] = (char)emitCp;
+                } else if (emitCp <= 0x07FFu && out + 2 < dstSize) {
+                    dst[out++] = (char)(0xC0u | (emitCp >> 6));
+                    dst[out++] = (char)(0x80u | (emitCp & 0x3Fu));
+                } else {
+                    for (int k = 0; k < step; k++)
+                        dst[out++] = src[i + (size_t)k];
+                }
+                i += (size_t)(step - 1);
+                startOfWord = false;
+                continue;
+            }
+            if (step > 1 && out + (size_t)step >= dstSize)
+                break;
+            dst[out++] = (char)ch;
+            startOfWord = false;
+            continue;
+        }
         if (ch == '&') {
-            static const char kAnd[] = "and";
-            for (size_t k = 0; k < 3 && out + 1 < dstSize; k++)
-                dst[out++] = kAnd[k];
+            const char *word = LocalizedGothicAnd();
+            const size_t wordLen = strlen(word);
+            if (out + wordLen >= dstSize)
+                break;
+            memcpy(dst + out, word, wordLen);
+            out += wordLen;
             startOfWord = false;
             continue;
         }
@@ -2439,15 +2601,35 @@ void FormatGothicHeader(const char *src, char *dst, size_t dstSize)
             startOfWord = false;
             continue;
         }
+        if (startOfWord && strncmp(&src[i], "3D", 2) == 0 && (src[i + 2] == '\0' || src[i + 2] == ' ')) {
+            for (size_t k = 0; k < 2 && out + 1 < dstSize; k++)
+                dst[out++] = src[i + k];
+            i += 1;
+            startOfWord = false;
+            continue;
+        }
         if (ch == ' ' || ch == '/' || ch == '-') {
             dst[out++] = (char)ch;
             startOfWord = true;
             continue;
         }
-        if (ch >= 'A' && ch <= 'Z')
-            dst[out++] = startOfWord ? (char)ch : (char)(ch - 'A' + 'a');
-        else
+        if (ch >= 'A' && ch <= 'Z') {
+            if (!startOfWord) {
+                const uint32_t emitCp = LowercaseHeaderCodepoint(ch);
+                if (emitCp < 0x80u) {
+                    dst[out++] = (char)emitCp;
+                } else if (emitCp <= 0x07FFu && out + 2 < dstSize) {
+                    dst[out++] = (char)(0xC0u | (emitCp >> 6));
+                    dst[out++] = (char)(0x80u | (emitCp & 0x3Fu));
+                } else {
+                    break;
+                }
+            } else {
+                dst[out++] = (char)ch;
+            }
+        } else {
             dst[out++] = (char)ch;
+        }
         startOfWord = false;
     }
     dst[out] = '\0';
@@ -2466,6 +2648,8 @@ void DrawMenuDescriptionView(const PortBottomLayout &layout)
 
     if (itemId == PORT_MENU_ITEM_VFX_BOTTOM_SCREEN)
         desc.warning = PortBottomModeNote(GetBottomScreenMode());
+    if (itemId == PORT_MENU_ITEM_VFX_TOP_2D_MODE && GetStereo3D())
+        desc.warning = PortLocGet("desc.warn.top2d_stereo_locked");
 
     PortControlMapCard mapCard;
     const bool stickCard = itemId == PORT_MENU_ITEM_CTRL_STICK_PRESET || itemId == PORT_MENU_ITEM_CTRL_STICK_AXIS ||
@@ -2485,7 +2669,7 @@ void DrawMenuDescriptionView(const PortBottomLayout &layout)
         return;
     }
 
-    char headerTitle[64];
+    char headerTitle[128];
     FormatGothicHeader(screenTitle, headerTitle, sizeof(headerTitle));
 
     // Top screen-header strip matching top-screen Gothic blue title styling.
@@ -2499,9 +2683,21 @@ void DrawMenuDescriptionView(const PortBottomLayout &layout)
     if (!desc.hasContent)
         return;
 
-    const bool hasWarning = desc.warning && desc.warning[0] != '\0';
+    const bool hasDescWarning = desc.warning && desc.warning[0] != '\0';
+    const bool isUpdaterItem = (itemId == PORT_MENU_ITEM_SCREEN_UPDATE || itemId == PORT_MENU_ITEM_OPT_CHECK_UPDATES ||
+                                itemId == PORT_MENU_ITEM_MAIN_UPDATE_AVAILABLE);
+#ifdef GTASA_3DS_SEPARATE_ROOT
+    const bool showUnstableWarn = false;
+#else
+    const bool showUnstableWarn = isUpdaterItem && updateStatus.channel == PORT_UPDATE_CHANNEL_UNSTABLE;
+#endif
+    const bool showCustomAndUnstable = hasDescWarning && showUnstableWarn;
+    const bool compactUnstableWarn = !hasDescWarning && showUnstableWarn;
+    const bool hasWarning = hasDescWarning || showUnstableWarn;
+    const char *warningText = hasDescWarning ? desc.warning
+                              : (showUnstableWarn ? PortLocGet("upd.panel.unstable_warn") : "");
     const bool hasCustomBadge = (desc.badges & PORT_MENU_BADGE_CUSTOM_BUILD) != 0;
-    const CRGBA &accentCol = hasCustomBadge ? COL_WARN_EDGE : COL_GOLD;
+    const CRGBA &accentCol = (hasCustomBadge || showUnstableWarn) ? COL_WARN_EDGE : COL_GOLD;
 
     // Warm dark framed description card with gold or amber left accent bar.
     DrawBorderedRect(10, 36, 310, 230, COL_MENU_CARD_BG, COL_TRACK_DIVIDER);
@@ -2533,18 +2729,19 @@ void DrawMenuDescriptionView(const PortBottomLayout &layout)
 
     if (hasTitle || desc.badges != PORT_MENU_BADGE_NONE) {
         DrawSolidRect(22, (int)curY, 298, (int)curY + 1, COL_TRACK_DIVIDER);
-        curY += hasWarning ? 6.0f : 8.0f;
+        curY += compactUnstableWarn ? 4.0f : (hasWarning ? 6.0f : 8.0f);
     } else {
         curY += 4.0f;
     }
 
-    const bool isUpdaterItem = (itemId == PORT_MENU_ITEM_SCREEN_UPDATE || itemId == PORT_MENU_ITEM_OPT_CHECK_UPDATES ||
-                                itemId == PORT_MENU_ITEM_MAIN_UPDATE_AVAILABLE);
     const bool hasReleaseNotes = isUpdaterItem && updateStatus.releaseNotes[0] != '\0';
     const float bodySx = hasWarning ? 0.30f : 0.32f;
     const float bodySy = hasWarning ? 0.58f : 0.62f;
-    const float bodyStep = hasWarning ? 13.0f : 15.0f;
-    const float bodyMaxY = hasWarning ? 136.0f : (isUpdaterItem ? 182.0f : 222.0f);
+    const float bodyStep = showCustomAndUnstable ? 12.0f : (hasWarning ? 13.0f : 15.0f);
+    const float bodyMaxY = hasWarning
+                               ? (isUpdaterItem ? (showCustomAndUnstable ? 126.0f : (compactUnstableWarn ? 150.0f : 136.0f))
+                                                : 152.0f)
+                               : (isUpdaterItem ? 182.0f : 222.0f);
     if (!hasReleaseNotes)
         curY = DrawWrappedAscii(22.0f, curY, 276.0f, bodyMaxY, bodySx, bodySy, bodyStep, COL_TEXT_PRIMARY, desc.body);
     if (stickCard)
@@ -2552,50 +2749,143 @@ void DrawMenuDescriptionView(const PortBottomLayout &layout)
                          mapCard.body);
 
     if (isUpdaterItem) {
-        char infoLine[128];
+        char infoLine[192];
+        char trackLine[128];
         const char *ver = updateStatus.currentVersion[0] ? updateStatus.currentVersion : "0.0.0";
+        const char *trackName = updateStatus.channel == PORT_UPDATE_CHANNEL_UNSTABLE
+                                    ? PortLocGet("upd.track.unstable")
+                                    : PortLocGet("upd.track.stable");
         if (updateStatus.latestVersion[0])
-            snprintf(infoLine, sizeof(infoLine), "Installed: v%s (CIA)  Latest: v%s", ver,
+            snprintf(infoLine, sizeof(infoLine), PortLocGet("upd.panel.installed_latest_fmt"), ver,
                      updateStatus.latestVersion);
         else
-            snprintf(infoLine, sizeof(infoLine), "Installed: v%s (CIA)", ver);
+            snprintf(infoLine, sizeof(infoLine), PortLocGet("upd.panel.installed_fmt"), ver);
+        snprintf(trackLine, sizeof(trackLine),
+                 PortLocGet(showCustomAndUnstable ? "upd.track_unstable_fmt" : "upd.track_fmt"), trackName);
+        const CRGBA &trackCol = showUnstableWarn ? COL_WARN_EDGE : COL_MENU_LIGHTBLUE;
 
         if (hasReleaseNotes) {
-            const float notesMaxY = hasWarning ? 154.0f : 224.0f;
-            float metaY = DrawWrappedAscii(22.0f, curY, 276.0f, curY + 28.0f, 0.29f, 0.56f, 14.0f, COL_MENU_LIGHTBLUE,
-                                           infoLine);
+            const float notesMaxY = compactUnstableWarn ? 174.0f : (hasWarning ? 154.0f : 224.0f);
+            const float notesStep = compactUnstableWarn ? 11.0f : 12.5f;
+            float metaY = curY;
+            PrintFittedMetaLine(22.0f, metaY, 0.29f, 0.56f, COL_MENU_LIGHTBLUE, infoLine, 276.0f);
+            metaY += 12.5f;
+            PrintFittedMetaLine(22.0f, metaY, 0.29f, 0.56f, trackCol, trackLine, 276.0f);
+            metaY += 12.5f;
             if (metaY + 14.0f <= notesMaxY) {
-                DrawSolidRect(22, (int)metaY + 2, 298, (int)metaY + 3, COL_TRACK_DIVIDER);
-                metaY += 6.0f;
+                DrawSolidRect(22, (int)metaY, 298, (int)metaY + 1, COL_TRACK_DIVIDER);
+                metaY += compactUnstableWarn ? 3.0f : 5.0f;
                 PrintAsciiFit(22.0f, metaY, 0.27f, 0.52f, FO_FONT_STYLE_SPACEAGE, FO_LEFT, true, 0, COL_GOLD,
-                              "RELEASE NOTES", 276.0f);
-                metaY += 13.0f;
-                DrawWrappedAscii(22.0f, metaY, 276.0f, notesMaxY, 0.27f, 0.52f, 12.5f, COL_TEXT_PRIMARY,
+                              PortLocGet("upd.panel.release_notes"), 276.0f);
+                metaY += compactUnstableWarn ? 11.0f : 13.0f;
+                DrawWrappedAscii(22.0f, metaY, 276.0f, notesMaxY, 0.27f, 0.52f, notesStep, COL_TEXT_PRIMARY,
                                  updateStatus.releaseNotes);
             }
         } else if (!hasWarning) {
             float metaY = curY + 4.0f;
             if (metaY < 186.0f) {
-                metaY = DrawWrappedAscii(22.0f, metaY, 276.0f, 206.0f, 0.29f, 0.56f, 14.0f, COL_MENU_LIGHTBLUE,
-                                         infoLine);
+                PrintFittedMetaLine(22.0f, metaY, 0.29f, 0.56f, COL_MENU_LIGHTBLUE, infoLine, 276.0f);
+                metaY += 12.5f;
+                PrintFittedMetaLine(22.0f, metaY, 0.29f, 0.56f, trackCol, trackLine, 276.0f);
+                metaY += 12.5f;
                 if (itemId == PORT_MENU_ITEM_SCREEN_UPDATE && updateStatus.detail[0] && metaY < 210.0f) {
                     DrawWrappedAscii(22.0f, metaY + 2.0f, 276.0f, 224.0f, 0.28f, 0.54f, 13.5f, COL_TEXT_MUTED,
                                      updateStatus.detail);
                 }
             }
         } else {
-            const float infoY = curY + 5.0f;
-            if (infoY + 11.0f <= 156.0f) {
-                PrintAsciiFit(22.0f, infoY, 0.27f, 0.52f, FO_FONT_STYLE_STANDARD, FO_LEFT, true, 0,
-                              COL_MENU_LIGHTBLUE, infoLine, 276.0f);
+            const float metaMaxY = compactUnstableWarn ? 174.0f : 154.0f;
+            const float metaY = curY + 4.0f;
+            if (metaY + 24.0f <= metaMaxY) {
+                PrintFittedMetaLine(22.0f, metaY, 0.28f, 0.54f, COL_MENU_LIGHTBLUE, infoLine, 276.0f);
+                PrintFittedMetaLine(22.0f, metaY + 12.5f, 0.28f, 0.54f, trackCol, trackLine, 276.0f);
+            } else if (metaY + 11.0f <= metaMaxY) {
+                PrintFittedMetaLine(22.0f, metaY, 0.28f, 0.54f, showCustomAndUnstable ? trackCol : COL_MENU_LIGHTBLUE,
+                                    showCustomAndUnstable ? trackLine : infoLine, 276.0f);
             }
         }
     }
 
     if (hasWarning) {
-        DrawBorderedRect(18, 158, 302, 224, COL_WARN_BG, COL_WARN_EDGE);
-        DrawWrappedAscii(24.0f, 163.0f, 272.0f, 222.0f, 0.28f, 0.54f, 13.0f, COL_WARN_TXT, desc.warning);
+        const int warnTop = compactUnstableWarn ? 178 : 158;
+        const float warnStep = compactUnstableWarn ? 12.0f : 13.0f;
+        DrawBorderedRect(18, warnTop, 302, 224, COL_WARN_BG, COL_WARN_EDGE);
+        DrawWrappedAscii(24.0f, (float)(warnTop + 4), 272.0f, 222.0f, 0.28f, 0.54f, warnStep, COL_WARN_TXT,
+                         warningText);
     }
+}
+
+void DrawMapControlKeyBadge(int x0, int y0, int w, int h, const char *label)
+{
+    DrawSolidRect(x0 + 1, y0, x0 + w - 1, y0 + h, COL_MENU_STEEL);
+    DrawSolidRect(x0, y0 + 1, x0 + w, y0 + h - 1, COL_MENU_STEEL);
+    if (w > 2 && h > 2)
+        DrawSolidRect(x0 + 1, y0 + 1, x0 + w - 1, y0 + h - 1, COL_KB_ACTION_FILL);
+    PrintPickerAscii(x0 + w / 2, y0 + 4, PORT_PICKER_FONT_TILE_COMPACT_SX, PORT_PICKER_FONT_TILE_COMPACT_SY, FO_CENTRE,
+                     COL_GOLD, label, w - 6);
+}
+
+void DrawMapControlsView(const PortBottomLayout &layout)
+{
+    DrawSolidRect(0, 0, PORT_BOTTOM_SCREEN_WIDTH, PORT_BOTTOM_SCREEN_HEIGHT, COL_BG_WARM_BLACK);
+
+    char headerTitle[128];
+    FormatGothicHeader(PortLocGet("menu.title.map"), headerTitle, sizeof(headerTitle));
+    DrawSolidRect(0, 0, PORT_BOTTOM_SCREEN_WIDTH, 28, COL_MENU_HEADER_BG);
+    DrawSolidRect(0, 28, PORT_BOTTOM_SCREEN_WIDTH, 29, COL_MENU_STEEL);
+    const float headerMaxW = g_uiState.diagCompiled ? 244.0f : 296.0f;
+    PrintAsciiFit(12.0f, 4.0f, 0.46f, 0.85f, FO_FONT_STYLE_BANK, FO_LEFT, true, 1, COL_MENU_LIGHTBLUE, headerTitle,
+                  headerMaxW);
+    DrawDiagButton(layout, false);
+
+    // Structured map controls card replacing top-screen helper text on the full-screen map.
+    DrawBorderedRect(10, 36, 310, 194, COL_MENU_CARD_BG, COL_TRACK_DIVIDER);
+    DrawSolidRect(10, 36, 13, 194, COL_GOLD);
+    PrintAsciiFit(22.0f, 43.0f, 0.38f, 0.74f, FO_FONT_STYLE_SPACEAGE, FO_LEFT, true, 1, COL_GOLD,
+                  PortLocGet("desc.title.map_controls"), 278.0f);
+    DrawSolidRect(22, 62, 298, 63, COL_TRACK_DIVIDER);
+
+    const char *const keys[5] = {
+        PortLocGet("map.key.circle_pad"),
+        "ZL / ZR",
+        "B",
+        "X",
+        "A / Y / START",
+    };
+    const char *const actions[5] = {
+        PortLocGet("map.ctrl.pan"),
+        PortLocGet("map.ctrl.zoom"),
+        PortLocGet("map.ctrl.waypoint"),
+        PortLocGet("map.ctrl.legend"),
+        PortLocGet("map.ctrl.back"),
+    };
+
+    const bool legendOn = FrontEndMenuManager.m_PrefsShowLegend != 0;
+    for (int i = 0; i < 5; i++) {
+        const int rowY = 68 + i * 25;
+        DrawMapControlKeyBadge(22, rowY, 86, 18, keys[i]);
+        const int maxDescW = (i == 3) ? 140 : 182;
+        PrintAsciiFit(116.0f, (float)(rowY + 3), 0.30f, 0.58f, FO_FONT_STYLE_STANDARD, FO_LEFT, true, 0,
+                      COL_TEXT_PRIMARY, actions[i], (float)maxDescW);
+        if (i == 3) {
+            const CRGBA pillFill = legendOn ? COL_KB_OK_BG : COL_KB_ACTION_FADED;
+            const CRGBA pillEdge = legendOn ? COL_KB_OK_EDGE : COL_MENU_STEEL;
+            const CRGBA pillInk = legendOn ? COL_KB_OK_TXT : COL_TEXT_MUTED;
+            DrawBorderedRect(260, rowY + 1, 298, rowY + 17, pillFill, pillEdge);
+            PrintPickerAscii(279, rowY + 4, PORT_PICKER_FONT_TILE_COMPACT_SX, PORT_PICKER_FONT_TILE_COMPACT_SY,
+                             FO_CENTRE, pillInk, PortLocGet(legendOn ? "cheat.state.on" : "cheat.state.off"), 34);
+        }
+    }
+
+    const bool hasWaypoint = FrontEndMenuManager.m_field2c != 0;
+    const CRGBA wpBg = hasWaypoint ? COL_KB_OK_BG : COL_MENU_CARD_BG;
+    const CRGBA wpEdge = hasWaypoint ? COL_KB_OK_EDGE : COL_TRACK_DIVIDER;
+    const CRGBA wpAccent = hasWaypoint ? COL_KB_OK_EDGE : COL_MENU_STEEL;
+    const CRGBA wpTxt = hasWaypoint ? COL_KB_OK_TXT : COL_TEXT_MUTED;
+    DrawBorderedRect(10, 200, 310, 232, wpBg, wpEdge);
+    DrawSolidRect(10, 200, 13, 232, wpAccent);
+    PrintAsciiFit(22.0f, 209.0f, 0.29f, 0.56f, FO_FONT_STYLE_STANDARD, FO_LEFT, true, 0, wpTxt,
+                  PortLocGet(hasWaypoint ? "map.status.waypoint_set" : "map.status.waypoint_none"), 276.0f);
 }
 
 // Draw a raised, chamfered keycap with top highlight and lower extrusion.
@@ -3277,6 +3567,8 @@ void PortBottomUiRender()
     } else if (view == PORT_BOTTOM_VIEW_MENU) {
         if (FrontEndMenuManager.PortCurrentScreen() == SCR_3DS_CHEATS)
             DrawCheatsKeyboardView();
+        else if (FrontEndMenuManager.PortCurrentScreen() == SCR_MAP)
+            DrawMapControlsView(layout);
         else
             DrawMenuDescriptionView(layout);
     } else if (view == PORT_BOTTOM_VIEW_FULL_MAP && ped) {

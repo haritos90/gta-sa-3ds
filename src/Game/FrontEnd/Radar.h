@@ -388,3 +388,7 @@ public:
 #endif
 #endif
 };
+
+#ifdef PLATFORM_3DS
+void PortRadarSetLegendLayout(float maxIconH, float maxRightX, float scaleX, float scaleY);
+#endif

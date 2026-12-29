@@ -11,6 +11,7 @@
 #include <string.h>
 #include <sys/stat.h>
 
+#include "data_root_3ds.h"
 #include "bottom_ui_3ds.h"
 #include "control_map_3ds.h"
 #include "counters_3ds.h"
@@ -1117,6 +1118,8 @@ void TestInputLoad()
         else
             snprintf(detail, sizeof(detail), "line %d", line);
         PortDiagEvent("test input: script error", detail);
+        testNewGame = false;
+        PortRequestExit("script error");
         return;
     }
     snprintf(detail, sizeof(detail), "%d steps", testInput.count);
@@ -3177,7 +3180,7 @@ void TestInputSoundStart()
 // Open a sound file named after the script and the label, or only end the running one for "-".
 void TestInputSoundFile(const char *label)
 {
-    static const char dir[] = "sdmc:/3ds/gtasa/user/Sound";
+    static const char dir[] = GTASA_3DS_USER_PATH "/Sound";
     TestInputSoundStop();
     if (strcmp(label, "-") == 0)
         return;
@@ -6699,11 +6702,13 @@ void TestLoadSaveRequest()
     testLoadAsked = true;
     if (!TestSaveFileHash(testLoadSlot, &testLoadBytes, &testLoadHash) ||
         !CGenericGameStorage::CheckSlotDataValid(testLoadSlot)) {
-        // A new game follows, without the script that was written for the saved one.
+        // Exit cleanly instead of leaving the player idle without the scripted run.
         snprintf(detail, sizeof(detail), "loadsave slot %d missing or damaged", testLoadSlot + 1);
         PortDiagEvent("test input: script error", detail);
         testInputLoaded = false;
         testLoadSlot = -1;
+        testNewGame = false;
+        PortRequestExit("script error");
         return;
     }
     CGame::bMissionPackGame = 0;

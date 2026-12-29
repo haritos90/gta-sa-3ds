@@ -43,6 +43,9 @@
 #include "../Task/TaskTypes.h"
 #include "pickups.h"
 #ifdef PLATFORM_3DS
+#include "../Animation/AnimBlendAssociation.h"
+#include "../Animation/RpAnimBlend.h"
+#include "../Renderer/specialfx.h"
 #include "replay.h"
 #endif
 #include "script.h"
@@ -1523,7 +1526,36 @@ void CCheat::AdrenalineCheat()
     }
     else
     {
+#ifdef PLATFORM_3DS
+        // Clear flag, end time, timescale, and movement rates only when active.
+        if (CPlayerPed *pPlayer = FindPlayerPed())
+        {
+            if (CPlayerPedData *pData = pPlayer->GetPlayerData())
+            {
+                const bool wasAdrenaline = pData->m_bAdrenaline != 0;
+                pData->m_bAdrenaline = false;
+                pData->m_AdrenalineEndTime = 0;
+                if (wasAdrenaline)
+                {
+                    if (!CSpecialFX::bSnapShotActive && CTimer::GetTimeScale() == 1.0f / 3.0f)
+                        CTimer::SetTimeScale(1.0f);
+                    if (pPlayer->m_pRwObject)
+                    {
+                        const AnimationId moveAnims[] = {ANIM_STD_STARTWALK, ANIM_STD_WALK, ANIM_STD_RUN,
+                                                         ANIM_STD_RUNFAST};
+                        for (int i = 0; i < 4; i++)
+                        {
+                            if (CAnimBlendAssociation *pAnim =
+                                    RpAnimBlendClumpGetAssociation((RpClump *)pPlayer->m_pRwObject, moveAnims[i]))
+                                pAnim->SetSpeed(1.0f);
+                        }
+                    }
+                }
+            }
+        }
+#else
         FindPlayerPed()->GetPlayerData()->m_bAdrenaline = false;
+#endif
     }
 }
 

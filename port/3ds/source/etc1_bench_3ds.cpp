@@ -16,6 +16,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "data_root_3ds.h"
 #include "diagnostics_3ds.h"
 #include "diagnostics_screen_3ds.h"
 #include "etc1_fast.h"
@@ -25,7 +26,7 @@
 
 namespace {
 
-const char IMG_PATH[] = "sdmc:/3ds/gtasa/models/gta3.img";
+const char IMG_PATH[] = GTASA_3DS_ROOT_PATH "/models/gta3.img";
 const unsigned STRIDE = 32;
 const unsigned DICTIONARY_BLOCKS = 768;
 const unsigned SAMPLE_BLOCKS = 65536;

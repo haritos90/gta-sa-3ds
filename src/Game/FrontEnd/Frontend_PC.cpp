@@ -3446,6 +3446,12 @@ void CMenuManager::UserInput()
             case MENUOPT_3DS_BUTTON_MAP:
             case MENUOPT_3DS_STICK_DEFAULTS:
             case MENUOPT_3DS_BUTTON_DEFAULTS:
+            case MENUOPT_3DS_GFX_CANCEL:
+                break;
+            case MENUOPT_3DS_TOP_2D:
+                if (!GetStereo3D())
+                    AudioEngine.ReportFrontendAudioEvent(AUDIO_EVENT_FRONTEND_SELECT, 0.0f, 1.0f);
+                break;
 #endif
             case MENUOPT_SLIDER_MUSICVOLUME:
             case MENUOPT_SLIDER_SFXVOLUME:

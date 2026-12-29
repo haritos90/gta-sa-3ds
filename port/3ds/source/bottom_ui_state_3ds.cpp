@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include "gyro_3ds.h"
+#include "loc_3ds.h"
 
 namespace {
 
@@ -1068,7 +1069,8 @@ bool PortBottomFingerprintEqual(const PortBottomRenderFingerprint &a, const Port
            a.breathScaled == b.breathScaled && a.cash == b.cash && a.clockMinutePacked == b.clockMinutePacked &&
            a.wantedLevelPacked == b.wantedLevelPacked && a.radioStatePacked == b.radioStatePacked &&
            a.lowHealthFlash == b.lowHealthFlash && a.wantedFlash == b.wantedFlash && a.menuScreen == b.menuScreen &&
-           a.menuOption == b.menuOption && a.menuItemId == b.menuItemId && a.menuMain == b.menuMain &&
+           a.menuOption == b.menuOption && a.menuItemId == b.menuItemId && a.menuStateFlags == b.menuStateFlags &&
+           a.menuMain == b.menuMain &&
            a.updateState == b.updateState && a.updateCustom == b.updateCustom && a.updateIsCia == b.updateIsCia &&
            a.updateProgress == b.updateProgress && a.updateTextHash == b.updateTextHash &&
            a.aircraftTelemetryMode == b.aircraftTelemetryMode && a.altitudeQ == b.altitudeQ &&
@@ -1078,7 +1080,7 @@ bool PortBottomFingerprintEqual(const PortBottomRenderFingerprint &a, const Port
            a.activeRadioStation == b.activeRadioStation && a.hasUserTracks == b.hasUserTracks &&
            a.pressedPickerValue == b.pressedPickerValue &&
            a.weaponInventoryHash == b.weaponInventoryHash && a.radioTunable == b.radioTunable &&
-           a.weaponsLocked == b.weaponsLocked && a.poolHash == b.poolHash;
+           a.weaponsLocked == b.weaponsLocked && a.poolHash == b.poolHash && a.locRevision == b.locRevision;
 }
 
 bool PortBottomShouldRender(PortBottomThrottleState &throttle, bool stereoActive,
@@ -1344,13 +1346,13 @@ const char *PortBottomMenuBadgeLabel(PortBottomMenuBadge badge)
 {
     switch (badge) {
     case PORT_MENU_BADGE_RESTART:
-        return "RESTART REQUIRED";
+        return PortLocGet("badge.restart");
     case PORT_MENU_BADGE_20FPS:
-        return "20 FPS ONLY";
+        return PortLocGet("badge.20fps");
     case PORT_MENU_BADGE_2D_ONLY:
-        return "2D ONLY";
+        return PortLocGet("badge.2d_only");
     case PORT_MENU_BADGE_CUSTOM_BUILD:
-        return "CUSTOM BUILD WARNING";
+        return PortLocGet("badge.custom_build");
     default:
         return "";
     }
@@ -1360,8 +1362,7 @@ const char *PortBottomModeNote(int mode)
 {
     if (mode != PORT_BOTTOM_MODE_TOUCH_STICKS)
         return "";
-    return "The 3DS bottom screen is not multitouch: only one touch stick registers at a time. Use the Circle Pad or "
-           "the C-Stick for the other one.";
+    return PortLocGet("desc.mode_touch_sticks_note");
 }
 
 void PortBottomDescribeMenuOption(PortBottomMenuItemId itemId, bool inMainMenu, bool customBranding,
@@ -1370,9 +1371,7 @@ void PortBottomDescribeMenuOption(PortBottomMenuItemId itemId, bool inMainMenu, 
     if (!outDesc)
         return;
 
-    static const char CUSTOM_BUILD_WARNING[] =
-        "Custom-branded local build: installing a GitHub release replaces your custom banner, icon, and HOME tune with "
-        "stock art. Rebuild from source to keep them.";
+    const char *customBuildWarning = PortLocGet("desc.warn.custom_build");
 
     memset(outDesc, 0, sizeof(*outDesc));
     outDesc->hasContent = true;
@@ -1384,488 +1383,492 @@ void PortBottomDescribeMenuOption(PortBottomMenuItemId itemId, bool inMainMenu, 
 
     switch (itemId) {
     case PORT_MENU_ITEM_MAIN_START_GAME:
-        outDesc->screenTitle = "MAIN MENU";
-        outDesc->optionTitle = "START GAME";
-        outDesc->body = "Begin a new story or load a PC-compatible saved game from the SD card.";
+        outDesc->screenTitle = PortLocGet("menu.title.main");
+        outDesc->optionTitle = PortLocGet("menu.opt.start_game");
+        outDesc->body = PortLocGet("desc.main.start_game");
         break;
     case PORT_MENU_ITEM_MAIN_OPTIONS:
-        outDesc->screenTitle = "MAIN MENU";
-        outDesc->optionTitle = "OPTIONS";
-        outDesc->body = "Configure controls, audio, independent screen brightness, 3DS visual effects, language, and updates.";
+        outDesc->screenTitle = PortLocGet("menu.title.main");
+        outDesc->optionTitle = PortLocGet("menu.title.options");
+        outDesc->body = PortLocGet("desc.main.options");
         break;
     case PORT_MENU_ITEM_MAIN_QUIT:
-        outDesc->screenTitle = "MAIN MENU";
-        outDesc->optionTitle = "QUIT GAME";
-        outDesc->body = "Save current settings and return cleanly to the Nintendo 3DS HOME Menu.";
+        outDesc->screenTitle = PortLocGet("menu.title.main");
+        outDesc->optionTitle = PortLocGet("menu.opt.quit_game");
+        outDesc->body = PortLocGet("desc.main.quit");
         break;
     case PORT_MENU_ITEM_MAIN_UPDATE_AVAILABLE:
-        outDesc->screenTitle = "MAIN MENU";
-        outDesc->optionTitle = "UPDATE AVAILABLE";
-        outDesc->body = "A newer release is on GitHub. Downloads over Wi-Fi, verifies SHA256SUMS, and updates in place.";
+        outDesc->screenTitle = PortLocGet("menu.title.main");
+        outDesc->optionTitle = PortLocGet("menu.opt.update_available");
+        outDesc->body = PortLocGet("desc.main.update_available");
         if (customBranding) {
             outDesc->badges |= PORT_MENU_BADGE_CUSTOM_BUILD;
-            outDesc->warning = CUSTOM_BUILD_WARNING;
+            outDesc->warning = customBuildWarning;
         }
         break;
     case PORT_MENU_ITEM_PAUSE_RESUME:
-        outDesc->screenTitle = "PAUSE MENU";
-        outDesc->optionTitle = "RESUME";
-        outDesc->body = "Close the pause menu and return immediately to San Andreas.";
+        outDesc->screenTitle = PortLocGet("menu.title.pause");
+        outDesc->optionTitle = PortLocGet("menu.opt.resume");
+        outDesc->body = PortLocGet("desc.pause.resume");
         break;
     case PORT_MENU_ITEM_PAUSE_GAME:
-        outDesc->screenTitle = "PAUSE MENU";
-        outDesc->optionTitle = "START NEW GAME";
-        outDesc->body = "Start a new game, load a saved slot, or delete existing saves on the SD card.";
+        outDesc->screenTitle = PortLocGet("menu.title.pause");
+        outDesc->optionTitle = PortLocGet("menu.opt.start_new_game");
+        outDesc->body = PortLocGet("desc.pause.game");
         break;
     case PORT_MENU_ITEM_PAUSE_MAP:
-        outDesc->screenTitle = "PAUSE MENU";
-        outDesc->optionTitle = "MAP";
-        outDesc->body = "Open the full San Andreas map to pan, zoom, inspect icons, and set or clear a waypoint.";
+        outDesc->screenTitle = PortLocGet("menu.title.pause");
+        outDesc->optionTitle = PortLocGet("menu.opt.map");
+        outDesc->body = PortLocGet("desc.pause.map");
         break;
     case PORT_MENU_ITEM_PAUSE_STATS:
-        outDesc->screenTitle = "PAUSE MENU";
-        outDesc->optionTitle = "STATS";
-        outDesc->body = "Browse player, money, weapon, crime, gang, achievement, and mission progress.";
+        outDesc->screenTitle = PortLocGet("menu.title.pause");
+        outDesc->optionTitle = PortLocGet("menu.title.stats");
+        outDesc->body = PortLocGet("desc.pause.stats");
         break;
     case PORT_MENU_ITEM_PAUSE_BRIEF:
-        outDesc->screenTitle = "PAUSE MENU";
-        outDesc->optionTitle = "BRIEF";
-        outDesc->body = "Review recent mission instructions and spoken dialogue history.";
+        outDesc->screenTitle = PortLocGet("menu.title.pause");
+        outDesc->optionTitle = PortLocGet("menu.title.brief");
+        outDesc->body = PortLocGet("desc.pause.brief");
         break;
     case PORT_MENU_ITEM_PAUSE_OPTIONS:
-        outDesc->screenTitle = "PAUSE MENU";
-        outDesc->optionTitle = "OPTIONS";
-        outDesc->body = "Adjust controls, audio, top and bottom screen brightness, graphics, and language settings.";
+        outDesc->screenTitle = PortLocGet("menu.title.pause");
+        outDesc->optionTitle = PortLocGet("menu.title.options");
+        outDesc->body = PortLocGet("desc.pause.options");
         break;
     case PORT_MENU_ITEM_PAUSE_CHEATS:
-        outDesc->screenTitle = "PAUSE MENU";
-        outDesc->optionTitle = "CHEATS";
-        outDesc->body = "Open the bottom-screen keyboard to enter PC cheat codes directly while paused in gameplay.";
-        outDesc->warning = "Saving after activating cheats flags the save file, just like the original PC game.";
+        outDesc->screenTitle = PortLocGet("menu.title.pause");
+        outDesc->optionTitle = PortLocGet("menu.title.cheats");
+        outDesc->body = PortLocGet("desc.pause.cheats");
+        outDesc->warning = PortLocGet("desc.warn.cheats");
         break;
     case PORT_MENU_ITEM_PAUSE_QUIT:
-        outDesc->screenTitle = "PAUSE MENU";
-        outDesc->optionTitle = "QUIT GAME";
-        outDesc->body = "Save settings and exit back to the Nintendo 3DS HOME Menu.";
+        outDesc->screenTitle = PortLocGet("menu.title.pause");
+        outDesc->optionTitle = PortLocGet("menu.opt.quit_game");
+        outDesc->body = PortLocGet("desc.pause.quit");
         break;
     case PORT_MENU_ITEM_OPT_CONTROLS:
-        outDesc->screenTitle = "OPTIONS";
-        outDesc->optionTitle = "CONTROLLER SETUP";
-        outDesc->body = "View and reassign New 3DS controls, choose stick axes, and tune stick response and Gyro Aim.";
+        outDesc->screenTitle = PortLocGet("menu.title.options");
+        outDesc->optionTitle = PortLocGet("menu.title.controller_setup");
+        outDesc->body = PortLocGet("desc.opt.controls");
         break;
     case PORT_MENU_ITEM_OPT_AUDIO:
-        outDesc->screenTitle = "OPTIONS";
-        outDesc->optionTitle = "AUDIO SETUP";
-        outDesc->body = "Adjust radio and sound effects volume, bass boost, auto-tune, and preferred radio station.";
+        outDesc->screenTitle = PortLocGet("menu.title.options");
+        outDesc->optionTitle = PortLocGet("menu.opt.audio_setup");
+        outDesc->body = PortLocGet("desc.opt.audio");
         break;
     case PORT_MENU_ITEM_OPT_DISPLAY:
-        outDesc->screenTitle = "OPTIONS";
-        outDesc->optionTitle = "DISPLAY & HUD";
-        outDesc->body = "Adjust top and bottom brightness, bottom screen layout, top HUD, radar, HUD mode, subtitles, map legend, and gallery photos.";
+        outDesc->screenTitle = PortLocGet("menu.title.options");
+        outDesc->optionTitle = PortLocGet("menu.title.display_hud");
+        outDesc->body = PortLocGet("desc.opt.display");
         break;
     case PORT_MENU_ITEM_OPT_GRAPHICS:
-        outDesc->screenTitle = "OPTIONS";
-        outDesc->optionTitle = "GRAPHICS";
+        outDesc->screenTitle = PortLocGet("menu.title.options");
+        outDesc->optionTitle = PortLocGet("menu.title.graphics");
         outDesc->body = "Configure draw distance, 30/20 FPS limiter, Stereoscopic 3D, Top 2D Mode, FX quality, FPS counter, and Advanced Effects.";
         break;
     case PORT_MENU_ITEM_OPT_LANGUAGE:
-        outDesc->screenTitle = "OPTIONS";
-        outDesc->optionTitle = "LANGUAGE";
-        outDesc->body = "Switch menu and subtitle language using the GXT files installed on your SD card.";
+        outDesc->screenTitle = PortLocGet("menu.title.options");
+        outDesc->optionTitle = PortLocGet("menu.title.language");
+        outDesc->body = PortLocGet("desc.opt.language");
         break;
     case PORT_MENU_ITEM_OPT_CHECK_UPDATES:
-        outDesc->screenTitle = "OPTIONS";
-        outDesc->optionTitle = "CHECK FOR UPDATES";
-        outDesc->body = inMainMenu
-                            ? "Fetches the latest GitHub release over Wi-Fi, verifies SHA256SUMS, and installs CIA updates."
-                            : "Available from the Main Menu. Fetches GitHub releases over Wi-Fi and verifies SHA256SUMS.";
+        outDesc->screenTitle = PortLocGet("menu.title.options");
+        outDesc->optionTitle = PortLocGet("menu.opt.check_updates");
+        outDesc->body = PortLocGet(inMainMenu ? "desc.opt.check_updates_main" : "desc.opt.check_updates_pause");
         if (customBranding) {
             outDesc->badges |= PORT_MENU_BADGE_CUSTOM_BUILD;
-            outDesc->warning = CUSTOM_BUILD_WARNING;
+            outDesc->warning = customBuildWarning;
         }
         break;
     case PORT_MENU_ITEM_DISPLAY_TOP_BRIGHTNESS:
-        outDesc->screenTitle = "DISPLAY & HUD";
-        outDesc->optionTitle = "TOP BRIGHTNESS";
-        outDesc->body = "Adjusts top-screen brightness via the hardware display gamma ramp at zero frame cost. Bottom screen is unaffected.";
+        outDesc->screenTitle = PortLocGet("menu.title.display_hud");
+        outDesc->optionTitle = PortLocGet("menu.opt.top_brightness");
+        outDesc->body = PortLocGet("desc.display.top_brightness");
         break;
     case PORT_MENU_ITEM_DISPLAY_BOTTOM_BRIGHTNESS:
-        outDesc->screenTitle = "DISPLAY & HUD";
-        outDesc->optionTitle = "BOTTOM BRIGHTNESS";
-        outDesc->body = "Independently dims the bottom screen for low-light play without changing the top screen. Saved across restarts; default is max.";
+        outDesc->screenTitle = PortLocGet("menu.title.display_hud");
+        outDesc->optionTitle = PortLocGet("menu.opt.bottom_brightness");
+        outDesc->body = PortLocGet("desc.display.bottom_brightness");
         break;
     case PORT_MENU_ITEM_DISPLAY_LEGEND:
-        outDesc->screenTitle = "DISPLAY & HUD";
-        outDesc->optionTitle = "MAP LEGEND";
-        outDesc->body = "Shows or hides the icon legend panel on the full pause-menu map.";
+        outDesc->screenTitle = PortLocGet("menu.title.display_hud");
+        outDesc->optionTitle = PortLocGet("menu.opt.map_legend");
+        outDesc->body = PortLocGet("desc.display.legend");
         break;
     case PORT_MENU_ITEM_DISPLAY_RADAR_MODE:
-        outDesc->screenTitle = "DISPLAY & HUD";
-        outDesc->optionTitle = "RADAR MODE";
-        outDesc->body = "Top-screen radar: Map and Blips, Blips Only, or Off. The bottom map has its own setting, BOTTOM SCREEN.";
+        outDesc->screenTitle = PortLocGet("menu.title.display_hud");
+        outDesc->optionTitle = PortLocGet("menu.opt.radar_mode");
+        outDesc->body = PortLocGet("desc.display.radar_mode");
         break;
     case PORT_MENU_ITEM_DISPLAY_HUD_MODE:
-        outDesc->screenTitle = "DISPLAY & HUD";
-        outDesc->optionTitle = "HUD MODE";
-        outDesc->body = "Shows or hides health, cash, clock, wanted stars, and weapon info on the top screen. The bottom screen has its own setting, BOTTOM SCREEN.";
+        outDesc->screenTitle = PortLocGet("menu.title.display_hud");
+        outDesc->optionTitle = PortLocGet("menu.opt.hud_mode");
+        outDesc->body = PortLocGet("desc.display.hud_mode");
         break;
     case PORT_MENU_ITEM_DISPLAY_SUBTITLES:
-        outDesc->screenTitle = "DISPLAY & HUD";
-        outDesc->optionTitle = "SUBTITLES";
-        outDesc->body = "Displays spoken dialogue and cutscene subtitles along the bottom of the top screen.";
+        outDesc->screenTitle = PortLocGet("menu.title.display_hud");
+        outDesc->optionTitle = PortLocGet("menu.opt.subtitles");
+        outDesc->body = PortLocGet("desc.display.subtitles");
         break;
     case PORT_MENU_ITEM_DISPLAY_GALLERY:
-        outDesc->screenTitle = "DISPLAY & HUD";
-        outDesc->optionTitle = "STORE GALLERY PHOTOS";
-        outDesc->body = "Saves photos snapped with the in-game Camera to /3ds/gtasa/user/Gallery as 400x240 JPEG files. Default: On.";
+        outDesc->screenTitle = PortLocGet("menu.title.display_hud");
+        outDesc->optionTitle = PortLocGet("menu.opt.gallery");
+        outDesc->body = PortLocGet("desc.display.gallery");
         break;
     case PORT_MENU_ITEM_DISPLAY_DEFAULTS:
-        outDesc->screenTitle = "DISPLAY & HUD";
-        outDesc->optionTitle = "RESTORE DEFAULTS";
-        outDesc->body = "Resets brightness, bottom screen, top HUD, radar, HUD mode, subtitles, map legend, and gallery photos to defaults.";
+        outDesc->screenTitle = PortLocGet("menu.title.display_hud");
+        outDesc->optionTitle = PortLocGet("menu.opt.restore_defaults");
+        outDesc->body = PortLocGet("desc.display.defaults");
         break;
     case PORT_MENU_ITEM_ADV_DRAW_DISTANCE:
-        outDesc->screenTitle = "GRAPHICS";
-        outDesc->optionTitle = "DRAW DISTANCE";
-        outDesc->body = "Adjusts world LOD switch distance and building detail range. Higher values extend view distance at extra CPU/GPU cost.";
+        outDesc->screenTitle = PortLocGet("menu.title.graphics");
+        outDesc->optionTitle = PortLocGet("menu.opt.draw_distance");
+        outDesc->body = PortLocGet("desc.gfx.draw_distance");
         break;
     case PORT_MENU_ITEM_ADV_FRAME_LIMITER:
-        outDesc->screenTitle = "GRAPHICS";
-        outDesc->optionTitle = "FRAME LIMITER";
-        outDesc->body = "Caps gameplay at 30 FPS (default) or 20 FPS. Use 20 FPS for consistent pacing with heavy effects like Stencil Shadows.";
+        outDesc->screenTitle = PortLocGet("menu.title.graphics");
+        outDesc->optionTitle = PortLocGet("menu.opt.frame_limiter");
+        outDesc->body = PortLocGet("desc.gfx.frame_limiter");
         break;
     case PORT_MENU_ITEM_ADV_FX_QUALITY:
-        outDesc->screenTitle = "GRAPHICS";
-        outDesc->optionTitle = "VISUAL FX QUALITY";
-        outDesc->body = "Controls particle density, grass foliage, and effects detail (Low to Very High). Lowering improves heavy scenes.";
+        outDesc->screenTitle = PortLocGet("menu.title.graphics");
+        outDesc->optionTitle = PortLocGet("menu.opt.fx_quality");
+        outDesc->body = PortLocGet("desc.gfx.fx_quality");
         break;
     case PORT_MENU_ITEM_ADV_STEREO_3D:
-        outDesc->screenTitle = "GRAPHICS";
-        outDesc->optionTitle = "STEREOSCOPIC 3D";
-        outDesc->body = "Enables dual-eye 3D output via the 3D slider. Automatically disables 2D-only effects and may pace to 20 FPS under load.";
+        outDesc->screenTitle = PortLocGet("menu.title.graphics");
+        outDesc->optionTitle = PortLocGet("menu.opt.stereo_3d");
+        outDesc->body = PortLocGet("desc.gfx.stereo_3d");
         break;
     case PORT_MENU_ITEM_ADV_FPS_COUNTER:
-        outDesc->screenTitle = "GRAPHICS";
-        outDesc->optionTitle = "FPS COUNTER";
-        outDesc->body = "Shows a live frames-per-second counter in the top-screen corner during gameplay. Default: Off.";
+        outDesc->screenTitle = PortLocGet("menu.title.graphics");
+        outDesc->optionTitle = PortLocGet("menu.opt.fps_counter");
+        outDesc->body = PortLocGet("desc.gfx.fps_counter");
         break;
     case PORT_MENU_ITEM_ADV_VISUAL_EFFECTS:
-        outDesc->screenTitle = "GRAPHICS";
-        outDesc->optionTitle = "ADVANCED EFFECTS";
+        outDesc->screenTitle = PortLocGet("menu.title.graphics");
+        outDesc->optionTitle = PortLocGet("menu.title.effects_shadows");
         outDesc->body = "Choose PC or PS2 lighting, and toggle PICA200 effects: shadows, bloom, ped lighting, world reflections, HQ textures, and GPU skinning.";
         break;
     case PORT_MENU_ITEM_GRAPHICS_DEFAULTS:
-        outDesc->screenTitle = "GRAPHICS";
-        outDesc->optionTitle = "RESTORE DEFAULTS";
+        outDesc->screenTitle = PortLocGet("menu.title.graphics");
+        outDesc->optionTitle = PortLocGet("menu.opt.restore_defaults");
         outDesc->body = "Resets draw distance, frame limiter, Stereoscopic 3D, Top 2D Mode, FX quality, FPS counter, and Advanced Effects without changing Display & HUD.";
         break;
+    case PORT_MENU_ITEM_GRAPHICS_CANCEL:
+        outDesc->screenTitle = PortLocGet("menu.title.graphics");
+        outDesc->optionTitle = PortLocGet("menu.opt.cancel_changes");
+        outDesc->body = PortLocGet("desc.gfx.cancel_changes");
+        break;
     case PORT_MENU_ITEM_VFX_BLOOM:
-        outDesc->screenTitle = "ADVANCED EFFECTS";
-        outDesc->optionTitle = "BLOOM / RADIOSITY";
-        outDesc->body = "Adds a soft glow around bright parts of the picture. The PC version keeps this effect off. Works in 2D and Stereoscopic 3D. Default: On.";
+        outDesc->screenTitle = PortLocGet("menu.title.effects_shadows");
+        outDesc->optionTitle = PortLocGet("menu.opt.bloom");
+        outDesc->body = PortLocGet("desc.vfx.bloom");
         break;
     case PORT_MENU_ITEM_VFX_SHADOWS:
-        outDesc->screenTitle = "ADVANCED EFFECTS";
-        outDesc->optionTitle = "SHADOWS";
-        outDesc->body = "Master switch for all ground, vehicle, ped, pole, player, and stencil shadows. Turn Off to boost performance while keeping headlights and markers. Default: On.";
+        outDesc->screenTitle = PortLocGet("menu.title.effects_shadows");
+        outDesc->optionTitle = PortLocGet("menu.opt.shadows");
+        outDesc->body = PortLocGet("desc.vfx.shadows");
         break;
     case PORT_MENU_ITEM_VFX_PLAYER_SHADOW:
-        outDesc->screenTitle = "ADVANCED EFFECTS";
-        outDesc->optionTitle = "PLAYER SHADOW";
-        outDesc->body = "Projects a real-time soft silhouette shadow beneath CJ when Shadows is On. Disabled in Stereoscopic 3D to preserve dual-eye frame time. Default: On.";
+        outDesc->screenTitle = PortLocGet("menu.title.effects_shadows");
+        outDesc->optionTitle = PortLocGet("menu.opt.player_shadow");
+        outDesc->body = PortLocGet("desc.vfx.player_shadow");
         outDesc->badges = PORT_MENU_BADGE_2D_ONLY;
         break;
     case PORT_MENU_ITEM_VFX_PED_FRAG_LIGHT:
-        outDesc->screenTitle = "ADVANCED EFFECTS";
-        outDesc->optionTitle = "PED FRAG LIGHTING";
-        outDesc->body = "Lights characters at every pixel, with a highlight and a bright edge that the PC version lacks. Uses vertex lighting in Stereoscopic 3D. Default: On.";
+        outDesc->screenTitle = PortLocGet("menu.title.effects_shadows");
+        outDesc->optionTitle = PortLocGet("menu.opt.ped_frag_light");
+        outDesc->body = PortLocGet("desc.vfx.ped_frag_light");
         outDesc->badges = PORT_MENU_BADGE_2D_ONLY;
         break;
     case PORT_MENU_ITEM_VFX_STENCIL_SHADOWS:
-        outDesc->screenTitle = "ADVANCED EFFECTS";
+        outDesc->screenTitle = PortLocGet("menu.title.effects_shadows");
         outDesc->optionTitle = "STENCIL SHADOWS";
         outDesc->body = "Casts dynamic volume shadows from nearby vehicles and buildings when Shadows is On. Heavy GPU cost; best with 20 FPS mode. Skipped automatically in Stereoscopic 3D. Default: Off.";
+        outDesc->warning = PortLocGet("desc.warn.world_shadows_stencil");
         outDesc->badges = PORT_MENU_BADGE_20FPS | PORT_MENU_BADGE_2D_ONLY;
         break;
     case PORT_MENU_ITEM_VFX_WORLD_REFLECTIONS:
-        outDesc->screenTitle = "ADVANCED EFFECTS";
-        outDesc->optionTitle = "WORLD REFLECTIONS";
-        outDesc->body = "Draws environment-mapped chrome and glass reflections on vehicles, buildings, and props. Disabled in Stereoscopic 3D. Default: On.";
+        outDesc->screenTitle = PortLocGet("menu.title.effects_shadows");
+        outDesc->optionTitle = PortLocGet("menu.opt.car_reflections");
+        outDesc->body = PortLocGet("desc.vfx.world_reflections");
         outDesc->badges = PORT_MENU_BADGE_2D_ONLY;
         break;
     case PORT_MENU_ITEM_VFX_HQ_TEXTURES:
-        outDesc->screenTitle = "ADVANCED EFFECTS";
-        outDesc->optionTitle = "HQ VEHICLE / FX TEX";
-        outDesc->body = "Upgrades transparent vehicle and particle textures to 32-bit RGBA8 for smoother lights and effects while keeping opaque textures compressed (~2.5 MiB extra RAM). Default: Off.";
+        outDesc->screenTitle = PortLocGet("menu.title.effects_shadows");
+        outDesc->optionTitle = PortLocGet("menu.opt.hq_textures");
+        outDesc->body = PortLocGet("desc.vfx.hq_textures");
         outDesc->badges = PORT_MENU_BADGE_RESTART;
         break;
     case PORT_MENU_ITEM_VFX_GPU_SKINNING:
-        outDesc->screenTitle = "ADVANCED EFFECTS";
-        outDesc->optionTitle = "GPU SKINNING";
-        outDesc->body = "Runs 4-bone character mesh animation on the PICA200 vertex shader instead of Core 2 CPU in both 2D and Stereoscopic 3D. Default: On.";
+        outDesc->screenTitle = PortLocGet("menu.title.effects_shadows");
+        outDesc->optionTitle = PortLocGet("menu.opt.gpu_skinning");
+        outDesc->body = PortLocGet("desc.vfx.gpu_skinning");
         break;
     case PORT_MENU_ITEM_VFX_LIGHTING:
-        outDesc->screenTitle = "ADVANCED EFFECTS";
-        outDesc->optionTitle = "LIGHTING";
-        outDesc->body = "PC: the colors of the PC version. PS2: warmer and darker colors like the PlayStation 2 version. Works in 2D and Stereoscopic 3D. Default: PC.";
+        outDesc->screenTitle = PortLocGet("menu.title.effects_shadows");
+        outDesc->optionTitle = PortLocGet("menu.opt.lighting");
+        outDesc->body = PortLocGet("desc.vfx.lighting");
         break;
     case PORT_MENU_ITEM_VFX_BOTTOM_SCREEN:
-        outDesc->screenTitle = "DISPLAY & HUD";
-        outDesc->optionTitle = "BOTTOM SCREEN";
-        outDesc->body = "Gameplay lower layout: Full Map, Grove Split (map + side HUD), Panorama (map between HUD columns), Off, or Touch Sticks: two on-screen sticks for moving and looking.";
+        outDesc->screenTitle = PortLocGet("menu.title.display_hud");
+        outDesc->optionTitle = PortLocGet("menu.opt.bottom_screen");
+        outDesc->body = PortLocGet("desc.vfx.bottom_screen");
         break;
     case PORT_MENU_ITEM_VFX_TOP_HUD:
-        outDesc->screenTitle = "DISPLAY & HUD";
-        outDesc->optionTitle = "TOP HUD";
-        outDesc->body = "Controls top-screen radar and stats during play. Auto hides elements moved to the bottom screen; Full shows all; Minimal hides both.";
+        outDesc->screenTitle = PortLocGet("menu.title.display_hud");
+        outDesc->optionTitle = PortLocGet("menu.opt.top_hud");
+        outDesc->body = PortLocGet("desc.vfx.top_hud");
         break;
     case PORT_MENU_ITEM_VFX_TOP_2D_MODE:
-        outDesc->screenTitle = "GRAPHICS";
-        outDesc->optionTitle = "TOP 2D MODE";
+        outDesc->screenTitle = PortLocGet("menu.title.graphics");
+        outDesc->optionTitle = PortLocGet("menu.opt.top_2d_mode");
         outDesc->body = "Top-screen 2D mode: 400x240, 2x AA (480x400), or 800x240 wide. Both draw 2x pixels (+887 KiB VRAM) at equal GPU cost; 800x240 is sharpest with crisp 800px text. Reverts to 400x240 in 3D.";
         outDesc->badges = PORT_MENU_BADGE_2D_ONLY;
         break;
     case PORT_MENU_ITEM_AUDIO_MUSIC_VOL:
-        outDesc->screenTitle = "AUDIO";
-        outDesc->optionTitle = "RADIO VOLUME";
-        outDesc->body = "Adjusts in-vehicle radio station and background music volume.";
+        outDesc->screenTitle = PortLocGet("menu.title.audio");
+        outDesc->optionTitle = PortLocGet("menu.opt.radio_vol");
+        outDesc->body = PortLocGet("desc.audio.music_vol");
         break;
     case PORT_MENU_ITEM_AUDIO_SFX_VOL:
-        outDesc->screenTitle = "AUDIO";
-        outDesc->optionTitle = "SFX VOLUME";
-        outDesc->body = "Adjusts sound effects, vehicle engines, weapons, ambient audio, and spoken dialogue volume.";
+        outDesc->screenTitle = PortLocGet("menu.title.audio");
+        outDesc->optionTitle = PortLocGet("menu.opt.sfx_vol");
+        outDesc->body = PortLocGet("desc.audio.sfx_vol");
         break;
     case PORT_MENU_ITEM_AUDIO_RADIO_EQ:
-        outDesc->screenTitle = "AUDIO";
-        outDesc->optionTitle = "RADIO EQ";
-        outDesc->body = "Enables bass boost equalization on in-vehicle radio stations.";
+        outDesc->screenTitle = PortLocGet("menu.title.audio");
+        outDesc->optionTitle = PortLocGet("menu.opt.radio_eq");
+        outDesc->body = PortLocGet("desc.audio.radio_eq");
         break;
     case PORT_MENU_ITEM_AUDIO_AUTO_TUNE:
-        outDesc->screenTitle = "AUDIO";
-        outDesc->optionTitle = "RADIO AUTO-TUNE";
-        outDesc->body = "Automatically retunes vehicle radios to your preferred station when entering a car.";
+        outDesc->screenTitle = PortLocGet("menu.title.audio");
+        outDesc->optionTitle = PortLocGet("menu.opt.auto_tune");
+        outDesc->body = PortLocGet("desc.audio.auto_tune");
         break;
     case PORT_MENU_ITEM_AUDIO_USER_TRACKS:
-        outDesc->screenTitle = "AUDIO";
-        outDesc->optionTitle = "USER TRACK OPTIONS";
-        outDesc->body = "Configure and scan custom OGG, MP3, or WAV music files in /3ds/gtasa/user/User Tracks/.";
+        outDesc->screenTitle = PortLocGet("menu.title.audio");
+        outDesc->optionTitle = PortLocGet("menu.title.user_tracks");
+        outDesc->body = PortLocGet("desc.audio.user_tracks");
         break;
     case PORT_MENU_ITEM_AUDIO_RADIO_STATION:
-        outDesc->screenTitle = "AUDIO";
-        outDesc->optionTitle = "RADIO STATION";
-        outDesc->body = "Preview stations and pick your default radio channel using Left and Right.";
+        outDesc->screenTitle = PortLocGet("menu.title.audio");
+        outDesc->optionTitle = PortLocGet("menu.opt.radio_station");
+        outDesc->body = PortLocGet("desc.audio.radio_station");
         break;
     case PORT_MENU_ITEM_AUDIO_DEFAULTS:
-        outDesc->screenTitle = "AUDIO";
-        outDesc->optionTitle = "RESTORE DEFAULTS";
-        outDesc->body = "Resets audio volumes, bass boost, and radio auto-tune settings to defaults.";
+        outDesc->screenTitle = PortLocGet("menu.title.audio");
+        outDesc->optionTitle = PortLocGet("menu.opt.restore_defaults");
+        outDesc->body = PortLocGet("desc.audio.defaults");
         break;
     case PORT_MENU_ITEM_USER_PLAY_MODE:
-        outDesc->screenTitle = "USER TRACK OPTIONS";
-        outDesc->optionTitle = "PLAY MODE";
-        outDesc->body = "Choose Radio (with DJ adverts), Random, or Sequential playback order for custom music tracks.";
+        outDesc->screenTitle = PortLocGet("menu.title.user_tracks");
+        outDesc->optionTitle = PortLocGet("menu.opt.play_mode");
+        outDesc->body = PortLocGet("desc.user.play_mode");
         break;
     case PORT_MENU_ITEM_USER_AUTO_SCAN:
-        outDesc->screenTitle = "USER TRACK OPTIONS";
-        outDesc->optionTitle = "AUTOMATIC MEDIA SCAN";
-        outDesc->body = "Checks /3ds/gtasa/user/User Tracks/ on startup and rescans only when tracks change. Default: On.";
+        outDesc->screenTitle = PortLocGet("menu.title.user_tracks");
+        outDesc->optionTitle = PortLocGet("menu.opt.auto_scan");
+        outDesc->body = PortLocGet("desc.user.auto_scan");
         break;
     case PORT_MENU_ITEM_USER_SCAN:
-        outDesc->screenTitle = "USER TRACK OPTIONS";
-        outDesc->optionTitle = "SCAN USER TRACKS";
-        outDesc->body = "Scans /3ds/gtasa/user/User Tracks/ now for OGG, MP3, and WAV tracks (at least 7 seconds long).";
+        outDesc->screenTitle = PortLocGet("menu.title.user_tracks");
+        outDesc->optionTitle = PortLocGet("menu.opt.scan_tracks");
+        outDesc->body = PortLocGet("desc.user.scan");
         break;
     case PORT_MENU_ITEM_CTRL_JOYPAD:
-        outDesc->screenTitle = "CONTROLLER SETUP";
-        outDesc->optionTitle = "JOYPAD SETTINGS";
-        outDesc->body = "Tune Circle Pad and C-Stick sensitivity, deadzone, response curve, and Gyro Aim.";
+        outDesc->screenTitle = PortLocGet("menu.title.controller_setup");
+        outDesc->optionTitle = PortLocGet("menu.title.joypad_settings");
+        outDesc->body = PortLocGet("desc.ctrl.joypad");
         break;
     case PORT_MENU_ITEM_CTRL_DEFAULTS:
-        outDesc->screenTitle = "CONTROLLER SETUP";
-        outDesc->optionTitle = "RESTORE DEFAULTS";
-        outDesc->body = "All controls: the buttons of both sets, sticks, inversion, sensitivity, dead zone, stick curve, both cameras and Gyro Aim. Only buttons: the buttons of both sets, and nothing else changes.";
-        outDesc->warning = "For a single button, press Select on its row of the Buttons page.";
+        outDesc->screenTitle = PortLocGet("menu.title.controller_setup");
+        outDesc->optionTitle = PortLocGet("menu.opt.restore_defaults");
+        outDesc->body = PortLocGet("desc.ctrl.defaults");
+        outDesc->warning = PortLocGet("desc.warn.ctrl_defaults");
         break;
     case PORT_MENU_ITEM_CTRL_CPAD_SENS:
-        outDesc->screenTitle = "JOYPAD SETTINGS";
-        outDesc->optionTitle = "CIRCLE PAD SENSITIVITY";
-        outDesc->body = "Scales Circle Pad movement and steering, or camera speed when it drives the camera, from 25% to 300% in 5% steps. Default: 100%.";
+        outDesc->screenTitle = PortLocGet("menu.title.joypad_settings");
+        outDesc->optionTitle = PortLocGet("menu.opt.cpad_sens_full");
+        outDesc->body = PortLocGet("desc.ctrl.cpad_sens");
         break;
     case PORT_MENU_ITEM_CTRL_CSTICK_SENS:
-        outDesc->screenTitle = "JOYPAD SETTINGS";
-        outDesc->optionTitle = "C-STICK SENSITIVITY";
-        outDesc->body = "Scales C-Stick camera and aiming speed, or movement when it drives movement, from 25% to 300% in 5% steps. Default: 100%.";
+        outDesc->screenTitle = PortLocGet("menu.title.joypad_settings");
+        outDesc->optionTitle = PortLocGet("menu.opt.cstick_sens_full");
+        outDesc->body = PortLocGet("desc.ctrl.cstick_sens");
         break;
     case PORT_MENU_ITEM_CTRL_CSTICK_DEADZONE:
-        outDesc->screenTitle = "JOYPAD SETTINGS";
-        outDesc->optionTitle = "C-STICK DEADZONE";
-        outDesc->body = "Sets the circular C-Stick center deadzone (5% to 40%) with smooth rescaling from zero to remove edge jumpiness. Default: 15%.";
+        outDesc->screenTitle = PortLocGet("menu.title.joypad_settings");
+        outDesc->optionTitle = PortLocGet("menu.opt.cstick_deadzone");
+        outDesc->body = PortLocGet("desc.ctrl.cstick_deadzone");
         break;
     case PORT_MENU_ITEM_CTRL_STICK_CURVE:
-        outDesc->screenTitle = "JOYPAD SETTINGS";
-        outDesc->optionTitle = "STICK CURVE";
-        outDesc->body = "Shapes low-deflection precision for Circle Pad and C-Stick: Linear (1:1), Smooth (finer near center), or Fine (extra granular). Default: Smooth.";
+        outDesc->screenTitle = PortLocGet("menu.title.joypad_settings");
+        outDesc->optionTitle = PortLocGet("menu.opt.stick_curve");
+        outDesc->body = PortLocGet("desc.ctrl.stick_curve");
         break;
     case PORT_MENU_ITEM_CTRL_VEHICLE_CAMERA:
-        outDesc->screenTitle = "JOYPAD SETTINGS";
-        outDesc->optionTitle = "VEHICLE CAMERA";
-        outDesc->body = "Auto: the view swings back behind the vehicle. Free: it stays where the camera stick points it, except in planes and vehicles with parts on that stick. Free: Tank: only in the Rhino, fire truck, and SWAT tank. Default: Auto.";
+        outDesc->screenTitle = PortLocGet("menu.title.joypad_settings");
+        outDesc->optionTitle = PortLocGet("menu.opt.vehicle_camera");
+        outDesc->body = PortLocGet("desc.ctrl.vehicle_camera");
         break;
     case PORT_MENU_ITEM_CTRL_FOOT_CAMERA:
-        outDesc->screenTitle = "JOYPAD SETTINGS";
-        outDesc->optionTitle = "ON-FOOT CAMERA";
-        outDesc->body = "Auto: the view turns after CJ as he walks. Free: it stays where the camera stick points it, also after an aim. An aim starts where CJ faces. Center Camera brings the view behind him. Swimming, climbing, and flying stay automatic. Default: Auto.";
+        outDesc->screenTitle = PortLocGet("menu.title.joypad_settings");
+        outDesc->optionTitle = PortLocGet("menu.opt.foot_camera");
+        outDesc->body = PortLocGet("desc.ctrl.foot_camera");
         break;
     case PORT_MENU_ITEM_CTRL_GYRO_AIM:
-        outDesc->screenTitle = "JOYPAD SETTINGS";
-        outDesc->optionTitle = "GYRO AIM";
-        outDesc->body = "Turn the console to aim. On Foot: free aim, sniper, rocket, and camera view. Foot + Tank: also the guns of the Rhino, fire truck, and SWAT tank, in the chase camera and turret view. Default: Off.";
+        outDesc->screenTitle = PortLocGet("menu.title.joypad_settings");
+        outDesc->optionTitle = PortLocGet("menu.opt.gyro_aim");
+        outDesc->body = PortLocGet("desc.ctrl.gyro_aim");
         break;
     case PORT_MENU_ITEM_CTRL_GYRO_SENS:
-        outDesc->screenTitle = "JOYPAD SETTINGS";
-        outDesc->optionTitle = "GYRO SENSITIVITY";
-        outDesc->body = "Scales how far the aim turns with the console, from 10% to 300% in 5% steps. At 50% both turn equally far. Sniper and camera zoom scale it down. Default: 50%.";
+        outDesc->screenTitle = PortLocGet("menu.title.joypad_settings");
+        outDesc->optionTitle = PortLocGet("menu.opt.gyro_sens");
+        outDesc->body = PortLocGet("desc.ctrl.gyro_sens");
         break;
     case PORT_MENU_ITEM_CTRL_GYRO_LOCK_BREAK:
-        outDesc->screenTitle = "JOYPAD SETTINGS";
-        outDesc->optionTitle = "GYRO BREAKS LOCK";
-        outDesc->body = "With Gyro Aim on, turning the console releases a locked target into free aim, like the camera stick. Sets how large the turn must be. Off keeps the lock. Default: Medium.";
+        outDesc->screenTitle = PortLocGet("menu.title.joypad_settings");
+        outDesc->optionTitle = PortLocGet("menu.opt.gyro_lock_break");
+        outDesc->body = PortLocGet("desc.ctrl.gyro_lock_break");
         break;
     case PORT_MENU_ITEM_CTRL_GYRO_CALIBRATE:
-        outDesc->screenTitle = "JOYPAD SETTINGS";
-        outDesc->optionTitle = "CALIBRATE GYRO";
-        outDesc->body = "Stops the aim from drifting. Opens a guide that measures the console at rest on a table, then shows a dot to test the result.";
-        outDesc->warning = "Guided calibration. It takes less than 10 seconds.";
+        outDesc->screenTitle = PortLocGet("menu.title.joypad_settings");
+        outDesc->optionTitle = PortLocGet("menu.title.calibrate_gyro");
+        outDesc->body = PortLocGet("desc.ctrl.gyro_calibrate");
+        outDesc->warning = PortLocGet("desc.warn.gyro_guided");
         break;
     case PORT_MENU_ITEM_GYRO_PREPARE:
-        outDesc->screenTitle = "CALIBRATE GYRO";
-        outDesc->optionTitle = "PUT IT DOWN";
-        outDesc->body = "Stops the aim from drifting. Lay the console on a firm table with the lid open. It then needs a few seconds in which nobody touches it.";
-        outDesc->warning = "Guided calibration. It takes less than 10 seconds.";
+        outDesc->screenTitle = PortLocGet("menu.title.calibrate_gyro");
+        outDesc->optionTitle = PortLocGet("desc.title.gyro_put_down");
+        outDesc->body = PortLocGet("desc.gyro.prepare");
+        outDesc->warning = PortLocGet("desc.warn.gyro_guided");
         break;
     case PORT_MENU_ITEM_GYRO_READY:
-        outDesc->screenTitle = "CALIBRATE GYRO";
-        outDesc->optionTitle = "HANDS OFF";
-        outDesc->body = "The countdown gives the console time to come to rest after the button press.";
+        outDesc->screenTitle = PortLocGet("menu.title.calibrate_gyro");
+        outDesc->optionTitle = PortLocGet("desc.title.gyro_hands_off");
+        outDesc->body = PortLocGet("desc.gyro.ready");
         break;
     case PORT_MENU_ITEM_GYRO_MEASURE:
-        outDesc->screenTitle = "CALIBRATE GYRO";
-        outDesc->optionTitle = "MEASURING";
-        outDesc->body = "It takes three seconds, or six when much has changed. A light touch or a knock on the table counts as movement.";
+        outDesc->screenTitle = PortLocGet("menu.title.calibrate_gyro");
+        outDesc->optionTitle = PortLocGet("desc.title.gyro_measuring");
+        outDesc->body = PortLocGet("desc.gyro.measure");
         break;
     case PORT_MENU_ITEM_GYRO_MOVED:
-        outDesc->screenTitle = "CALIBRATE GYRO";
-        outDesc->optionTitle = "IT MOVED";
-        outDesc->body = "Nothing is lost. The earlier calibration stays in use until a measurement is complete.";
+        outDesc->screenTitle = PortLocGet("menu.title.calibrate_gyro");
+        outDesc->optionTitle = PortLocGet("desc.title.gyro_moved");
+        outDesc->body = PortLocGet("desc.gyro.moved");
         break;
     case PORT_MENU_ITEM_GYRO_GAVE_UP:
-        outDesc->screenTitle = "CALIBRATE GYRO";
-        outDesc->optionTitle = "IT KEEPS MOVING";
-        outDesc->body = "The earlier calibration is still in use. A lap, a bed, or a sofa is too soft, and steps or typing can shake a table.";
+        outDesc->screenTitle = PortLocGet("menu.title.calibrate_gyro");
+        outDesc->optionTitle = PortLocGet("desc.title.gyro_gave_up");
+        outDesc->body = PortLocGet("desc.gyro.gave_up");
         break;
     case PORT_MENU_ITEM_GYRO_DONE:
-        outDesc->screenTitle = "CALIBRATE GYRO";
-        outDesc->optionTitle = "DONE";
-        outDesc->body = "The new calibration is saved and in use.\nFinish: go back.\nCentre Dot: put the dot in the middle.\nRepeat: measure once more.";
+        outDesc->screenTitle = PortLocGet("menu.title.calibrate_gyro");
+        outDesc->optionTitle = PortLocGet("desc.title.gyro_done");
+        outDesc->body = PortLocGet("desc.gyro.done");
         break;
     case PORT_MENU_ITEM_GYRO_NO_SENSOR:
-        outDesc->screenTitle = "CALIBRATE GYRO";
-        outDesc->optionTitle = "NO SIGNAL";
-        outDesc->body = "The earlier calibration and all settings are unchanged. Aiming with the sticks works as before.";
+        outDesc->screenTitle = PortLocGet("menu.title.calibrate_gyro");
+        outDesc->optionTitle = PortLocGet("desc.title.gyro_no_sensor");
+        outDesc->body = PortLocGet("desc.gyro.no_sensor");
         break;
     case PORT_MENU_ITEM_CTRL_BUTTON_MAP:
-        outDesc->screenTitle = "CONTROLLER SETUP";
-        outDesc->optionTitle = "BUTTONS";
-        outDesc->body = "Shows and changes the buttons, in one set for on foot and one for vehicles. A function takes any button or any two together.";
+        outDesc->screenTitle = PortLocGet("menu.title.controller_setup");
+        outDesc->optionTitle = PortLocGet("menu.title.buttons");
+        outDesc->body = PortLocGet("desc.ctrl.button_map");
         break;
     case PORT_MENU_ITEM_CTRL_STICK_MAP:
-        outDesc->screenTitle = "CONTROLLER SETUP";
-        outDesc->optionTitle = "STICK MAPPING";
-        outDesc->body = "Choose which stick or whole stick axis moves the player and which one turns the camera, with inversion per axis.";
+        outDesc->screenTitle = PortLocGet("menu.title.controller_setup");
+        outDesc->optionTitle = PortLocGet("menu.title.stick_mapping");
+        outDesc->body = PortLocGet("desc.ctrl.stick_map");
         break;
     case PORT_MENU_ITEM_CTRL_BUTTON_ROW:
-        outDesc->screenTitle = "BUTTONS";
-        outDesc->optionTitle = "BUTTONS";
-        outDesc->body = "Select a function and press its new button or two together.";
+        outDesc->screenTitle = PortLocGet("menu.title.buttons");
+        outDesc->optionTitle = PortLocGet("menu.title.buttons");
+        outDesc->body = PortLocGet("desc.ctrl.button_row");
         break;
     case PORT_MENU_ITEM_CTRL_STICK_PRESET:
-        outDesc->screenTitle = "STICK MAPPING";
-        outDesc->optionTitle = "STICK LAYOUT";
-        outDesc->body = "Default moves with the Circle Pad and looks with the C-Stick. Swapped exchanges the two sticks.";
+        outDesc->screenTitle = PortLocGet("menu.title.stick_mapping");
+        outDesc->optionTitle = PortLocGet("menu.opt.stick_layout");
+        outDesc->body = PortLocGet("desc.ctrl.stick_preset");
         break;
     case PORT_MENU_ITEM_CTRL_STICK_AXIS:
-        outDesc->screenTitle = "STICK MAPPING";
-        outDesc->optionTitle = "AXIS SOURCE";
-        outDesc->body = "Picks one whole stick axis. The axis that used it takes the released one.";
+        outDesc->screenTitle = PortLocGet("menu.title.stick_mapping");
+        outDesc->optionTitle = PortLocGet("desc.title.axis_source");
+        outDesc->body = PortLocGet("desc.ctrl.stick_axis");
         break;
     case PORT_MENU_ITEM_CTRL_STICK_INVERT:
-        outDesc->screenTitle = "STICK MAPPING";
-        outDesc->optionTitle = "AXIS INVERSION";
-        outDesc->body = "Reverses both directions of this game axis. A camera axis can be reversed on foot, in vehicle or both. Gyro Aim is not affected.";
+        outDesc->screenTitle = PortLocGet("menu.title.stick_mapping");
+        outDesc->optionTitle = PortLocGet("desc.title.axis_inversion");
+        outDesc->body = PortLocGet("desc.ctrl.stick_invert");
         break;
     case PORT_MENU_ITEM_CTRL_STICK_DEFAULTS:
-        outDesc->screenTitle = "STICK MAPPING";
-        outDesc->optionTitle = "RESTORE DEFAULTS";
-        outDesc->body = "Returns stick sources and inversions to the default layout. Button mapping is kept.";
+        outDesc->screenTitle = PortLocGet("menu.title.stick_mapping");
+        outDesc->optionTitle = PortLocGet("menu.opt.restore_defaults");
+        outDesc->body = PortLocGet("desc.ctrl.stick_defaults");
         break;
     case PORT_MENU_ITEM_GAME_NEW:
-        outDesc->screenTitle = "GAME";
-        outDesc->optionTitle = "NEW GAME";
-        outDesc->body = "Start a brand new game from the intro. Any unsaved progress will be lost.";
+        outDesc->screenTitle = PortLocGet("menu.title.game");
+        outDesc->optionTitle = PortLocGet("menu.opt.new_game");
+        outDesc->body = PortLocGet("desc.game.new");
         break;
     case PORT_MENU_ITEM_GAME_LOAD:
-        outDesc->screenTitle = "GAME";
-        outDesc->optionTitle = "LOAD GAME";
-        outDesc->body = "Load a PC-compatible saved game from slots 1 to 8 in the SD card user folder.";
+        outDesc->screenTitle = PortLocGet("menu.title.game");
+        outDesc->optionTitle = PortLocGet("menu.title.load_game");
+        outDesc->body = PortLocGet("desc.game.load");
         break;
     case PORT_MENU_ITEM_GAME_DELETE:
-        outDesc->screenTitle = "GAME";
-        outDesc->optionTitle = "DELETE GAME";
-        outDesc->body = "Permanently remove a saved game slot from the SD card.";
+        outDesc->screenTitle = PortLocGet("menu.title.game");
+        outDesc->optionTitle = PortLocGet("menu.title.delete_game");
+        outDesc->body = PortLocGet("desc.game.delete");
         break;
     case PORT_MENU_ITEM_GAME_SLOTS:
         outDesc->screenTitle = "";
-        outDesc->optionTitle = "PC-COMPATIBLE SAVES";
-        outDesc->body = "Saves use unmodified PC 1.0 format (GTASAsf1.b to GTASAsf8.b) in the SD card user folder.";
+        outDesc->optionTitle = PortLocGet("desc.title.pc_saves");
+        outDesc->body = PortLocGet("desc.game.slots");
         break;
     case PORT_MENU_ITEM_SCREEN_MAP:
-        outDesc->screenTitle = "SAN ANDREAS MAP";
-        outDesc->optionTitle = "MAP CONTROLS";
-        outDesc->body = "Use Circle Pad to pan, ZL and ZR to zoom, B to place or clear a waypoint, and A or Y to return.";
+        outDesc->screenTitle = PortLocGet("menu.title.map");
+        outDesc->optionTitle = PortLocGet("desc.title.map_controls");
+        outDesc->body = PortLocGet("desc.screen.map");
         break;
     case PORT_MENU_ITEM_SCREEN_STATS:
-        outDesc->screenTitle = "STATS";
-        outDesc->optionTitle = "PLAYER STATISTICS";
-        outDesc->body = "Press Up or Down to choose a category and Left or Right to change scroll speed or direction.";
+        outDesc->screenTitle = PortLocGet("menu.title.stats");
+        outDesc->optionTitle = PortLocGet("desc.title.player_stats");
+        outDesc->body = PortLocGet("desc.screen.stats");
         break;
     case PORT_MENU_ITEM_SCREEN_BRIEF:
-        outDesc->screenTitle = "BRIEF";
-        outDesc->optionTitle = "MISSION LOG";
-        outDesc->body = "Use Up and Down to scroll through recent mission instructions and dialogue messages.";
+        outDesc->screenTitle = PortLocGet("menu.title.brief");
+        outDesc->optionTitle = PortLocGet("desc.title.mission_log");
+        outDesc->body = PortLocGet("desc.screen.brief");
         break;
     case PORT_MENU_ITEM_SCREEN_LANGUAGE:
-        outDesc->screenTitle = "LANGUAGE";
-        outDesc->optionTitle = "TEXT LANGUAGE";
-        outDesc->body = "Selects menu and subtitle language from installed GXT tables in /3ds/gtasa/text/.";
+        outDesc->screenTitle = PortLocGet("menu.title.language");
+        outDesc->optionTitle = PortLocGet("desc.title.text_language");
+        outDesc->body = PortLocGet("desc.screen.language");
         break;
     case PORT_MENU_ITEM_SCREEN_UPDATE:
-        outDesc->screenTitle = "UPDATES";
-        outDesc->optionTitle = "GITHUB RELEASES UPDATER";
-        outDesc->body = "Fetches official releases from GitHub over Wi-Fi, verifies SHA256SUMS, and installs CIA updates.";
+        outDesc->screenTitle = PortLocGet("menu.title.updates");
+        outDesc->optionTitle = PortLocGet("desc.title.updater");
+        outDesc->body = PortLocGet("desc.screen.update");
         if (customBranding) {
             outDesc->badges |= PORT_MENU_BADGE_CUSTOM_BUILD;
-            outDesc->warning = CUSTOM_BUILD_WARNING;
+            outDesc->warning = customBuildWarning;
         }
         break;
     case PORT_MENU_ITEM_CONFIRM_DIALOG:
-        outDesc->screenTitle = "CONFIRM";
+        outDesc->screenTitle = PortLocGet("common.confirm");
         outDesc->optionTitle = "";
-        outDesc->body = "Press A to confirm the highlighted choice or B to go back.";
+        outDesc->body = PortLocGet("desc.confirm_dialog");
         break;
     case PORT_MENU_ITEM_BACK_GENERIC:
         outDesc->screenTitle = "";
-        outDesc->optionTitle = "BACK";
-        outDesc->body = "Return to the previous menu.";
+        outDesc->optionTitle = PortLocGet("common.back");
+        outDesc->body = PortLocGet("desc.back_generic");
         break;
     default:
         outDesc->hasContent = false;
@@ -1873,15 +1876,27 @@ void PortBottomDescribeMenuOption(PortBottomMenuItemId itemId, bool inMainMenu, 
     }
 }
 
+static int Utf8StepBytes(const char *p)
+{
+    const unsigned char b = (unsigned char)p[0];
+    if (b < 0x80u)
+        return 1;
+    if (b >= 0xC2u && b <= 0xDFu && ((unsigned char)p[1] & 0xC0u) == 0x80u)
+        return 2;
+    if (b >= 0xE0u && b <= 0xEFu && ((unsigned char)p[1] & 0xC0u) == 0x80u && ((unsigned char)p[2] & 0xC0u) == 0x80u)
+        return 3;
+    if (b >= 0xF0u && b <= 0xF4u && ((unsigned char)p[1] & 0xC0u) == 0x80u && ((unsigned char)p[2] & 0xC0u) == 0x80u &&
+        ((unsigned char)p[3] & 0xC0u) == 0x80u)
+        return 4;
+    return 1;
+}
+
 int PortBottomWrapText(const char *text, int maxCharsPerLine, int maxLines, char *outLines, int lineStride)
 {
     if (!text || !text[0] || !outLines || maxCharsPerLine <= 0 || maxLines <= 0 || lineStride <= 1)
         return 0;
 
-    int cap = maxCharsPerLine;
-    if (cap >= lineStride)
-        cap = lineStride - 1;
-
+    const int maxBytes = lineStride - 1;
     int lineCount = 0;
     const char *p = text;
     while (*p && lineCount < maxLines) {
@@ -1895,11 +1910,16 @@ int PortBottomWrapText(const char *text, int maxCharsPerLine, int maxLines, char
         }
 
         int len = 0;
+        int chars = 0;
         int lastSpace = -1;
-        while (p[len] && p[len] != '\n' && len < cap) {
+        while (p[len] && p[len] != '\n' && chars < maxCharsPerLine) {
+            const int step = Utf8StepBytes(p + len);
+            if (len + step > maxBytes)
+                break;
             if (p[len] == ' ')
                 lastSpace = len;
-            len++;
+            len += step;
+            chars++;
         }
 
         int take = len;

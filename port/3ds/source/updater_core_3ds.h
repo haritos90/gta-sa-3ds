@@ -4,6 +4,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "updater_3ds.h"
+
 // Portable version comparison, release JSON parsing, HTTP chunking, and SHA-256 helpers.
 struct PortUpdateVersion {
     uint32_t major;
@@ -14,7 +16,7 @@ struct PortUpdateVersion {
 
 struct PortUpdateReleaseInfo {
     char tag[48];
-    char version[32];
+    char version[65];
     char assetName[96];
     char assetUrl[2048];
     uint32_t assetSize;
@@ -60,8 +62,14 @@ typedef bool (*PortUpdateChunkSink)(const uint8_t *data, size_t size, void *user
 bool PortUpdateParseVersion(const char *text, PortUpdateVersion *out);
 int PortUpdateCompareVersion(const PortUpdateVersion *left, const PortUpdateVersion *right);
 bool PortUpdateIsNewer(const char *currentText, const char *candidateText);
+bool PortUpdateVersionIsPrerelease(const char *text);
+bool PortUpdateReleaseMatchesChannel(const PortUpdateReleaseInfo *rel, enum PortUpdateChannel channel);
 
 bool PortUpdateParseReleaseJson(const char *json, size_t length, PortUpdateReleaseInfo *out);
+// Parse a single release object or array and pick the highest matching SemVer entry.
+// Valid JSON with no matching entry returns true with an empty tag string.
+bool PortUpdateParseReleaseListJson(const char *json, size_t length, enum PortUpdateChannel channel,
+                                    PortUpdateReleaseInfo *out);
 bool PortUpdateFormatReleaseNotes(const char *rawBody, char *out, size_t outSize);
 bool PortUpdateParseUrl(const char *url, PortUpdateUrl *out);
 bool PortUpdateParseHttpHeader(const char *header, size_t length, PortUpdateHttpHeader *out);

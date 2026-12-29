@@ -160,6 +160,7 @@ import datetime
 import fcntl
 import fnmatch
 import hashlib
+import importlib.util
 import json
 import math
 import os
@@ -205,6 +206,55 @@ QUEUE_NAME = ".emulator-run.queue"
 TICKET_PATTERN = re.compile(r"^([01])-(\d{20})-(\d+)-(any|\d+)$")
 TICKET_TRIES = 8
 SHIM_SOURCE = Path(__file__).resolve().with_name("rpc-port-shim.c")
+INPUT_SCRIPT_VALIDATOR_TOOL = "input_script_validate.py"
+_INPUT_SCRIPT_VALIDATOR = None
+
+
+def load_input_script_validator():
+    global _INPUT_SCRIPT_VALIDATOR
+    if _INPUT_SCRIPT_VALIDATOR is not None:
+        return _INPUT_SCRIPT_VALIDATOR
+    path = Path(__file__).resolve().with_name(INPUT_SCRIPT_VALIDATOR_TOOL)
+    spec = importlib.util.spec_from_file_location("input_script_validate", path)
+    if spec is None or not path.is_file():
+        raise RuntimeError(f"{path} is missing: input scripts cannot be validated")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    _INPUT_SCRIPT_VALIDATOR = module
+    return module
+
+
+def check_loadsave_slot(options, profile):
+    script = getattr(options, "input_script", None)
+    if script is None:
+        return
+    slot = load_input_script_validator().script_loadsave_slot(Path(script).read_text(encoding="utf-8"))
+    if slot is None:
+        return
+    target_lower = f"gtasasf{slot}.b"
+    matched = None
+    for name, host in getattr(options, "sd_files", ()):
+        if name.lower() == target_lower:
+            matched = (name, host)
+    if matched is not None:
+        name, host = matched
+        if host is None or not host.is_file() or host.stat().st_size <= 0:
+            raise RunnerError(
+                f"input script {script} starts with 'loadsave {slot}', "
+                f"but --sd-file {name} is missing or empty"
+            )
+        return
+    user_dir = profile / AZAHAR_DATA / "sdmc" / USER_DIRECTORY
+    if user_dir.is_dir():
+        for entry in user_dir.iterdir():
+            if entry.name.lower() == target_lower and entry.is_file() and entry.stat().st_size > 0:
+                return
+    raise RunnerError(
+        f"input script {script} starts with 'loadsave {slot}', "
+        f"but GTASAsf{slot}.b is missing or empty in {user_dir} and no --sd-file provides it"
+    )
+
+
 RUN_RECORD = "emulator-run.json"
 # Suffix of an original profile file set aside while a run's copy replaces it.
 SAVED_SUFFIX = ".before-run"
@@ -2048,6 +2098,19 @@ def parse_args():
         options.input_script = options.input_script.expanduser().resolve()
         if not options.input_script.is_file():
             parser.error(f"input script does not exist: {options.input_script}")
+        try:
+            raw_script = options.input_script.read_bytes()
+        except OSError as error:
+            parser.error(f"input script could not be read: {options.input_script}: {error.strerror or error}")
+        if b"\x00" in raw_script:
+            parser.error(f"invalid input script {options.input_script}: script contains a NUL byte")
+        try:
+            script_text = raw_script.decode("utf-8")
+        except UnicodeDecodeError as error:
+            parser.error(f"invalid input script {options.input_script}: invalid UTF-8: {error}")
+        script_errors = load_input_script_validator().validate_script_text(script_text, require_exit=False)
+        if script_errors:
+            parser.error(f"invalid input script {options.input_script}: {script_errors[0]}")
     options.output = options.output.expanduser().resolve()
     build_root = (ROOT / "build").resolve()
     if options.output == build_root or build_root not in options.output.parents:
@@ -2112,6 +2175,7 @@ def main():
             if slot:
                 prepare_slot_profile(options.profile, profile)
                 options.rpc_shim = build_rpc_shim()
+            check_loadsave_slot(options, profile)
         except (RunnerError, OSError) as error:
             print(f"FAIL: {error}", file=sys.stderr)
             return 1

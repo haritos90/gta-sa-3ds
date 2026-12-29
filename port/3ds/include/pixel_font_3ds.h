@@ -7,12 +7,16 @@
 
 #include "font_snap_3ds.h"
 
-// Fixed dimensions for the 6-tier runtime-baked native 3DS GPU_A8 font atlas.
+// Fixed dimensions for the 8-tier runtime-baked native 3DS GPU_A8 font atlas.
 const int PORT_PIXEL_FONT_ATLAS_WIDTH = 512;
 const int PORT_PIXEL_FONT_ATLAS_HEIGHT = 512;
+const int PORT_PIXEL_FONT_UNICODE_ATLAS_WIDTH = 256;
+const int PORT_PIXEL_FONT_UNICODE_ATLAS_HEIGHT = 256;
 const int PORT_PIXEL_FONT_GLYPH_COUNT = 156;
 const int PORT_PIXEL_FONT_BASE_TIER_COUNT = 3;
-const int PORT_PIXEL_FONT_TIER_COUNT = 6;
+const int PORT_PIXEL_FONT_NARROW_TIER_400 = 6;
+const int PORT_PIXEL_FONT_NARROW_TIER_800 = 7;
+const int PORT_PIXEL_FONT_TIER_COUNT = 8;
 // Cell height in pixels at a vertical scale of one.
 const float PORT_PIXEL_FONT_SCALE_HEIGHT = 20.0f;
 // Smallest cell height that selects each base tier.
@@ -48,9 +52,9 @@ struct PortPixelFontQuadCoords {
     float v1;
 };
 
-// Select a native pixel-exact tier (0..2 normal, 3..5 wide 800px), or -1.
+// Select a native pixel-exact tier (0..2 normal, 3..5 wide 800px, 6..7 condensed), or -1.
 inline int PortPixelFontSelectTier(bool isStandardMain, float slope, float scaleX, float scaleY, float visualScaleX,
-                                   bool wide800 = false)
+                                   bool wide800 = false, bool condensed = false)
 {
     if (!isStandardMain || slope != 0.0f || scaleX <= 0.0f || scaleY <= 0.0f || visualScaleX <= 0.0f)
         return -1;
@@ -60,6 +64,8 @@ inline int PortPixelFontSelectTier(bool isStandardMain, float slope, float scale
     float aspect = (scaleX * visualScaleX) / scaleY;
     if (aspect < 0.34f || aspect > 0.85f)
         return -1;
+    if (condensed)
+        return wide800 ? PORT_PIXEL_FONT_NARROW_TIER_800 : PORT_PIXEL_FONT_NARROW_TIER_400;
     int baseTier = 2;
     if (physCellH < PORT_PIXEL_FONT_TIER_MIN_HEIGHT[1])
         baseTier = 0;
@@ -162,8 +168,42 @@ inline bool PortPixelFontComputeQuad(int tierIndex, uint8_t slot, float x, float
     return true;
 }
 
+struct PortPixelFontUnicodeGlyph {
+    uint32_t codepoint;
+    uint16_t atlasX;
+    uint16_t atlasY;
+    uint8_t width;
+    uint8_t height;
+    uint8_t advance;
+    int8_t offsetX;
+    int8_t offsetY;
+};
+
+// Decode one UTF-8 sequence starting at text; returns byte count (1..4) or 0 if invalid.
+int PortPixelFontDecodeUtf8(const char *text, uint32_t *outCodepoint);
+
+// Bake independent Extended-Latin and Cyrillic bitmap glyphs into a GPU_A8 atlas.
+bool PortPixelFontBakeUnicodeAtlas(uint8_t *outAtlas, size_t outAtlasBytes, PortPixelFontUnicodeGlyph *outGlyphs,
+                                   int maxGlyphs, int *outCount);
+
+// Query built-in Unicode glyph coverage without relying on vanilla fonts.txd.
+bool PortPixelFontHasUnicodeGlyph(uint32_t codepoint);
+int PortPixelFontUnicodeGlyphCount();
+uint32_t PortPixelFontUnicodeGlyphCodepoint(int index);
+
+// Compute logical advance and pixel-aligned quad coordinates for one Unicode codepoint.
+float PortPixelFontUnicodeAdvanceLogical(uint32_t codepoint, float scaleX, float scaleY, bool proportional,
+                                         int edgeAmount, bool condensed, float visualScaleX);
+bool PortPixelFontComputeUnicodeQuad(uint32_t codepoint, float x, float y, float scaleX, float scaleY,
+                                     bool proportional, bool condensed, float physScaleX, float visualScaleX,
+                                     float originX, PortPixelFontQuadCoords *outQuad);
+
 #if defined(GTASA_3DS_HOST_TEST)
 void PortPixelFontSetTestTiers(const PortPixelFontTier tiers[PORT_PIXEL_FONT_TIER_COUNT], bool ready);
+#endif
+
+#if defined(PLATFORM_3DS)
+void PortPixelFontUnicodeSetRenderState();
 #endif
 
 #if defined(PLATFORM_3DS) && !defined(GTASA_3DS_HOST_TEST)
@@ -171,6 +211,8 @@ void PortPixelFontSetTestTiers(const PortPixelFontTier tiers[PORT_PIXEL_FONT_TIE
 void PortPixelFontCacheSourceAlpha(const uint8_t *alpha, int width, int height);
 // Bake native 1:1 tiers from cached font1 alpha and upload the GPU_A8 atlas.
 void PortPixelFontInit(const uint8_t *propWidths, int propWidthCount, uint8_t unpropWidth);
+void PortPixelFontUnicodeInit();
+bool PortPixelFontUnicodeReady();
 void PortPixelFontShutdown();
 bool PortPixelFontReady();
 void PortPixelFontSetRenderState();
