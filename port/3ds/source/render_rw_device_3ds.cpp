@@ -1340,24 +1340,22 @@ RwBool RasterLock(void *pixelsOut, void *rasterIn, RwInt32 access)
         width = 1;
     if (!height)
         height = 1;
-    if (!data->pixels) {
-        size_t bytes = (size_t)width * height * 4;
-        if (bytes > MAX_LOCKED_TEXTURE_BYTES - lockedTextureBytes) {
-            PortDiagFailure("texture lock cap", NULL, 0);
-            return FALSE;
-        }
-        data->pixels = (RwUInt8 *)PortMemoryMalloc(bytes, PORT_MEMORY_RETRIED);
-        if (!data->pixels)
-            return FALSE;
-        data->pixelBytes = bytes;
-        lockedTextureBytes += bytes;
-        PortMemoryRasterAlloc(bytes);
-        // Zero-fill lock buffer only for write-only or degraded textures without GPU storage.
-        if ((access & rwRASTERLOCKNOFETCH) || !data->allocated)
-            memset(data->pixels, 0, bytes);
-        else
-            ReadbackRGBA(data, level, data->pixels, width, height);
+    size_t bytes = (size_t)width * height * 4;
+    if (bytes > MAX_LOCKED_TEXTURE_BYTES - lockedTextureBytes) {
+        PortDiagFailure("texture lock cap", NULL, 0);
+        return FALSE;
     }
+    data->pixels = (RwUInt8 *)PortMemoryMalloc(bytes, PORT_MEMORY_RETRIED);
+    if (!data->pixels)
+        return FALSE;
+    data->pixelBytes = bytes;
+    lockedTextureBytes += bytes;
+    PortMemoryRasterAlloc(bytes);
+    // Zero-fill lock buffer only for write-only or degraded textures without GPU storage.
+    if ((access & rwRASTERLOCKNOFETCH) || !data->allocated)
+        memset(data->pixels, 0, bytes);
+    else
+        ReadbackRGBA(data, level, data->pixels, width, height);
     data->lockAccess = (RwUInt32)access;
     raster->originalWidth = raster->width;
     raster->originalHeight = raster->height;

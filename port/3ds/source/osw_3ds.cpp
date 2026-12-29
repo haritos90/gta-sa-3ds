@@ -142,6 +142,9 @@ int nullWindow;
 const char *exitReason;
 bool resumedFromSuspend;
 bool suppressCheatEdgesOnResume;
+uint32_t lastSeenResumeGen;
+bool touchActive;
+bool diagTouchPass;
 bool retryChordTriggered;
 Port3dsInputState nativeInput;
 // Raw post-harness physical button mask and suppression mask for pad cheat detection.
@@ -701,8 +704,18 @@ bool UserSettingsHeld()
     return FrontEndMenuManager.m_bMenuActive != 0;
 }
 
+void CancelBottomUiTouch()
+{
+    touchActive = false;
+    diagTouchPass = false;
+    PortBottomUiTouchCancel();
+}
+
 void PortSettingsSuspend()
 {
+    // Leave sa.ini untouched while uncommitted Graphics submenu edits remain open.
+    if (PortFrontendHasPendingGraphicsEdit())
+        return;
     UserSettingsSave();
 }
 
@@ -974,9 +987,18 @@ void MessageLoop()
         PortRequestExit("Home");
         return;
     }
-    if (PortSuspendOnResumeFrame()) {
+    const bool resumed = PortSuspendOnResumeFrame();
+    const uint32_t resumeGen = PortSuspendResumeGeneration();
+    if (resumed || resumeGen != lastSeenResumeGen) {
+        lastSeenResumeGen = resumeGen;
         resumedFromSuspend = true;
         suppressCheatEdgesOnResume = true;
+    }
+    if (!IsForeground()) {
+        suppressCheatEdgesOnResume = true;
+        PortGyroSyncActive(false);
+        CancelBottomUiTouch();
+        return;
     }
     hidScanInput();
     ScanNativeInput();
@@ -1009,8 +1031,6 @@ void MessageLoop()
         PortFrontendStoreGyroBias();
 
     static touchPosition lastTouch = {0, 0};
-    static bool touchActive = false;
-    static bool diagTouchPass = false;
     u32 touchKeysDown = hidKeysDown();
     u32 touchKeysHeld = hidKeysHeld();
     u32 touchKeysUp = hidKeysUp();
@@ -1333,7 +1353,6 @@ int main(int argc, char **argv)
     // Run texture cache conversion or notice inside the native GTA SA UI.
     if (texCachePlan == PORT_TEXCACHE_NEEDS_UI) {
         bool texCacheOk = PortTexCacheRun();
-        PortTexCacheSetSuspended(false);
         if (!texCacheOk) {
             RsEventHandler(rsRWTERMINATE, NULL);
             RsEventHandler(rsTERMINATE, NULL);
@@ -1343,6 +1362,7 @@ int main(int argc, char **argv)
             PortDiagScreenShutdown();
             return 0;
         }
+        PortTexCacheSetSuspended(false);
     }
     {
         const u64 titleId = 0x0004000000000000ULL | ((u64)GTASA_3DS_CIA_UNIQUE_ID << 8);
@@ -1494,7 +1514,7 @@ int main(int argc, char **argv)
             if (!IsForeground()) {
                 suppressCheatEdgesOnResume = true;
                 PortResetInputChordState();
-                PortBottomUiTouchCancel();
+                CancelBottomUiTouch();
                 Sleep(100);
                 continue;
             }
@@ -1703,12 +1723,15 @@ int main(int argc, char **argv)
     // A close that was found inside a frame, by a wait for sounds, has not named its reason yet.
     if (!exitReason && PortSuspendExiting())
         PortRequestExit("Home");
+    // Stop the updater before saving settings so any finished banner preset persists.
+    PortUpdateShutdown();
+    // Revert uncommitted Graphics submenu edits before saving settings on exit.
+    PortFrontendDiscardPendingGraphicsEdit();
     PortFrontendStoreGyroBias();
     // Write what the menu still held when the game was left from inside it.
     UserSettingsSave();
-    // Disable gyroscope sensor and stop any running updater worker before tearing down.
+    // Disable gyroscope sensor before tearing down.
     PortGyroShutdown();
-    PortUpdateShutdown();
     // Finish any pending asynchronous player cache write before releasing memory.
     PortPlayerCacheShutdown();
     // Remove test fixture lights from the scene before world teardown.

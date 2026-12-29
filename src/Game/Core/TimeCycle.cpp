@@ -713,6 +713,10 @@ void CTimeCycle::CalcColoursForPoint(CVector Coors, CColourSet *pResult) {
   BoxStrength = 0.0f;
   const bool bPs2FarClipActive = PortPs2FarClipActive();
   const unsigned ps2Mask = bPs2FarClipActive ? PortPs2LoadedBoxMask() : 0u;
+  const bool bTrackPrePs2 =
+      bPs2FarClipActive && ps2Mask != 0u && pResult == &m_CurrentColours;
+  CTimeCycleBox *nonPs2FarClip[2] = {nullptr, nullptr};
+  float nonPs2Strength[2] = {0.0f, 0.0f};
 
   for (Int32 i = 0; i < m_NumBoxes; i++) {
     CTimeCycleBox *const pTestTCBox = &m_aBoxes[i];
@@ -752,15 +756,13 @@ void CTimeCycle::CalcColoursForPoint(CVector Coors, CColourSet *pResult) {
         currentTCB = pTestTCBox;
         BoxStrength = Strength;
       }
-      // Defer loaded PS2 boxes until after farClipBeforePs2 is recorded.
-      const bool bSkipPs2Box = bPs2FarClipActive && ps2Mask != 0u &&
-                               PortPs2IsMatchingBox(*pTestTCBox, ps2Mask);
-      if (!bSkipPs2Box && pTestTCBox->m_lodMult != 32.0f &&
+      // Keep all loaded boxes in LOD and far-clip selection to preserve overlap precedence.
+      if (pTestTCBox->m_lodMult != 32.0f &&
           (inside || Strength > BoxStrengthLOD)) {
         currentTCBLOD = pTestTCBox;
         BoxStrengthLOD = Strength;
       }
-      if (!bSkipPs2Box && pTestTCBox->m_farClip != 0) {
+      if (pTestTCBox->m_farClip != 0) {
         if (inside || Strength > BoxStrengthFarClip[0]) {
           currentTCBFarClip[1] = currentTCBFarClip[0];
           BoxStrengthFarClip[1] = BoxStrengthFarClip[0];
@@ -769,6 +771,18 @@ void CTimeCycle::CalcColoursForPoint(CVector Coors, CColourSet *pResult) {
         } else if (Strength > BoxStrengthFarClip[1]) {
           currentTCBFarClip[1] = pTestTCBox;
           BoxStrengthFarClip[1] = Strength;
+        }
+        // Track top-two non-PS2 boxes separately so pre-PS2 far clip ignores seabed boxes.
+        if (bTrackPrePs2 && !PortPs2IsMatchingBox(*pTestTCBox, ps2Mask)) {
+          if (inside || Strength > nonPs2Strength[0]) {
+            nonPs2FarClip[1] = nonPs2FarClip[0];
+            nonPs2Strength[1] = nonPs2Strength[0];
+            nonPs2FarClip[0] = pTestTCBox;
+            nonPs2Strength[0] = Strength;
+          } else if (Strength > nonPs2Strength[1]) {
+            nonPs2FarClip[1] = pTestTCBox;
+            nonPs2Strength[1] = Strength;
+          }
         }
       }
     }
@@ -785,6 +799,19 @@ void CTimeCycle::CalcColoursForPoint(CVector Coors, CColourSet *pResult) {
       float Temp = BoxStrengthFarClip[0];
       BoxStrengthFarClip[0] = BoxStrengthFarClip[1];
       BoxStrengthFarClip[1] = Temp;
+    }
+  }
+  if (nonPs2FarClip[0] && nonPs2FarClip[1]) {
+    if (nonPs2FarClip[0]->m_bBox.m_vecMax.x -
+            nonPs2FarClip[0]->m_bBox.m_vecMin.x <
+        nonPs2FarClip[1]->m_bBox.m_vecMax.x -
+            nonPs2FarClip[1]->m_bBox.m_vecMin.x) {
+      CTimeCycleBox *pTemp = nonPs2FarClip[0];
+      nonPs2FarClip[0] = nonPs2FarClip[1];
+      nonPs2FarClip[1] = pTemp;
+      float Temp = nonPs2Strength[0];
+      nonPs2Strength[0] = nonPs2Strength[1];
+      nonPs2Strength[1] = Temp;
     }
   }
 #else
@@ -1057,7 +1084,9 @@ void CTimeCycle::CalcColoursForPoint(CVector Coors, CColourSet *pResult) {
                        1.0f - BoxStrengthLOD);
   }
 
-#ifndef PLATFORM_3DS
+#ifdef PLATFORM_3DS
+  const float farClipBeforeBoxes = pResult->m_fFarClip;
+#else
   // PS2 Visuals (#5791): the PS2's far clip here, from its own boxes too, for
   // the sun's size; the camera's colours only (FindFarClipForCoors' own points
   // leave it)
@@ -1074,9 +1103,21 @@ void CTimeCycle::CalcColoursForPoint(CVector Coors, CColourSet *pResult) {
                          BoxStrengthFarClip[Box]);
   }
 #ifdef PLATFORM_3DS
-  const float farClipBeforePs2 = pResult->m_fFarClip;
+  float farClipBeforePs2 = pResult->m_fFarClip;
+  if (bTrackPrePs2) {
+    farClipBeforePs2 = farClipBeforeBoxes;
+    for (Int32 Box = 0; Box < 2; Box++) {
+      if (nonPs2FarClip[Box])
+        farClipBeforePs2 =
+            InterpValFloat(farClipBeforePs2, 1.0f - nonPs2Strength[Box],
+                           farClipBeforePs2 > nonPs2FarClip[Box]->m_farClip
+                               ? nonPs2FarClip[Box]->m_farClip
+                               : farClipBeforePs2,
+                           nonPs2Strength[Box]);
+    }
+  }
   if (bPs2FarClipActive) {
-    PortPs2ApplyFarClipBoxes(Coors.x, Coors.y, Coors.z, 0u,
+    PortPs2ApplyFarClipBoxes(Coors.x, Coors.y, Coors.z, ps2Mask,
                              &pResult->m_fFarClip, &pResult->m_fLODMultiplier);
   }
   if (pResult == &m_CurrentColours) {

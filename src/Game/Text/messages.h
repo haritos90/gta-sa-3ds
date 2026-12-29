@@ -66,11 +66,11 @@ enum {
 static inline size_t PortMsgUtf8SeqLen(unsigned char lead) {
   if (lead < 0x80u)
     return 1;
-  if ((lead & 0xE0u) == 0xC0u)
+  if (lead >= 0xC2u && lead <= 0xDFu)
     return 2;
-  if ((lead & 0xF0u) == 0xE0u)
+  if (lead >= 0xE0u && lead <= 0xEFu)
     return 3;
-  if ((lead & 0xF8u) == 0xF0u)
+  if (lead >= 0xF0u && lead <= 0xF4u)
     return 4;
   return 0;
 }
@@ -82,20 +82,19 @@ static inline size_t PortMsgClampUtf8(const char *buf, size_t len) {
   while (back > 0 && ((unsigned char)buf[back] & 0xC0u) == 0x80u)
     back--;
   const unsigned char lead = (unsigned char)buf[back];
-  if (lead >= 0x80u) {
-    const size_t seqLen = PortMsgUtf8SeqLen(lead);
-    if (seqLen == 0 || back + seqLen > len)
+  const size_t seqLen = PortMsgUtf8SeqLen(lead);
+  if (seqLen == 0 || back + seqLen > len)
+    return back;
+  for (size_t k = 1; k < seqLen; k++) {
+    if (((unsigned char)buf[back + k] & 0xC0u) != 0x80u)
       return back;
-    for (size_t k = 1; k < seqLen; k++) {
-      if (((unsigned char)buf[back + k] & 0xC0u) != 0x80u)
-        return back;
-    }
   }
-  return len;
+  return back + seqLen;
 }
 
 static inline size_t PortMsgClampOpenTilde(const char *buf, size_t len,
-                                           bool hasClosingTilde) {
+                                           bool hasClosingTilde,
+                                           int nextByte = -1) {
   if (!hasClosingTilde)
     return len;
   size_t lastTilde = len;
@@ -110,7 +109,14 @@ static inline size_t PortMsgClampOpenTilde(const char *buf, size_t len,
       }
     }
   }
-  return inToken ? lastTilde : len;
+  const size_t cut = inToken ? lastTilde : len;
+  // Drop a trailing ~k~ prefix so splitting ~k~~ACTION~ leaves no L1 glyph.
+  const bool tailStartsWithTilde =
+      inToken || nextByte == '~' || (nextByte < 0 && hasClosingTilde);
+  if (tailStartsWithTilde && cut >= 3 && buf[cut - 3] == '~' &&
+      (buf[cut - 2] == 'k' || buf[cut - 2] == 'K') && buf[cut - 1] == '~')
+    return cut - 3;
+  return cut;
 }
 
 class CMessages {
@@ -168,7 +174,8 @@ public:
     size_t len = strlen(buf);
     if (len >= outSize) {
       size_t cut = PortMsgClampUtf8(buf, outSize - 1);
-      cut = PortMsgClampOpenTilde(buf, cut, strchr(buf + cut, '~') != NULL);
+      cut = PortMsgClampOpenTilde(buf, cut, strchr(buf + cut, '~') != NULL,
+                                  (unsigned char)buf[cut]);
       len = cut;
     }
     memcpy(pNewString, buf, len);

@@ -156,6 +156,8 @@ bool PortFrontendStepInput(bool up);
 void PortFrontendSetDefaultPreferences(CMenuManager *menu, int8 screenToDefault);
 bool PortFrontendShouldSaveOnScreenSwitch(int8 prevScreen, int8 newScreen);
 void PortFrontendOnScreenSwitch(CMenuManager *menu, int8 prevScreen, int8 newScreen);
+bool PortFrontendHasPendingGraphicsEdit();
+void PortFrontendDiscardPendingGraphicsEdit();
 
 // Shared Cheats touch-keyboard state and touch hooks bridging frontend and bottom UI.
 bool PortCheatsIsKeyboardMode();

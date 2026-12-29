@@ -552,6 +552,8 @@ void SetIntUniform(RenderContext &c, int id, int x, int y, int z, int w)
     c.intUniforms[id - 0x60] = packed;
     if (DirectRoom(c, 2))
         Emit(c, GPUREG_VSH_INTUNIFORM_I0 + (id - 0x60), 0xF, packed);
+    else if (c.main)
+        C3D_IVUnifWritePtr(GPU_VERTEX_SHADER, id);
 }
 
 void EmitTextureWords(RenderContext &c, int unit, const C3D_Tex *texture, u32 border, u32 dim, u32 param,
@@ -1992,6 +1994,9 @@ bool DrawIm2DBuffer(RenderContext &c, RwPrimitiveType type, const RwIm2DVertex *
         }
         ExitDirect(c);
     }
+    if (!c.native.scissorValid)
+        ApplyScissor(c, !bottomPassActive && !c.view.offscreenTarget &&
+                            (im2dProjectionLeft < 0.0f || im2dProjectionRight > DISPLAY_WIDTH));
 
     C3D_BufInfo *buffers = C3D_GetBufInfo();
     BufInfo_Init(buffers);
@@ -3213,6 +3218,7 @@ void ExitDirect(RenderContext &c)
         c.direct.componentsValid = false;
         c.passTextureValid = false;
         c.projectionProgram = PROGRAM_NONE;
+        c.globalLightsOnlyValid = false;
         c.stateDirty = STATE_DIRTY_ALL;
         C3D_BoolUnifsDirty[GPU_VERTEX_SHADER] = true;
     }
@@ -3568,8 +3574,7 @@ void UpdateIm2DProjection(RenderContext &c)
         if (same && c.projectionProgram == PROGRAM_IM2D)
             return;
         SetMatrixUniform(c, projectionUniform, &im2dProjection, 4);
-        if (!c.direct.lost)
-            c.projectionProgram = PROGRAM_IM2D;
+        c.projectionProgram = (!c.direct.active || !c.direct.lost) ? PROGRAM_IM2D : PROGRAM_NONE;
         if (c.main)
             PortCountersUniforms(4);
         return;
@@ -3592,8 +3597,7 @@ void UpdateIm2DProjection(RenderContext &c)
         if (same && c.projectionProgram == PROGRAM_IM2D)
             return;
         SetMatrixUniform(c, projectionUniform, &im2dProjection, 4);
-        if (!c.direct.lost)
-            c.projectionProgram = PROGRAM_IM2D;
+        c.projectionProgram = (!c.direct.active || !c.direct.lost) ? PROGRAM_IM2D : PROGRAM_NONE;
         if (c.main)
             PortCountersUniforms(4);
         return;
@@ -3616,8 +3620,7 @@ void UpdateIm2DProjection(RenderContext &c)
     if (same && c.projectionProgram == PROGRAM_IM2D)
         return;
     SetMatrixUniform(c, projectionUniform, &im2dProjection, 4);
-    if (!c.direct.lost)
-        c.projectionProgram = PROGRAM_IM2D;
+    c.projectionProgram = (!c.direct.active || !c.direct.lost) ? PROGRAM_IM2D : PROGRAM_NONE;
     if (c.main)
         PortCountersUniforms(4);
 }
@@ -4056,10 +4059,14 @@ bool PrepareDirectIm2D(RenderContext &c)
             c.uniformCache.im2dFastHudLayout == hudLayout && c.uniformCache.im2dFastInfinity == infinity)
             return true;
         UpdateIm2DProjection(c);
+        if (c.direct.lost)
+            return false;
         if (im2dProjectionLeft < 0.0f || im2dProjectionRight > DISPLAY_WIDTH || !c.native.scissorValid ||
             c.native.scissorMode != SCISSOR_OFF)
             return false;
         UpdateIm2DDepthParams(c);
+        if (c.direct.lost)
+            return false;
         c.uniformCache.im2dFastBottom = false;
         c.uniformCache.im2dFastOffscreen = false;
         c.uniformCache.im2dFastFrontend = frontend;
@@ -4395,14 +4402,12 @@ void SetupView(RenderContext &c, RwCamera *camera)
                 farVerify.projectionDirty = true;
             } else {
                 SetMatrixUniform(c, projectionUniform, &c.view.projection[0], 4);
-                if (!c.direct.lost)
-                    c.projectionProgram = PROGRAM_WORLD;
+                c.projectionProgram = (!c.direct.active || !c.direct.lost) ? PROGRAM_WORLD : PROGRAM_NONE;
                 PortCountersUniforms(4);
             }
         } else {
             SetMatrixUniform(c, projectionUniform, &c.view.projection[0], 4);
-            if (!c.direct.lost)
-                c.projectionProgram = PROGRAM_WORLD;
+            c.projectionProgram = (!c.direct.active || !c.direct.lost) ? PROGRAM_WORLD : PROGRAM_NONE;
             if (c.main)
                 PortCountersUniforms(4);
         }
@@ -4685,12 +4690,16 @@ void SendPart(RenderContext &c, gxCmdQueue_s *queue)
     parts.flushed = transientUsed;
     // Blanket mode: the whole heap, per part
     PortGpuFrameFlush();
+    // Exit a lost direct writer before splitting so the next part can re-enter cleanly.
+    if (c.direct.active && c.direct.lost)
+        ExitDirect(c);
     // Commit direct command writer around C3D_FrameSplit so buffer offsets stay synchronized
     bool reopen = c.writer.open;
     if (reopen)
         PortGpuCommit(c.writer);
     EnsureGxQueueRoom(2);
     C3D_FrameSplit(GX_CMDLIST_FLUSH);
+    c.direct.lost = false;
     if (reopen)
         PortGpuOpen(c.writer);
     if (!parts.count) {
@@ -5276,14 +5285,12 @@ void PortRenderUpdateCameraZShift(RwCamera *camera)
                 farVerify.projectionDirty = true;
             } else {
                 SetMatrixUniform(c, projectionUniform, &c.view.projection[0], 4);
-                if (!c.direct.lost)
-                    c.projectionProgram = PROGRAM_WORLD;
+                c.projectionProgram = (!c.direct.active || !c.direct.lost) ? PROGRAM_WORLD : PROGRAM_NONE;
                 PortCountersUniforms(4);
             }
         } else {
             SetMatrixUniform(c, projectionUniform, &c.view.projection[0], 4);
-            if (!c.direct.lost)
-                c.projectionProgram = PROGRAM_WORLD;
+            c.projectionProgram = (!c.direct.active || !c.direct.lost) ? PROGRAM_WORLD : PROGRAM_NONE;
             if (c.main)
                 PortCountersUniforms(4);
         }
@@ -5627,6 +5634,22 @@ void PortRenderEndWaterDualLayer()
     PortRenderEndPasses();
 }
 
+// Exit a lost direct pass and replay scissor, projection, and active lights on citro3d.
+static void ExitLostDirectWorld(RenderContext &c)
+{
+    ExitDirect(c);
+    ApplyScissor(c, false);
+    SetMatrixUniform(c, projectionUniform, &c.view.projection[0], 4);
+    c.projectionProgram = PROGRAM_WORLD;
+    if (c.main)
+        PortCountersUniforms(4);
+    if (c.lightsLit && c.currentLightsValid) {
+        PortWorldLights lightsCopy;
+        CopyActiveLights(lightsCopy, c.currentLights);
+        SetWorldLights(c, &lightsCopy);
+    }
+}
+
 // The shared eye-aware draw helper
 // - pipelines prepare transform, lights and material
 // - one indexed buffered draw per eye
@@ -5750,136 +5773,153 @@ bool PortRenderDrawMesh(const PortWorldMesh &mesh)
             stage = PortCountersStage(PORT_STAGE_PASS, stage);
         }
         if (!drawn) {
-            mainContext.frameStats.rejected++;
-            return false;
+            if (!listed && mainContext.direct.lost) {
+                ExitLostDirectWorld(mainContext);
+            } else {
+                mainContext.frameStats.rejected++;
+                return false;
+            }
+        } else {
+            if (timing) {
+                PortCountersStage(PORT_STAGE_SUBMIT, stage);
+                // Deferred far-list draws write into farBuffer rather than the main command buffer
+                if (!listed) {
+                    u32 commandEnd = PortGpuWords(mainContext.writer);
+                    if (commandEnd >= commandStart)
+                        PortCountersDrawCommands(*mainContext.writer.buffer + commandStart, commandEnd - commandStart);
+                }
+            }
+            if (mesh.drawClass == PORT_DRAW_IM3D || mesh.drawClass == PORT_DRAW_SECTOR)
+                PortVisibilityModelTriangles(mesh.primitive == GPU_TRIANGLES ? (int)mesh.numIndices / 3
+                                                                             : (int)mesh.numIndices - 2);
+            mainContext.frameStats.draws++;
+            mainContext.frameStats.vertices += mesh.numVertices;
+            mainContext.frameStats.indices += mesh.numIndices;
+            if (mainContext.main) {
+                PortCountersDraw(mainContext.submitted.primitive, mainContext.submitted.indices, mesh.numVertices, false);
+                for (int repeat = 1; repeat < mainContext.submitted.repeats; repeat++)
+                    PortCountersDraw(mainContext.submitted.primitive, mainContext.submitted.indices, 0, false);
+            }
+            NoteDraw(mainContext, mesh.primitive, mesh.numIndices, mesh.indices);
+            return true;
         }
-        if (timing) {
-            PortCountersStage(PORT_STAGE_SUBMIT, stage);
-            // Deferred far-list draws write into farBuffer rather than the main command buffer
-            if (!listed) {
-                u32 commandEnd = PortGpuWords(mainContext.writer);
-                if (commandEnd >= commandStart)
-                    PortCountersDrawCommands(*mainContext.writer.buffer + commandStart, commandEnd - commandStart);
+    }
+    // Retry once on citro3d if direct command space runs out mid-draw.
+    for (int attempt = 0; attempt < 2; attempt++) {
+        // As _rwD3D9RenderStateVertexAlphaEnable
+        mainContext.state.vertexAlpha = mesh.vertexAlpha;
+        if (timing)
+            stage = PortCountersStage(PORT_STAGE_LOOKUP, stage);
+        ApplyRenderState(mainContext, texture, true, !pedFrag);
+        // Override TEV stages and bind PICA200 light environment for per-fragment ped lighting
+        if (pedFrag) {
+            BindPedLightEnv(mainContext, mesh.color, mesh.surfaceAmbient, mesh.surfaceDiffuse);
+            bool opaqueTex = texture.data && texture.data->cameraCopy && !texture.data->alpha;
+            ApplyPedCombiner(mainContext, FogStage(mainContext), opaqueTex);
+        }
+        if (attempt == 0)
+            PortVisibilityCull(mainContext.native.cullMode != GPU_CULL_NONE);
+        if (timing)
+            stage = PortCountersStage(PORT_STAGE_STATE, stage);
+
+        bool offscreenShadow = mainContext.view.offscreenTarget != NULL;
+        bool lit = !offscreenShadow && mesh.lit && mainContext.lightsLit;
+        bool drawDirectionals = lit && mesh.directionals && mainContext.lightsDirectional;
+        bool drawLocals = lit && mesh.directionals && mainContext.lightsLocal;
+        bool passMayUseCameraNormal =
+            !offscreenShadow && !pedFrag && mainContext.renderPassSet && !mainContext.renderPass->dualTex;
+        bool useMvp = CanUseWorldMvp(mainContext, grass, pedFrag, drawLocals, passMayUseCameraNormal, mesh.rows);
+        SetBoolUniforms(mainContext, lit, drawDirectionals,
+                        !offscreenShadow && mainContext.dayNightBalance >= 0.0f,
+                        !offscreenShadow && mainContext.state.fog,
+                        drawLocals,
+                        !offscreenShadow && mesh.infinityDepth,
+                        useMvp);
+        SetMaterialColor(mainContext, mesh.color);
+        SetUniform(mainContext, worldUniforms.surface, mainContext.uniformCache.surface,
+                   mainContext.uniformCache.surfaceValid, mesh.surfaceAmbient, mesh.surfaceDiffuse, 0.0f, 0.0f);
+        SetUniform(mainContext, worldUniforms.shading, mainContext.uniformCache.shading,
+                   mainContext.uniformCache.shadingValid, mainContext.dayNightBalance, mainContext.view.fogScale,
+                   mainContext.view.fogOffset, 0.0f);
+        // Grass vertices carry raw float UVs and skip packed 16-bit UV scaling
+        if (!grass)
+            SetUvTransform(mainContext, mesh);
+        EnsureObjectTransform(mainContext, useMvp, drawDirectionals, drawLocals || pedFrag);
+        if (timing)
+            stage = PortCountersStage(PORT_STAGE_UNIFORMS, stage);
+        // Configure vehicle environment-map and specular state when not using per-fragment ped shading
+        if (offscreenShadow)
+            ApplyPlainPass(mainContext, false);
+        else if (!pedFrag)
+            ApplyPass(mainContext, lit && mesh.directionals, drawLocals && !mesh.rows);
+#ifdef GTASA_3DS_TEST_HARNESS
+        if (grass)
+            SetFloatUniform(mainContext, grassBendUniform, mesh.bend, mesh.bend, 0.0f, 0.0f);
+#endif
+        if (RENDER_DEBUG) {
+            SetBoolUniform(mainContext, worldUniforms.lightOnly, RENDER_DEBUG == 4);
+            if (attempt == 0) {
+                DebugClass &record = debugClasses[mesh.drawClass];
+                record.draws++;
+                record.lit = lit;
+                record.directionals = drawDirectionals;
+                record.lights = debugLights;
+                record.color = mesh.color;
+                record.surfaceAmbient = mesh.surfaceAmbient;
+                record.surfaceDiffuse = mesh.surfaceDiffuse;
+                record.balance = mainContext.dayNightBalance;
+                record.fog = mainContext.state.fog;
+                record.vertexAlpha = mainContext.state.vertexAlpha;
+                record.textureAlpha = texture.data && texture.data->alpha;
+                record.textured = texture.data && texture.data->allocated;
+                record.sourceBlend = mainContext.state.sourceBlend;
+                record.destBlend = mainContext.state.destBlend;
+                record.alphaFunction = mainContext.state.alphaFunction;
+                record.alphaReference = mainContext.state.alphaReference;
+                record.depthTest = mainContext.state.depthTest;
+                record.depthWrite = mainContext.state.depthWrite;
+                record.cullMode = mainContext.state.cullMode;
+                if (debugDrawCount < DEBUG_DRAWS) {
+                    DebugDraw &draw = debugDraws[debugDrawCount++];
+                    draw.drawClass = mesh.drawClass;
+                    draw.vertex = MeshVertexColor(mesh, mesh.indices[0]);
+                    draw.material = mesh.color;
+                    draw.ambient = lit ? debugLights.ambient.red : -1.0f;
+                    draw.surfaceAmbient = mesh.surfaceAmbient;
+                    draw.indices = mesh.numIndices;
+                    draw.lit = lit;
+                    draw.fog = mainContext.state.fog;
+                    draw.vertexAlpha = mainContext.state.vertexAlpha;
+                    draw.textured = record.textured;
+                    draw.textureAlpha = record.textureAlpha;
+                    draw.sourceBlend = mainContext.state.sourceBlend;
+                    draw.destBlend = mainContext.state.destBlend;
+                    draw.depthTest = mainContext.state.depthTest;
+                    draw.depthWrite = mainContext.state.depthWrite;
+                }
             }
         }
-        if (mesh.drawClass == PORT_DRAW_IM3D || mesh.drawClass == PORT_DRAW_SECTOR)
-            PortVisibilityModelTriangles(mesh.primitive == GPU_TRIANGLES ? (int)mesh.numIndices / 3
-                                                                         : (int)mesh.numIndices - 2);
-        mainContext.frameStats.draws++;
-        mainContext.frameStats.vertices += mesh.numVertices;
-        mainContext.frameStats.indices += mesh.numIndices;
-        if (mainContext.main) {
-            PortCountersDraw(mainContext.submitted.primitive, mainContext.submitted.indices, mesh.numVertices, false);
-            for (int repeat = 1; repeat < mainContext.submitted.repeats; repeat++)
-                PortCountersDraw(mainContext.submitted.primitive, mainContext.submitted.indices, 0, false);
-        }
-        NoteDraw(mainContext, mesh.primitive, mesh.numIndices, mesh.indices);
-        return true;
-    }
-    // As _rwD3D9RenderStateVertexAlphaEnable
-    mainContext.state.vertexAlpha = mesh.vertexAlpha;
-    if (timing)
-        stage = PortCountersStage(PORT_STAGE_LOOKUP, stage);
-    ApplyRenderState(mainContext, texture, true, !pedFrag);
-    // Override TEV stages and bind PICA200 light environment for per-fragment ped lighting
-    if (pedFrag) {
-        BindPedLightEnv(mainContext, mesh.color, mesh.surfaceAmbient, mesh.surfaceDiffuse);
-        bool opaqueTex = texture.data && texture.data->cameraCopy && !texture.data->alpha;
-        ApplyPedCombiner(mainContext, FogStage(mainContext), opaqueTex);
-    }
-    PortVisibilityCull(mainContext.native.cullMode != GPU_CULL_NONE);
-    if (timing)
-        stage = PortCountersStage(PORT_STAGE_STATE, stage);
 
-    bool offscreenShadow = mainContext.view.offscreenTarget != NULL;
-    bool lit = !offscreenShadow && mesh.lit && mainContext.lightsLit;
-    bool drawDirectionals = lit && mesh.directionals && mainContext.lightsDirectional;
-    bool drawLocals = lit && mesh.directionals && mainContext.lightsLocal;
-    bool passMayUseCameraNormal =
-        !offscreenShadow && !pedFrag && mainContext.renderPassSet && !mainContext.renderPass->dualTex;
-    bool useMvp = CanUseWorldMvp(mainContext, grass, pedFrag, drawLocals, passMayUseCameraNormal, mesh.rows);
-    SetBoolUniforms(mainContext, lit, drawDirectionals,
-                    !offscreenShadow && mainContext.dayNightBalance >= 0.0f,
-                    !offscreenShadow && mainContext.state.fog,
-                    drawLocals,
-                    !offscreenShadow && mesh.infinityDepth,
-                    useMvp);
-    SetMaterialColor(mainContext, mesh.color);
-    SetUniform(mainContext, worldUniforms.surface, mainContext.uniformCache.surface,
-               mainContext.uniformCache.surfaceValid, mesh.surfaceAmbient, mesh.surfaceDiffuse, 0.0f, 0.0f);
-    SetUniform(mainContext, worldUniforms.shading, mainContext.uniformCache.shading,
-               mainContext.uniformCache.shadingValid, mainContext.dayNightBalance, mainContext.view.fogScale,
-               mainContext.view.fogOffset, 0.0f);
-    // Grass vertices carry raw float UVs and skip packed 16-bit UV scaling
-    if (!grass)
-        SetUvTransform(mainContext, mesh);
-    EnsureObjectTransform(mainContext, useMvp, drawDirectionals, drawLocals || pedFrag);
-    if (timing)
-        stage = PortCountersStage(PORT_STAGE_UNIFORMS, stage);
-    // Configure vehicle environment-map and specular state when not using per-fragment ped shading
-    if (offscreenShadow)
-        ApplyPlainPass(mainContext, false);
-    else if (!pedFrag)
-        ApplyPass(mainContext, lit && mesh.directionals, drawLocals && !mesh.rows);
-#ifdef GTASA_3DS_TEST_HARNESS
-    if (grass)
-        SetFloatUniform(mainContext, grassBendUniform, mesh.bend, mesh.bend, 0.0f, 0.0f);
-#endif
-    if (RENDER_DEBUG) {
-        SetBoolUniform(mainContext, worldUniforms.lightOnly, RENDER_DEBUG == 4);
-        DebugClass &record = debugClasses[mesh.drawClass];
-        record.draws++;
-        record.lit = lit;
-        record.directionals = drawDirectionals;
-        record.lights = debugLights;
-        record.color = mesh.color;
-        record.surfaceAmbient = mesh.surfaceAmbient;
-        record.surfaceDiffuse = mesh.surfaceDiffuse;
-        record.balance = mainContext.dayNightBalance;
-        record.fog = mainContext.state.fog;
-        record.vertexAlpha = mainContext.state.vertexAlpha;
-        record.textureAlpha = texture.data && texture.data->alpha;
-        record.textured = texture.data && texture.data->allocated;
-        record.sourceBlend = mainContext.state.sourceBlend;
-        record.destBlend = mainContext.state.destBlend;
-        record.alphaFunction = mainContext.state.alphaFunction;
-        record.alphaReference = mainContext.state.alphaReference;
-        record.depthTest = mainContext.state.depthTest;
-        record.depthWrite = mainContext.state.depthWrite;
-        record.cullMode = mainContext.state.cullMode;
-        if (debugDrawCount < DEBUG_DRAWS) {
-            DebugDraw &draw = debugDraws[debugDrawCount++];
-            draw.drawClass = mesh.drawClass;
-            draw.vertex = MeshVertexColor(mesh, mesh.indices[0]);
-            draw.material = mesh.color;
-            draw.ambient = lit ? debugLights.ambient.red : -1.0f;
-            draw.surfaceAmbient = mesh.surfaceAmbient;
-            draw.indices = mesh.numIndices;
-            draw.lit = lit;
-            draw.fog = mainContext.state.fog;
-            draw.vertexAlpha = mainContext.state.vertexAlpha;
-            draw.textured = record.textured;
-            draw.textureAlpha = record.textureAlpha;
-            draw.sourceBlend = mainContext.state.sourceBlend;
-            draw.destBlend = mainContext.state.destBlend;
-            draw.depthTest = mainContext.state.depthTest;
-            draw.depthWrite = mainContext.state.depthWrite;
+        if (timing)
+            stage = PortCountersStage(PORT_STAGE_PASS, stage);
+
+        // Default submitted stats from the mesh; DrawDirect overrides them when diagnostic copies run
+        mainContext.submitted.primitive = mesh.primitive;
+        mainContext.submitted.indices = mesh.numIndices;
+        mainContext.submitted.repeats = 1;
+        if (mainContext.direct.active) {
+            if (!DrawDirect(mainContext, mesh)) {
+                if (!mainContext.direct.lost) {
+                    mainContext.frameStats.rejected++;
+                    return false;
+                }
+                ExitLostDirectWorld(mainContext);
+                continue;
+            }
         }
+        break;
     }
-
-    if (timing)
-        stage = PortCountersStage(PORT_STAGE_PASS, stage);
-
-    // Default submitted stats from the mesh; DrawDirect overrides them when diagnostic copies run
-    mainContext.submitted.primitive = mesh.primitive;
-    mainContext.submitted.indices = mesh.numIndices;
-    mainContext.submitted.repeats = 1;
-    if (mainContext.direct.active) {
-        if (!DrawDirect(mainContext, mesh)) {
-            mainContext.frameStats.rejected++;
-            return false;
-        }
-    } else {
+    if (!mainContext.direct.active) {
         // Swap citro3d attribute info and stride whenever switching between float and packed layouts
         int drawLayout = PortWorldLayoutPacked(mesh.vertexLayout) ? mesh.vertexLayout : PORT_WORLD_LAYOUT_FLOAT_5;
         if (mainContext.native.vertexLayout != drawLayout) {
@@ -5996,6 +6036,8 @@ bool PortRenderDrawWorldBatch(const PortWorldMesh &proto, const PortWorldBatchDr
         return DrawWorldBatchFallback(proto, draws, count);
     }
 
+    if (c.direct.lost)
+        return DrawWorldBatchFallback(proto, draws, count);
     if (c.activeProgram != PROGRAM_WORLD || !c.direct.active || c.pedLightBound || !c.native.scissorValid ||
         c.native.scissorMode != SCISSOR_OFF) {
         UseProgram(c, PROGRAM_WORLD);

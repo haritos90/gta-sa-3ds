@@ -651,6 +651,11 @@ struct PortGraphicsEditSnapshot {
     bool8 hqTextures;
     bool8 gpuSkinning;
     int32 top2DMode;
+    bool mipMap;
+    RwInt32 antiAliasing;
+    RwInt32 antiAliasingDisp;
+    bool8 useWideScreen;
+    RwInt32 resolutionDisp;
 };
 
 PortGraphicsEditSnapshot gGraphicsEditSnapshot = {};
@@ -670,6 +675,14 @@ void CaptureGraphicsEditSnapshot(const CMenuManager *menu)
     gGraphicsEditSnapshot.hqTextures = GetVfxHqTextures();
     gGraphicsEditSnapshot.gpuSkinning = GetVfxGpuSkinning();
     gGraphicsEditSnapshot.top2DMode = GetTop2DMode();
+    if (menu)
+    {
+        gGraphicsEditSnapshot.mipMap = menu->m_PrefsMipMap;
+        gGraphicsEditSnapshot.antiAliasing = menu->m_PrefsAntiAliasing;
+        gGraphicsEditSnapshot.antiAliasingDisp = menu->m_PrefsAntiAliasingDisp;
+        gGraphicsEditSnapshot.useWideScreen = menu->m_PrefsUseWideScreen;
+        gGraphicsEditSnapshot.resolutionDisp = menu->m_PrefsResolutionDisp;
+    }
     gGraphicsEditSnapshot.valid = true;
 }
 
@@ -686,6 +699,11 @@ void RestoreGraphicsEditSnapshot(CMenuManager *menu)
     SetVfxHqTextures(gGraphicsEditSnapshot.hqTextures);
     SetVfxGpuSkinning(gGraphicsEditSnapshot.gpuSkinning);
     SetTop2DMode(gGraphicsEditSnapshot.top2DMode);
+    target->m_PrefsMipMap = gGraphicsEditSnapshot.mipMap;
+    target->m_PrefsAntiAliasing = gGraphicsEditSnapshot.antiAliasing;
+    target->m_PrefsAntiAliasingDisp = gGraphicsEditSnapshot.antiAliasingDisp;
+    target->m_PrefsUseWideScreen = gGraphicsEditSnapshot.useWideScreen;
+    target->m_PrefsResolutionDisp = gGraphicsEditSnapshot.resolutionDisp;
     UserSettingsMarkChanged();
     target->SaveSettings();
     gGraphicsEditSnapshot.valid = false;
@@ -2247,6 +2265,8 @@ bool PortFrontendHandleOption(CMenuManager *menu, uint8 action, int8 leftRight)
         {
             RestoreGraphicsEditSnapshot(menu);
             PortBottomUiMarkDirty();
+            gSuppressNextSelectAudio = true;
+            AudioEngine.ReportFrontendAudioEvent(AUDIO_EVENT_FRONTEND_BACK, 0.0f, 1.0f);
             menu->SwitchToNewScreen(SCREEN_GO_BACK);
             if (!UserSettingsSaveFailed())
                 menu->SetHelperText(HELPER_ORIGINAL);
@@ -2357,8 +2377,8 @@ bool PortFrontendHandleOption(CMenuManager *menu, uint8 action, int8 leftRight)
         }
         return true;
     case MENUOPT_3DS_BANNER_PRESET:
-        SetBannerPreset((GetBannerPreset() + (leftRight < 0 ? PORT_BANNER_PRESET_COUNT - 1 : 1)) %
-                        PORT_BANNER_PRESET_COUNT);
+        SetBannerPreset(GetBannerPreset() == PORT_BANNER_PRESET_DEFAULT ? PORT_BANNER_PRESET_GROVE_STREET
+                                                                        : PORT_BANNER_PRESET_DEFAULT);
         return true;
     case MENUOPT_3DS_BANNER_APPLY:
         if (leftRight != 0)
@@ -2387,6 +2407,8 @@ bool PortFrontendHandleOption(CMenuManager *menu, uint8 action, int8 leftRight)
                 PortUpdateCurrentVersion(), false, &sysResult);
             if (status == PORT_BANNER_OK)
             {
+                if (GetBannerPreset() != PORT_BANNER_PRESET_DEFAULT)
+                    SetBannerPreset(PORT_BANNER_PRESET_GROVE_STREET);
                 UserSettingsSave();
                 PortDiagEvent("banner", "settings applied");
                 PortUpdateRequestRestart();
@@ -2587,6 +2609,12 @@ bool PortFrontendDrawHelperText(CMenuManager *menu, char *passedHelper)
         {
             hint = (action == MENUOPT_SCROLL_STATS) ? PortLocGet("hint.stats_scroll") : PortLocGet("hint.select_back");
         }
+        else if (currentScreen == SCR_LANGUAGE || currentScreen == SCR_DEFAULT_DISPLAY ||
+                 currentScreen == SCR_DEFAULT_GRAPHICS || currentScreen == SCR_DEFAULT_AUDIO ||
+                 currentScreen == SCR_DEFAULT_CONTROLS)
+        {
+            hint = PortLocGet("hint.select_back");
+        }
         else if (currentScreen == SCR_AUDIO)
         {
             if (action == MENUOPT_CHANNEL)
@@ -2642,6 +2670,7 @@ bool PortFrontendDrawHelperText(CMenuManager *menu, char *passedHelper)
             case MENUOPT_3DS_GFX_PRESET:
             case MENUOPT_3DS_GAME_PRESET:
             case MENUOPT_3DS_WORLD_LIMITS:
+            case MENUOPT_ONOFF_FRAME:
             case MENUOPT_RADAR_MODE:
             case MENUOPT_FX_QUALITY:
             case MENUOPT_3DS_MIP_FILTER:
@@ -3528,6 +3557,16 @@ void PortFrontendOnScreenSwitch(CMenuManager *menu, int8 prevScreen, int8 newScr
         CaptureGraphicsEditSnapshot(menu);
     else if (!IsGraphicsMenuTree(newScreen))
         gGraphicsEditSnapshot.valid = false;
+}
+
+bool PortFrontendHasPendingGraphicsEdit()
+{
+    return gGraphicsEditSnapshot.valid;
+}
+
+void PortFrontendDiscardPendingGraphicsEdit()
+{
+    RestoreGraphicsEditSnapshot(&FrontEndMenuManager);
 }
 
 void CMenuManager::SyncMainMenuUpdateEntry()

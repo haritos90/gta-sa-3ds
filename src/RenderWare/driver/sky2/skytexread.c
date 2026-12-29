@@ -144,6 +144,10 @@ RwBool _rwSkyNativeTextureRead(RwStream *stream, RwTexture **texture) {
       !RwStreamFindChunk(stream, rwID_STRUCT, &length, &version))
     return FALSE;
   memset(&header, 0, sizeof(header));
+  if (stream->type == rwSTREAMMEMORY &&
+      (stream->Type.memory.position > stream->Type.memory.nSize ||
+       length > stream->Type.memory.nSize - stream->Type.memory.position))
+    return FALSE;
   if (length > sizeof(header)) {
     if (RwStreamRead(stream, &header, sizeof(header)) != sizeof(header) ||
         !RwStreamSkip(stream, length - sizeof(header)))

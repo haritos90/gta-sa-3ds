@@ -416,8 +416,10 @@ PortUpdateBannerResult SuspendBannerHook(const char *ciaPath, const char *target
     __atomic_store_n(&suspendBannerEntered, 1, __ATOMIC_RELEASE);
     for (int i = 0; i < 20000 && (!shouldCancel || !shouldCancel(user)); i++)
         usleep(100);
-    if (shouldCancel && shouldCancel(user))
+    if (shouldCancel && shouldCancel(user)) {
+        usleep(300000);
         return PORT_UPDATE_BANNER_CANCELLED;
+    }
     return PORT_UPDATE_BANNER_FAILED;
 }
 
@@ -425,6 +427,8 @@ void TestSuspendDuringBannerBuildPreservesStagedPackage()
 {
     FindRelease();
     const int freed = threadsFreed;
+    const int locks = homeLocks;
+    const int unlocks = homeUnlocks;
     __atomic_store_n(&suspendBannerEntered, 0, __ATOMIC_RELEASE);
     PortUpdateSetBannerInstallHook(SuspendBannerHook);
     PortUpdateStartInstall();
@@ -432,7 +436,10 @@ void TestSuspendDuringBannerBuildPreservesStagedPackage()
         usleep(100);
     CHECK(__atomic_load_n(&suspendBannerEntered, __ATOMIC_ACQUIRE) == 1);
     PortUpdateSuspend();
-    CHECK(WaitForFreedThread(freed));
+    CHECK(threadsFreed == freed + 1);
+    CHECK(homeLocks == locks + 1);
+    CHECK(homeUnlocks == unlocks + 1);
+    CHECK(homeLocks == homeUnlocks);
     PortUpdateStatus status;
     PortUpdateGetStatus(&status);
     CHECK(status.state == PORT_UPDATE_AVAILABLE);

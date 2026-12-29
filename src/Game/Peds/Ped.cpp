@@ -4366,7 +4366,13 @@ void CPed::PreRenderAfterTest() {
                       (shadowPos.y - TheCamera.GetPosition().y) *
                           (shadowPos.y - TheCamera.GetPosition().y);
 
+#ifdef PLATFORM_3DS
+      const float maxPedDist =
+          MAX(MAX_DISTANCE_PED_SHADOWS, PORT_SHADOW_ATLAS_PED_MAX_DIST);
+      if (distSqr <= maxPedDist * maxPedDist) {
+#else
       if (distSqr <= MAX_DISTANCE_PED_SHADOWS_SQR) {
+#endif
         bool8 shadowAllowed = true;
 
         if (!m_nPhysicalFlags.bIsInWater) {
@@ -4771,19 +4777,24 @@ void CPed::Render() {
     return;
 
   if (m_nPedFlags.bInVehicle && m_pMyVehicle &&
+#ifdef PLATFORM_3DS
+      !PortPedHasUncullableVehicleTask(this)) {
+#else
       !GetPedIntelligence()->FindTaskActiveByType(
           CTaskTypes::TASK_COMPLEX_LEAVE_CAR) &&
-#ifdef PLATFORM_3DS
-      !GetPedIntelligence()->FindTaskActiveByType(
-          CTaskTypes::TASK_COMPLEX_LEAVE_CAR_AND_DIE) &&
-#endif
       !GetPedIntelligence()->FindTaskActiveByType(
           CTaskTypes::TASK_COMPLEX_CAR_SLOW_BE_DRAGGED_OUT_AND_STAND_UP)) {
+#endif
     if (!m_nPedFlags.bRenderPedInCar)
       return;
 
     if (m_pMyVehicle->GetBaseVehicleType() != VEHICLE_TYPE_BIKE &&
         m_pMyVehicle->GetVehicleType() != VEHICLE_TYPE_QUADBIKE &&
+#ifdef PLATFORM_3DS
+        m_pMyVehicle->GetVehicleType() != VEHICLE_TYPE_HELI &&
+        m_pMyVehicle->GetVehicleType() != VEHICLE_TYPE_PLANE &&
+        !m_pMyVehicle->IsOpenTopCar() &&
+#endif
         !IsPlayer()) {
       float distToCameraSqr =
           (TheCamera.GetPosition() - GetPosition()).MagnitudeSqr();

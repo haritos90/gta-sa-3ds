@@ -1283,7 +1283,7 @@ Int16 CFont::ProcessCurrentString(bool8 PrintTheString, float x, float y,
       else
         LastCharOfLine = pNewStringChars;
 
-      if (Details.Justify && !Details.Centre)
+      if (Details.Justify && !Details.Centre && NumberSpaces > 0)
         PixelsToAdd = (Details.WrapEnd - LastWordEndx) / NumberSpaces;
 
       if (!Details.Centre) {
@@ -1386,9 +1386,6 @@ Int16 CFont::ProcessCurrentString(bool8 PrintTheString, float x, float y,
           RenderString(TempCoorx, fCurrentY, LineCharStart, pNewStringChars,
                        0.0f);
       } else {
-        if (!FirstWord)
-          NumberSpaces++;
-
         if (*pNewStringChars == '~') {
         } else {
           if (!FirstWord)

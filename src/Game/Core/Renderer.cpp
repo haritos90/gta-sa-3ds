@@ -4167,11 +4167,17 @@ CRenderer::SetupBigBuildingVisibility(CEntity *pEntity, float &dist) {
     distV -= ms_vecCameraPosition;
     dist = distV.Magnitude();
     if (pEntity->GetNumLodChildren() > 1) {
-      if (AddToLodRenderList(pEntity, dist) && pLod) {
+      if (AddToLodRenderList(pEntity, dist)) {
+        if (pLod) {
 #ifdef PLATFORM_3DS
-        PortAddLodChildRendered(pLod);
+          PortAddLodChildRendered(pLod);
 #else
-        pLod->AddLodChildRendered();
+          pLod->AddLodChildRendered();
+#endif
+        }
+#ifdef PLATFORM_3DS
+      } else {
+        PortResetLodRenderedCounter(pEntity);
 #endif
       }
     } else {
@@ -5970,7 +5976,13 @@ void CRenderer::ScanSectorList(Int32 BlockX, Int32 BlockY) {
           }
           break;
         case ENTITY_VISIBLE:
+#ifdef PLATFORM_3DS
+          PortConsumePendingLodRendered(PortAddEntityToRenderList(
+              pEntity, CModelInfo::GetModelInfo(pEntity->GetModelIndex()),
+              distance));
+#else
           AddEntityToRenderList(pEntity, distance);
+#endif
           break;
         case ENTITY_INVISIBLE:
           if (!CGlass::IsObjectGlass(pEntity))

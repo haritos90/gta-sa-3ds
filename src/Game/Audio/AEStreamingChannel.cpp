@@ -76,6 +76,26 @@ static CRITICAL_SECTION PlayTimeLock;
 #define AE_STREAM_ACQUIRE()
 #endif
 
+struct PendingStartState {
+  const CAEStreamingChannel *owner;
+  bool switching;
+  bool hasFreqScale;
+  bool pendingUnpause;
+  float freqScale;
+};
+
+static PendingStartState s_pendingStart = {nullptr, false, false, false, 1.0f};
+
+static void ClearPendingStartLocked(const CAEStreamingChannel *channel) {
+  if (s_pendingStart.owner == channel) {
+    s_pendingStart.owner = nullptr;
+    s_pendingStart.switching = false;
+    s_pendingStart.hasFreqScale = false;
+    s_pendingStart.pendingUnpause = false;
+    s_pendingStart.freqScale = 1.0f;
+  }
+}
+
 // Fold copy, zero-tail fill, and non-zero LSB marking into a single pass.
 static void CopyAndMarkStreamSamples(void *dst, const void *src,
                                      unsigned long copyBytes,
@@ -189,6 +209,7 @@ CAEStreamingChannel::CAEStreamingChannel(IDirectSound *pDirectSound,
   LightLock_Init(&m_stateLock);
 #endif
 #endif
+  ClearPendingStartLocked(this);
   InitializeCriticalSection(&PlayTimeLock);
 }
 
@@ -206,6 +227,9 @@ void CAEStreamingChannel::UnlockState() {
 
 CAEStreamingChannel::~CAEStreamingChannel() {
   Stop();
+  LockState();
+  ClearPendingStartLocked(this);
+  UnlockState();
 
   if (m_pDirectSoundBuffer)
     ((IDirectSoundBuffer8 *)m_pDirectSoundBuffer)->SetFX(0, nullptr, nullptr);
@@ -382,6 +406,7 @@ void CAEStreamingChannel::Stop(bool bUpdateState) {
     m_trackStatus = STREAM_STATUS_STOPPING;
     m_lStoppingFrameCount = 0;
   }
+  ClearPendingStartLocked(this);
   UnlockState();
 }
 
@@ -554,7 +579,9 @@ int CAEStreamingChannel::PrepareStream(CAEStreamingDecoder *stream,
   if (bNeedStop) {
     AESmoothFadeThread.CancelFade(m_pDirectSoundBuffer);
     m_pDirectSoundBuffer->Stop();
+    m_dwBufferStatus = 0;
     m_trackStatus = STREAM_STATUS_STOPPED;
+    ClearPendingStartLocked(this);
   }
 
   oldStream = m_pCurrentStream;
@@ -610,8 +637,12 @@ int CAEStreamingChannel::PrepareStream(CAEStreamingDecoder *stream,
 #endif
   LeaveCriticalSection(&PlayTimeLock);
 
-  if (m_pCurrentStream)
+  if (m_pCurrentStream) {
     SetOriginalFrequency(m_pCurrentStream->GetSampleRate());
+    if (m_trackStatus == STREAM_STATUS_STARTING &&
+        s_pendingStart.owner == this && s_pendingStart.hasFreqScale)
+      SetFrequency(m_originalFrequency * s_pendingStart.freqScale);
+  }
 
   m_bSilenced = false;
   m_bNeedSwitch = false;
@@ -627,7 +658,9 @@ int CAEStreamingChannel::PrepareStream(CAEStreamingDecoder *stream,
   // AE_STREAM_RELEASE)
   if (m_trackStatus != STREAM_STATUS_PLAYING &&
       m_trackStatus != STREAM_STATUS_STARTING &&
-      m_trackStatus != STREAM_STATUS_PAUSED) {
+      m_trackStatus != STREAM_STATUS_PAUSED &&
+      m_trackStatus != STREAM_STATUS_STOPPING &&
+      (bNeedStop || m_trackStatus != STREAM_STATUS_STOPPED)) {
     AE_STREAM_RELEASE(); // the decoder, the buffer, the rate and the cursor
                          // before the READY
     m_trackStatus = STREAM_STATUS_READY;
@@ -655,8 +688,11 @@ int CAEStreamingChannel::PublishPreparedStream(
   // buffer.
   AESmoothFadeThread.CancelFade(m_pDirectSoundBuffer);
   m_pDirectSoundBuffer->Stop();
-  if (bNeedStop)
+  m_dwBufferStatus = 0;
+  if (bNeedStop) {
     m_trackStatus = STREAM_STATUS_STOPPED;
+    ClearPendingStartLocked(this);
+  }
 
   oldNext = m_pNextStream;
   m_pNextStream = nextStream;
@@ -724,6 +760,7 @@ int CAEStreamingChannel::PublishPreparedStream(
 void CAEStreamingChannel::Play(Int16 StartOffsetMs, Int8 SoundFlags,
                                float freqFac) {
   LockState();
+  ClearPendingStartLocked(this);
   AE_STREAM_ACQUIRE(); // the READY the game's thread read (GetTrackPlayTime),
                        // before the stream it announces
 
@@ -810,7 +847,10 @@ unsigned long CAEStreamingChannel::FillBuffer(void *pBuf,
     } else {
       LockState();
       if (m_trackStatus != STREAM_STATUS_STOPPING &&
-          m_trackStatus != STREAM_STATUS_STOPPED) {
+          m_trackStatus != STREAM_STATUS_STOPPED &&
+          m_trackStatus != STREAM_STATUS_PAUSED &&
+          m_trackStatus != STREAM_STATUS_STARTING &&
+          m_trackStatus != STREAM_STATUS_READY) {
 #if defined(PLATFORM_3DS) && defined(GTASA_3DS_RUN_REPORTS)
         if (m_trackStatus != STREAM_STATUS_STARVED)
           PortAudioStatsStreamStarved();
@@ -886,24 +926,53 @@ void CAEStreamingChannel::SetFrequencyScalingFactor(float fScalingFactor) {
   LockState();
   if (fScalingFactor == 0.0f) {
     if (m_pDirectSoundBuffer && m_trackStatus != STREAM_STATUS_PAUSED &&
-        IsBufferPlaying()) {
-      if (!AESmoothFadeThread.RequestFade(
-              m_pDirectSoundBuffer, AE_VOLUME_SILENT, STREAM_FADE_TIME, true))
+        (IsBufferPlaying() || m_trackStatus == STREAM_STATUS_STARTING)) {
+      if (IsBufferPlaying()) {
+        if (!AESmoothFadeThread.RequestFade(m_pDirectSoundBuffer,
+                                            AE_VOLUME_SILENT, STREAM_FADE_TIME,
+                                            true))
+          m_pDirectSoundBuffer->Stop();
+      } else {
+        AESmoothFadeThread.CancelFade(m_pDirectSoundBuffer);
         m_pDirectSoundBuffer->Stop();
-      m_trackStatus = STREAM_STATUS_PAUSED;
-    }
-  } else {
-    SetFrequency(m_originalFrequency * fScalingFactor);
-
-    if (m_trackStatus == STREAM_STATUS_PAUSED) {
-      if (m_pDirectSoundBuffer) {
-        m_pDirectSoundBuffer->SetVolume(DSBVOLUME_MIN);
-        m_pDirectSoundBuffer->Play(0, 0, m_bLooping ? DSBPLAY_LOOPING : 0);
-        if (!AESmoothFadeThread.RequestFade(m_pDirectSoundBuffer, m_fVol,
-                                            STREAM_FADE_TIME, false))
-          m_pDirectSoundBuffer->SetVolume((LONG)(m_fVol * 100.0f));
       }
-      m_trackStatus = STREAM_STATUS_STARTING;
+      m_dwBufferStatus = 0;
+      m_trackStatus = STREAM_STATUS_PAUSED;
+      if (s_pendingStart.owner == this) {
+        s_pendingStart.pendingUnpause = false;
+        s_pendingStart.hasFreqScale = false;
+      }
+    }
+  } else if (fScalingFactor > 0.0f) {
+    const bool isSwitching =
+        (s_pendingStart.owner == this && s_pendingStart.switching);
+    if (m_trackStatus == STREAM_STATUS_STARTING || isSwitching) {
+      // Defer playback and rate commits while a cross-rate switch fills the
+      // buffer.
+      if (!isSwitching)
+        SetFrequency(m_originalFrequency * fScalingFactor);
+      s_pendingStart.owner = this;
+      s_pendingStart.switching = isSwitching;
+      s_pendingStart.hasFreqScale = true;
+      s_pendingStart.freqScale = fScalingFactor;
+      if (m_trackStatus == STREAM_STATUS_STARTING ||
+          m_trackStatus == STREAM_STATUS_PAUSED) {
+        s_pendingStart.pendingUnpause = true;
+        m_trackStatus = STREAM_STATUS_STARTING;
+      }
+    } else {
+      SetFrequency(m_originalFrequency * fScalingFactor);
+
+      if (m_trackStatus == STREAM_STATUS_PAUSED) {
+        if (m_pDirectSoundBuffer) {
+          m_pDirectSoundBuffer->SetVolume(DSBVOLUME_MIN);
+          m_pDirectSoundBuffer->Play(0, 0, m_bLooping ? DSBPLAY_LOOPING : 0);
+          if (!AESmoothFadeThread.RequestFade(m_pDirectSoundBuffer, m_fVol,
+                                              STREAM_FADE_TIME, false))
+            m_pDirectSoundBuffer->SetVolume((LONG)(m_fVol * 100.0f));
+        }
+        m_trackStatus = STREAM_STATUS_STARTING;
+      }
     }
   }
   UnlockState();
@@ -911,11 +980,23 @@ void CAEStreamingChannel::SetFrequencyScalingFactor(float fScalingFactor) {
 
 void CAEStreamingChannel::Pause() {
   LockState();
-  if (m_pDirectSoundBuffer && IsBufferPlaying()) {
-    if (!AESmoothFadeThread.RequestFade(m_pDirectSoundBuffer, AE_VOLUME_SILENT,
-                                        STREAM_FADE_TIME, true))
+  if (m_pDirectSoundBuffer &&
+      (IsBufferPlaying() || m_trackStatus == STREAM_STATUS_STARTING)) {
+    if (IsBufferPlaying()) {
+      if (!AESmoothFadeThread.RequestFade(m_pDirectSoundBuffer,
+                                          AE_VOLUME_SILENT, STREAM_FADE_TIME,
+                                          true))
+        m_pDirectSoundBuffer->Stop();
+    } else {
+      AESmoothFadeThread.CancelFade(m_pDirectSoundBuffer);
       m_pDirectSoundBuffer->Stop();
+    }
+    m_dwBufferStatus = 0;
     m_trackStatus = STREAM_STATUS_PAUSED;
+    if (s_pendingStart.owner == this) {
+      s_pendingStart.pendingUnpause = false;
+      s_pendingStart.hasFreqScale = false;
+    }
   }
   UnlockState();
 }
@@ -933,9 +1014,11 @@ void CAEStreamingChannel::Service() {
   UpdateStatus();
 
   if (m_dwBufferStatus & DSBSTATUS_PLAYING) {
-    if (m_trackStatus == STREAM_STATUS_STARTING)
+    if (m_trackStatus == STREAM_STATUS_STARTING) {
       m_trackStatus = STREAM_STATUS_PLAYING;
-    else if (m_trackStatus != STREAM_STATUS_PLAYING &&
+      if (s_pendingStart.owner == this && !s_pendingStart.switching)
+        ClearPendingStartLocked(this);
+    } else if (m_trackStatus != STREAM_STATUS_PLAYING &&
              m_trackStatus != STREAM_STATUS_STARVED) {
       if (m_trackStatus == STREAM_STATUS_STOPPING) {
         if (++m_lStoppingFrameCount > 6)
@@ -1015,6 +1098,11 @@ void CAEStreamingChannel::Service() {
       // The game restarts a paused stream every frame, which would play the
       // buffer while it is filled.
       m_trackStatus = STREAM_STATUS_STARTING;
+      s_pendingStart.owner = this;
+      s_pendingStart.switching = true;
+      s_pendingStart.hasFreqScale = false;
+      s_pendingStart.pendingUnpause = false;
+      s_pendingStart.freqScale = 1.0f;
 #else
       m_trackStatus = STREAM_STATUS_PAUSED;
 #endif
@@ -1029,22 +1117,43 @@ void CAEStreamingChannel::Service() {
       // as Play and SetReady stop a stopping buffer
       AESmoothFadeThread.CancelFade(m_pDirectSoundBuffer);
       m_pDirectSoundBuffer->Stop();
+      m_dwBufferStatus = 0;
       UnlockState();
       if (PrepareStream(tempStream, 0, false) == 0) {
+#ifdef PLATFORM_3DS
+        LockState();
+        const bool hasScale =
+            (s_pendingStart.owner == this && s_pendingStart.hasFreqScale);
+        const float scale = s_pendingStart.freqScale;
+        const bool pendingUnpause =
+            (s_pendingStart.owner == this && s_pendingStart.pendingUnpause);
+        ClearPendingStartLocked(this);
+
+        if (m_trackStatus == STREAM_STATUS_STARTING) {
+          if (!wasPaused || pendingUnpause) {
+            if (m_pCurrentStream && m_pDirectSoundBuffer) {
+              SetOriginalFrequency(m_pCurrentStream->GetSampleRate());
+              if (hasScale)
+                SetFrequency(m_originalFrequency * scale);
+              m_bLoopTrack = false;
+              m_pDirectSoundBuffer->SetVolume((LONG)(m_fVol * 100.0f));
+              m_pDirectSoundBuffer->Play(0, 0, DSBPLAY_LOOPING);
+            }
+          } else {
+            m_trackStatus = STREAM_STATUS_PAUSED;
+          }
+        }
+        UnlockState();
+#else
         if (!wasPaused)
           Play(0, 0, 1.0f);
-#ifdef PLATFORM_3DS
-        else {
-          LockState();
-          if (m_trackStatus == STREAM_STATUS_STARTING)
-            m_trackStatus = STREAM_STATUS_PAUSED;
-          UnlockState();
-        }
 #endif
       } else {
         delete tempStream;
         LockState();
-        m_trackStatus = STREAM_STATUS_STOPPED;
+        ClearPendingStartLocked(this);
+        if (m_trackStatus != STREAM_STATUS_STOPPING)
+          m_trackStatus = STREAM_STATUS_STOPPED;
         UnlockState();
       }
       return;

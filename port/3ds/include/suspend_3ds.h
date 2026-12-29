@@ -1,6 +1,8 @@
 #ifndef GTASA_3DS_SUSPEND_H
 #define GTASA_3DS_SUSPEND_H
 
+#include <stdint.h>
+
 // Coordinates HOME Menu and sleep quiescing across port background workers.
 
 #if defined(__3DS__) || defined(GTASA_3DS_SUSPEND_TEST)
@@ -17,6 +19,7 @@ void PortSuspendEndLoad();
 // Answers HOME, the lid and POWER between two steps of a load; does nothing outside one.
 void PortSuspendPumpLoad();
 bool PortSuspendOnResumeFrame();
+uint32_t PortSuspendResumeGeneration(void);
 void PortSuspendOnExit();
 bool PortSuspendActive();
 bool PortSuspendExiting();
@@ -30,6 +33,7 @@ static inline void PortSuspendBeginLoad(void (*)()) {}
 static inline void PortSuspendEndLoad() {}
 static inline void PortSuspendPumpLoad() {}
 static inline bool PortSuspendOnResumeFrame() { return false; }
+static inline uint32_t PortSuspendResumeGeneration(void) { return 0; }
 static inline void PortSuspendOnExit() {}
 static inline bool PortSuspendActive() { return false; }
 static inline bool PortSuspendExiting() { return false; }

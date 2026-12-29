@@ -2908,8 +2908,6 @@ char *CControllerConfigManager::GetControllerSettingTextMouse(
 
 char *CControllerConfigManager::GetControllerSettingTextJoystick(
     e_ControllerAction Action) {
-  static char NewStringWithNumber[CONTROLLER_NUMBER_TEXT_SIZE];
-
 #ifdef PLATFORM_3DS
   // Display New 3DS button names instead of generic numbered joystick tokens.
   const char *Name = PortControlName(
@@ -2920,7 +2918,8 @@ char *CControllerConfigManager::GetControllerSettingTextJoystick(
   static char ControlName[48];
   AsciiToGxtChar(Name, ControlName);
   return ControlName;
-#endif
+#else
+  static char NewStringWithNumber[CONTROLLER_NUMBER_TEXT_SIZE];
   if (ConfigurationForAction[Action][JOY_STICK].m_uiActionInitiator ==
       NO_JOYBUTTONS)
     return nullptr;
@@ -2929,6 +2928,7 @@ char *CControllerConfigManager::GetControllerSettingTextJoystick(
       ConfigurationForAction[Action][JOY_STICK].m_uiActionInitiator, -1, -1, -1,
       -1, -1, NewStringWithNumber, sizeof(NewStringWithNumber));
   return NewStringWithNumber;
+#endif
 }
 
 UInt32

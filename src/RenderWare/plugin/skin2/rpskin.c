@@ -77,10 +77,12 @@ static void SkinFindMaxWeights(RpSkin *skin, RwMatrixWeights *matrixWeights,
 }
 
 /* VC6 calls it out of line from the inlined SkinCreate, as the original does */
-static void SkinFindNumUsedBones(RpSkin *skin, RwUInt32 *indices,
-                                 RwMatrixWeights *weights,
-                                 RwUInt8 *usedBoneList, RwUInt32 *numUsedBones,
-                                 RwUInt32 numVertices) {
+static RwBool SkinFindNumUsedBones(RpSkin *skin, RwUInt32 *indices,
+                                   RwMatrixWeights *weights,
+                                   RwUInt8 *usedBoneList,
+                                   RwUInt32 maxUsedBones, RwUInt32 numBones,
+                                   RwUInt32 *numUsedBones,
+                                   RwUInt32 numVertices) {
   RwUInt32 i;
 
   *numUsedBones = 0;
@@ -96,6 +98,8 @@ static void SkinFindNumUsedBones(RpSkin *skin, RwUInt32 *indices,
 
         /* a vertex's matrix index packs its four bone indices a byte each */
         index = (indices[i] >> (j * 8)) & 0xFF;
+        if (numBones > 0 && index >= numBones)
+          return FALSE;
         newBone = TRUE;
 
         for (k = 0; k < *numUsedBones; k++) {
@@ -106,12 +110,16 @@ static void SkinFindNumUsedBones(RpSkin *skin, RwUInt32 *indices,
         }
 
         if (newBone) {
+          if (*numUsedBones >= maxUsedBones)
+            return FALSE;
           usedBoneList[*numUsedBones] = (RwUInt8)index;
           (*numUsedBones)++;
         }
       }
     }
   }
+
+  return TRUE;
 }
 
 /* Called out of line from the SkinCreates inlined into SkinGeometryRead and
@@ -122,13 +130,17 @@ static RwBool SkinCreateSkinData(RpSkin *skin, RwUInt32 numBones,
                                  RwMatrixWeights *vertexWeights,
                                  RwUInt32 *vertexIndices,
                                  RwMatrix *inverseMatrices) {
+  RwUInt64 size64;
   RwUInt32 size;
 
   /* the 15 bytes leave room to align the matrices to 16 */
-  size = (sizeof(RwMatrix) * numBones +
-          (sizeof(RwUInt32) + sizeof(RwMatrixWeights)) * numVertices +
-          numUsedBones) +
-         15;
+  size64 = (RwUInt64)sizeof(RwMatrix) * numBones +
+           ((RwUInt64)sizeof(RwUInt32) + (RwUInt64)sizeof(RwMatrixWeights)) *
+               numVertices +
+           (RwUInt64)numUsedBones + 15;
+  if (size64 > (RwUInt64)0x7FFFFFFFu || size64 > (RwUInt64)SIZE_MAX)
+    return FALSE;
+  size = (RwUInt32)size64;
 
   skin->unaligned =
       (SkinUnaligned *)RwMalloc(size, rwID_SKINPLUGIN | rwMEMHINTDUR_EVENT);
@@ -191,12 +203,17 @@ static RpSkin *SkinCreate(RwUInt32 numVertices, RwUInt32 numBones,
     return NULL;
   memset(skin, 0, sizeof(RpSkin));
 
-  if (!maxWeights)
+  if (!maxWeights && vertexWeights)
     SkinFindMaxWeights(skin, vertexWeights, numVertices);
 
-  if (!numBonesUsed)
-    SkinFindNumUsedBones(skin, vertexIndices, vertexWeights, usedBoneList,
-                         &numBonesUsed, numVertices);
+  if (!numBonesUsed && vertexIndices && vertexWeights) {
+    if (!SkinFindNumUsedBones(skin, vertexIndices, vertexWeights, usedBoneList,
+                              rpSKINMAXBONES, numBones, &numBonesUsed,
+                              numVertices)) {
+      RwFreeListFree(_rpSkinGlobals.freeList, skin);
+      return NULL;
+    }
+  }
 
   if (!SkinCreateSkinData(skin, numBones, numBonesUsed, numVertices,
                           usedBoneList, vertexWeights, vertexIndices,
@@ -488,6 +505,7 @@ static RwStream *SkinGeometryReadPS2(RwStream *stream, RwInt32 binaryLength,
   RwUInt32 size, version, platform = 0, skinInfo = 0;
   RwUInt32 numBones, numUsedBones, maxWeights, numVertices;
   RwUInt32 platformData[4];
+  RwUInt64 neededBytes;
   RwMatrixWeights *weights;
   RwUInt32 *indices;
   RpSkin *skin;
@@ -502,13 +520,30 @@ static RwStream *SkinGeometryReadPS2(RwStream *stream, RwInt32 binaryLength,
   RwMemNative32(&skinInfo, sizeof(skinInfo));
 
   if (platform != rwPLATFORM_SKY2 ||
-      !_rpSkyGeometryTakeSkinWeights(geometry, &weights, &indices))
-    return RwStreamSkip(stream, size - 2 * sizeof(RwUInt32));
+      !_rpSkyGeometryTakeSkinWeights(geometry, &weights, &indices)) {
+    RwUInt32 remaining = size - 2 * sizeof(RwUInt32);
+    if (stream->type == rwSTREAMMEMORY &&
+        (stream->Type.memory.position > stream->Type.memory.nSize ||
+         remaining > stream->Type.memory.nSize - stream->Type.memory.position))
+      return NULL;
+    return RwStreamSkip(stream, remaining);
+  }
 
   numBones = skinInfo & 0xFF;
   numUsedBones = (skinInfo >> 8) & 0xFF;
   maxWeights = (skinInfo >> 16) & 0xFF;
   numVertices = RpGeometryGetNumVertices(geometry);
+  neededBytes = (RwUInt64)numUsedBones + (RwUInt64)sizeof(RwMatrix) * numBones +
+                (RwUInt64)sizeof(platformData);
+  if (neededBytes > (RwUInt64)(size - 2 * sizeof(RwUInt32)) ||
+      (stream->type == rwSTREAMMEMORY &&
+       (stream->Type.memory.position > stream->Type.memory.nSize ||
+        neededBytes > (RwUInt64)(stream->Type.memory.nSize -
+                                 stream->Type.memory.position)))) {
+    RwFree(weights);
+    RwFree(indices);
+    return NULL;
+  }
 
   skin = SkinCreate(numVertices, numBones, numUsedBones ? numUsedBones : 1,
                     maxWeights ? maxWeights : rpSKINMAXWEIGHTS, weights,
@@ -578,8 +613,11 @@ static RwStream *SkinGeometryRead(RwStream *stream, RwInt32 binaryLength,
     RwUInt32 numBones;
     RwUInt32 numUsedBones;
     RwUInt32 numVertices;
+    RwUInt64 neededBytes;
     RpSkin *skin;
 
+    if (binaryLength >= 0 && (RwUInt32)binaryLength < sizeof(RwUInt32))
+      return NULL;
     if (RwStreamRead(stream, &skinInfo, sizeof(RwUInt32)) != sizeof(RwUInt32))
       return NULL;
     RwMemNative32(&skinInfo, sizeof(RwUInt32));
@@ -589,6 +627,23 @@ static RwStream *SkinGeometryRead(RwStream *stream, RwInt32 binaryLength,
     numUsedBones = (skinInfo >> 8) & 0xFF;
     maxWeights = (skinInfo >> 16) & 0xFF;
     numVertices = RpGeometryGetNumVertices(geometry);
+    neededBytes =
+        ((RwUInt64)sizeof(RwUInt32) + (RwUInt64)sizeof(RwMatrixWeights)) *
+            numVertices +
+        (RwUInt64)sizeof(RwMatrix) * numBones;
+    if (!maxWeights) {
+      neededBytes += (RwUInt64)sizeof(RwInt32) * numBones;
+    } else {
+      neededBytes += (RwUInt64)numUsedBones + (RwUInt64)sizeof(RwInt32) * 3;
+    }
+    if (binaryLength >= 0 &&
+        neededBytes + sizeof(RwUInt32) > (RwUInt64)(RwUInt32)binaryLength)
+      return NULL;
+    if (stream->type == rwSTREAMMEMORY &&
+        (stream->Type.memory.position > stream->Type.memory.nSize ||
+         neededBytes > (RwUInt64)(stream->Type.memory.nSize -
+                                  stream->Type.memory.position)))
+      return NULL;
 
     /* a zero maxWeights marks the older layout: no used-bone list, each bone's
        matrix after a word to skip, and the weight and used-bone counts worked
@@ -604,8 +659,9 @@ static RwStream *SkinGeometryRead(RwStream *stream, RwInt32 binaryLength,
       if (!skin)
         return NULL;
 
-      if (RwStreamRead(stream, skin->boneData.usedBoneList, numUsedBones) !=
-          numUsedBones) {
+      if (numUsedBones &&
+          RwStreamRead(stream, skin->boneData.usedBoneList, numUsedBones) !=
+              numUsedBones) {
         RpSkinDestroy(skin);
         return NULL;
       }
@@ -653,10 +709,14 @@ static RwStream *SkinGeometryRead(RwStream *stream, RwInt32 binaryLength,
       }
 
       SkinFindMaxWeights(skin, skin->vertexMaps.matrixWeights, numVertices);
-      SkinFindNumUsedBones(skin, skin->vertexMaps.matrixIndices,
-                           skin->vertexMaps.matrixWeights,
-                           skin->boneData.usedBoneList,
-                           &skin->boneData.numUsedBones, numVertices);
+      if (!SkinFindNumUsedBones(
+              skin, skin->vertexMaps.matrixIndices,
+              skin->vertexMaps.matrixWeights, skin->boneData.usedBoneList,
+              skin->boneData.numBones, skin->boneData.numBones,
+              &skin->boneData.numUsedBones, numVertices)) {
+        RpSkinDestroy(skin);
+        return NULL;
+      }
     } else {
       RwUInt32 matBytes = sizeof(RwMatrix) * skin->boneData.numBones;
       skin->vertexMaps.maxWeights = maxWeights;
@@ -704,12 +764,30 @@ static RwStream *SkinAtomicRead(RwStream *stream, RwInt32 binaryLength,
     RwUInt32 iBone;
     RwUInt32 indexBytes;
     RwUInt32 weightBytes;
+    RwUInt64 neededBytes;
 
+    if (binaryLength >= 0 && (RwUInt32)binaryLength < sizeof(RwInt32))
+      return NULL;
     if (RwStreamRead(stream, &numBones, sizeof(RwInt32)) != sizeof(RwInt32))
       return NULL;
     RwMemNative32(&numBones, sizeof(RwInt32));
+    if (numBones > rpSKINMAXBONES)
+      return NULL;
 
     numVertices = RpGeometryGetNumVertices(geometry);
+    neededBytes =
+        (RwUInt64)sizeof(RwInt32) +
+        ((RwUInt64)sizeof(RwUInt32) + (RwUInt64)sizeof(RwMatrixWeights)) *
+            numVertices +
+        (RwUInt64)(sizeof(RwInt32) * 3 + sizeof(RwMatrix)) * numBones;
+    if (binaryLength >= 0 &&
+        neededBytes + sizeof(RwInt32) > (RwUInt64)(RwUInt32)binaryLength)
+      return NULL;
+    if (stream->type == rwSTREAMMEMORY &&
+        (stream->Type.memory.position > stream->Type.memory.nSize ||
+         neededBytes > (RwUInt64)(stream->Type.memory.nSize -
+                                  stream->Type.memory.position)))
+      return NULL;
 
     skin = SkinCreate(numVertices, numBones, numBones, rpSKINMAXWEIGHTS, NULL,
                       NULL, NULL);
@@ -755,9 +833,14 @@ static RwStream *SkinAtomicRead(RwStream *stream, RwInt32 binaryLength,
     }
 
     SkinFindMaxWeights(skin, skin->vertexMaps.matrixWeights, numVertices);
-    SkinFindNumUsedBones(
-        skin, skin->vertexMaps.matrixIndices, skin->vertexMaps.matrixWeights,
-        skin->boneData.usedBoneList, &skin->boneData.numUsedBones, numVertices);
+    if (!SkinFindNumUsedBones(
+            skin, skin->vertexMaps.matrixIndices,
+            skin->vertexMaps.matrixWeights, skin->boneData.usedBoneList,
+            skin->boneData.numBones, skin->boneData.numBones,
+            &skin->boneData.numUsedBones, numVertices)) {
+      RpSkinDestroy(skin);
+      return NULL;
+    }
 
     RpSkinGeometrySetSkin(geometry, skin);
   } else {

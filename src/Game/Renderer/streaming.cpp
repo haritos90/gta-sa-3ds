@@ -1552,7 +1552,14 @@ void CStreaming::ProcessEntitiesInSectorList(CPtrList &list, float CenterX,
                                                  pTimeInfo->GetTimeOff()))
         continue;
 
+#ifdef PLATFORM_3DS
+      maxDist = (!pEntity->GetLod() && pEntity->m_nFlags.bIsBIGBuilding)
+                    ? pModelInfo->GetLodDistanceUnscaled() *
+                          CRenderer::GetBigLodDistMultiplier()
+                    : pModelInfo->GetLodDistance();
+#else
       maxDist = pModelInfo->GetLodDistance();
+#endif
       maxDist = CMaths::Min(radiusSqr, maxDist * maxDist);
 
       if (pEntity->GetPosition().x > MinX && pEntity->GetPosition().x < MaxX &&
@@ -4427,8 +4434,13 @@ bool CStreaming::DeleteLeastUsedEntityRwObject(bool bVisibleOnly,
 #else
       float lodDist = pModelInfo->GetLodDistance();
 #endif
+#ifdef PLATFORM_3DS
+      if (!pLod && pEntity->m_nFlags.bIsBIGBuilding)
+        lodDist *= CRenderer::GetLowLodDistanceScale();
+#else
       if (pEntity->m_nFlags.bIsBIGBuilding)
         lodDist *= CRenderer::GetLowLodDistanceScale();
+#endif
       // #5729: drawn to the far clip with DrawDistanceToFog
       // (CRenderer::SetupMapEntityVisibility), so kept as far
       lodDist = CMaths::Max(lodDist, CRenderer::GetFogDrawDistance(

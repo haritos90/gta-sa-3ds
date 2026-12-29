@@ -1955,6 +1955,11 @@ void CMenuManager::DrawStandardMenus(bool8 DrawingCurrentScreen) {
   case SCR_3DS_PERF:
   case SCR_3DS_STICK_MAP:
   case SCR_3DS_BANNER:
+  case SCR_LANGUAGE:
+  case SCR_DEFAULT_DISPLAY:
+  case SCR_DEFAULT_GRAPHICS:
+  case SCR_DEFAULT_AUDIO:
+  case SCR_DEFAULT_CONTROLS:
 #endif
   case SCR_CONTROLLER_CONFIG_PC:
   case SCR_CONTROLLER_MOUSESETTINGS:

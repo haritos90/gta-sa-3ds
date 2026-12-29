@@ -240,14 +240,14 @@ size_t hostWrappedCount;
 size_t hostWrappedCap = HOST_WRAPPED_INITIAL_CAP;
 volatile int hostWrappedLock;
 
-void HostWrappedTrack(void *memory)
+bool HostWrappedTrack(void *memory)
 {
     while (__sync_lock_test_and_set(&hostWrappedLock, 1))
         ;
     for (size_t i = 0; i < hostWrappedCount; i++) {
         if (hostWrappedAddrs[i] == memory) {
             __sync_lock_release(&hostWrappedLock);
-            return;
+            return true;
         }
     }
     if (hostWrappedCount == hostWrappedCap) {
@@ -269,9 +269,28 @@ void HostWrappedTrack(void *memory)
             }
         }
     }
-    if (hostWrappedCount < hostWrappedCap)
+    bool tracked = false;
+    if (hostWrappedCount < hostWrappedCap) {
         hostWrappedAddrs[hostWrappedCount++] = memory;
+        tracked = true;
+    }
     __sync_lock_release(&hostWrappedLock);
+    return tracked;
+}
+
+bool HostWrappedReplace(void *oldMemory, void *newMemory)
+{
+    while (__sync_lock_test_and_set(&hostWrappedLock, 1))
+        ;
+    for (size_t i = 0; i < hostWrappedCount; i++) {
+        if (hostWrappedAddrs[i] == oldMemory) {
+            hostWrappedAddrs[i] = newMemory;
+            __sync_lock_release(&hostWrappedLock);
+            return true;
+        }
+    }
+    __sync_lock_release(&hostWrappedLock);
+    return HostWrappedTrack(newMemory);
 }
 
 void HostWrappedUntrack(void *memory)
@@ -308,12 +327,8 @@ bool HostWrappedContains(void *memory)
 }
 #endif
 
-// Track address bounds of wrapped allocations to speed up header validation.
-void TrackWrappedAddress(void *memory)
+void UpdateWrappedBounds(void *memory)
 {
-#ifndef __3DS__
-    HostWrappedTrack(memory);
-#endif
     uintptr_t addr = (uintptr_t)memory;
     uintptr_t previous = __atomic_load_n(&wrappedBounds.min, __ATOMIC_ACQUIRE);
     while (previous > addr &&
@@ -323,6 +338,29 @@ void TrackWrappedAddress(void *memory)
     while (previous < addr &&
            !__atomic_compare_exchange_n(&wrappedBounds.max, &previous, addr, false, __ATOMIC_RELEASE, __ATOMIC_ACQUIRE))
         ;
+}
+
+// Track address bounds of wrapped allocations to speed up header validation.
+bool TrackWrappedAddress(void *memory)
+{
+#ifndef __3DS__
+    if (!HostWrappedTrack(memory))
+        return false;
+#endif
+    UpdateWrappedBounds(memory);
+    return true;
+}
+
+bool ReplaceWrappedAddress(void *oldMemory, void *newMemory)
+{
+#ifndef __3DS__
+    if (!HostWrappedReplace(oldMemory, newMemory))
+        return false;
+#else
+    (void)oldMemory;
+#endif
+    UpdateWrappedBounds(newMemory);
+    return true;
 }
 
 void UntrackWrappedAddress(void *memory)
@@ -405,7 +443,16 @@ void *Allocate(size_t size, size_t alignment, AllocationKind kind)
     header->payload = size;
     header->kind = kind;
     header->alignment = alignment;
-    TrackWrappedAddress((void *)aligned);
+    if (!TrackWrappedAddress((void *)aligned)) {
+        CountFailure(size);
+        header->magic = 0;
+        ReleaseAllocation(header);
+        realAllocatorDepth++;
+        __real_free(base);
+        realAllocatorDepth--;
+        errno = ENOMEM;
+        return NULL;
+    }
     RecordAllocation(kind);
     return (void *)aligned;
 }
@@ -947,8 +994,16 @@ extern "C" void *__wrap_realloc(void *memory, size_t size)
     replacement->payload = size;
     replacement->kind = kind;
     replacement->alignment = 0;
-    UntrackWrappedAddress(memory);
-    TrackWrappedAddress(replacement + 1);
+    if (!ReplaceWrappedAddress(memory, replacement + 1)) {
+        CountFailure(size);
+        replacement->magic = 0;
+        ReleaseAllocation(replacement);
+        realAllocatorDepth++;
+        __real_free(replacement);
+        realAllocatorDepth--;
+        errno = ENOMEM;
+        return NULL;
+    }
     RecordAllocation(kind);
     return replacement + 1;
 }

@@ -1074,6 +1074,8 @@ bool PortTexCacheHoldsFile(const char *path)
     } else {
         snprintf(full, sizeof(full), "%s%s", DATA_PREFIX, relative);
     }
+    if (TexCache::IsExcludedSource(relative) || strcmp(relative, "models/fonts.txd") == 0)
+        return false;
     const char *problem = NULL;
     return FindLooseEntry(full, relative, &problem) != NULL;
 }

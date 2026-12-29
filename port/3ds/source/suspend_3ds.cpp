@@ -44,6 +44,7 @@ volatile bool suspended;
 volatile bool homeSuspended;
 volatile bool resumePending;
 volatile bool exiting;
+volatile uint32_t resumeGeneration;
 // Leaves the process from inside a load; NULL outside one.
 void (*loadEnd)();
 aptHookCookie hookCookie;
@@ -92,8 +93,9 @@ void HandleSuspend(bool isHomeSuspend)
     PortTexCacheGenerateSuspend();
 #endif
     PortPlayerCacheSuspend();
-    PortSettingsSuspend();
+    // Flush any finishing updater banner preset before settings are persisted.
     PortUpdateSuspend();
+    PortSettingsSuspend();
     PortGammaSuspend();
     PortGyroSuspend();
 #ifdef __3DS__
@@ -153,6 +155,7 @@ void PortSuspendInit()
     __atomic_store_n(&homeSuspended, false, __ATOMIC_RELEASE);
     __atomic_store_n(&resumePending, false, __ATOMIC_RELEASE);
     __atomic_store_n(&exiting, false, __ATOMIC_RELEASE);
+    __atomic_store_n(&resumeGeneration, 0u, __ATOMIC_RELEASE);
     aptHook(&hookCookie, SuspendHook, NULL);
     initialized = true;
 }
@@ -245,10 +248,16 @@ bool PortSuspendOnResumeFrame()
     PortGammaOnResumeFrame();
     PortGyroOnResumeFrame();
     PortClockResume();
+    __atomic_add_fetch(&resumeGeneration, 1u, __ATOMIC_RELEASE);
 #ifdef __3DS__
     PortDiagEvent("suspend", "resumed");
 #endif
     return true;
+}
+
+uint32_t PortSuspendResumeGeneration(void)
+{
+    return __atomic_load_n(&resumeGeneration, __ATOMIC_ACQUIRE);
 }
 
 void PortSuspendOnExit()

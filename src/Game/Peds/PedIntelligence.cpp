@@ -634,53 +634,65 @@ static bool PortIsProtectedPed(const CPed *pPed) {
          CPedGroups::GetPedsGroup(pPed) != nullptr;
 }
 
-static bool PortVehicleHasProtectedOccupant(const CVehicle *pVeh) {
-  if (PortIsProtectedPed(pVeh->pDriver))
+static bool PortVehicleHasProtectedOccupant(const CVehicle *pVeh,
+                                            const CPed *pSkipPed) {
+  if (pVeh->pDriver != pSkipPed && PortIsProtectedPed(pVeh->pDriver))
     return true;
   const int32 maxPass = (int32)pVeh->m_nMaxPassengers < MAX_PASSENGERS
                             ? (int32)pVeh->m_nMaxPassengers
                             : MAX_PASSENGERS;
   for (int32 i = 0; i < maxPass; i++) {
-    if (PortIsProtectedPed(pVeh->pPassengers[i]))
+    if (pVeh->pPassengers[i] != pSkipPed &&
+        PortIsProtectedPed(pVeh->pPassengers[i]))
       return true;
   }
   return false;
 }
 
-static bool PortPedLeavingOrDraggedFromCar(const CPed &ped) {
-  const CPedIntelligence *pIntel = ped.GetPedIntelligence();
-  if (!pIntel)
+static bool PortIsBlockingScanTaskType(int taskType) {
+  switch (taskType) {
+  case CTaskTypes::TASK_COMPLEX_LEAVE_CAR:
+  case CTaskTypes::TASK_COMPLEX_LEAVE_CAR_AND_DIE:
+  case CTaskTypes::TASK_COMPLEX_DRAG_PED_FROM_CAR:
+  case CTaskTypes::TASK_COMPLEX_CAR_SLOW_BE_DRAGGED_OUT_AND_STAND_UP:
+  case CTaskTypes::TASK_COMPLEX_CAR_QUICK_BE_DRAGGED_OUT:
+  case CTaskTypes::TASK_SIMPLE_GANG_DRIVEBY:
+  case CTaskTypes::TASK_COMPLEX_DO_DRIVEBY:
+  case CTaskTypes::TASK_SIMPLE_DRIVEBY_SHOOT:
+  case CTaskTypes::TASK_SIMPLE_DRIVEBY_WATCH_FOR_TARGET:
+  case CTaskTypes::TASK_COMPLEX_KILL_PED_ON_FOOT:
+  case CTaskTypes::TASK_COMPLEX_KILL_PED_ON_FOOT_ARMED:
+  case CTaskTypes::TASK_KILL_PED_FROM_BOAT:
+  case CTaskTypes::TASK_COMPLEX_ROAD_RAGE:
+  case CTaskTypes::TASK_COMPLEX_KILL_CRIMINAL:
+    return true;
+  default:
     return false;
-  return pIntel->FindTaskActiveByType(CTaskTypes::TASK_COMPLEX_LEAVE_CAR) ||
-         pIntel->FindTaskActiveByType(
-             CTaskTypes::TASK_COMPLEX_LEAVE_CAR_AND_DIE) ||
-         pIntel->FindTaskActiveByType(
-             CTaskTypes::TASK_COMPLEX_DRAG_PED_FROM_CAR) ||
-         pIntel->FindTaskActiveByType(
-             CTaskTypes::TASK_COMPLEX_CAR_SLOW_BE_DRAGGED_OUT_AND_STAND_UP) ||
-         pIntel->FindTaskActiveByType(
-             CTaskTypes::TASK_COMPLEX_CAR_QUICK_BE_DRAGGED_OUT);
+  }
 }
 
-static bool PortPedInCombatOrDriveBy(const CPed &ped) {
+static bool PortPedHasBlockingScanTask(const CPed &ped) {
   const CPedIntelligence *pIntel = ped.GetPedIntelligence();
   if (!pIntel)
     return false;
   if (pIntel->GetTaskFighting() || pIntel->GetTaskUseGun() ||
       pIntel->GetTaskSecondaryAttack())
     return true;
-  return pIntel->FindTaskActiveByType(CTaskTypes::TASK_SIMPLE_GANG_DRIVEBY) ||
-         pIntel->FindTaskActiveByType(CTaskTypes::TASK_COMPLEX_DO_DRIVEBY) ||
-         pIntel->FindTaskActiveByType(CTaskTypes::TASK_SIMPLE_DRIVEBY_SHOOT) ||
-         pIntel->FindTaskActiveByType(
-             CTaskTypes::TASK_SIMPLE_DRIVEBY_WATCH_FOR_TARGET) ||
-         pIntel->FindTaskActiveByType(
-             CTaskTypes::TASK_COMPLEX_KILL_PED_ON_FOOT) ||
-         pIntel->FindTaskActiveByType(
-             CTaskTypes::TASK_COMPLEX_KILL_PED_ON_FOOT_ARMED) ||
-         pIntel->FindTaskActiveByType(CTaskTypes::TASK_KILL_PED_FROM_BOAT) ||
-         pIntel->FindTaskActiveByType(CTaskTypes::TASK_COMPLEX_ROAD_RAGE) ||
-         pIntel->FindTaskActiveByType(CTaskTypes::TASK_COMPLEX_KILL_CRIMINAL);
+  const CTaskManager &tm =
+      const_cast<CPedIntelligence *>(pIntel)->GetTaskManager();
+  for (const CTask *pTask = tm.GetActiveTask(); pTask;
+       pTask = pTask->GetSubTask()) {
+    if (PortIsBlockingScanTaskType(pTask->GetTaskType()))
+      return true;
+  }
+  for (int i = 0; i < TASK_SECONDARY_MAX; i++) {
+    for (const CTask *pTask = tm.GetTaskSecondary(i); pTask;
+         pTask = pTask->GetSubTask()) {
+      if (PortIsBlockingScanTaskType(pTask->GetTaskType()))
+        return true;
+    }
+  }
+  return false;
 }
 #endif
 
@@ -702,16 +714,15 @@ void CPedScanner::ScanForPedsInRange(const CPed &ped) {
       if (distSqr > maxDistSqr && ped.m_nPedFlags.bInVehicle &&
           ped.m_pMyVehicle && ped.m_pMyVehicle->GetStatus() != STATUS_WRECKED &&
           ped.m_pMyVehicle->GetStatus() != STATUS_PLAYER &&
-          !CGameLogic::LaRiotsActiveHere() && !PortIsProtectedPed(&ped) &&
-          !PortVehicleHasProtectedOccupant(ped.m_pMyVehicle) &&
           !ped.m_pMyVehicle->IsOpenTopCar() &&
           ped.m_pMyVehicle->GetBaseVehicleType() != VEHICLE_TYPE_BIKE &&
           ped.m_pMyVehicle->GetVehicleType() != VEHICLE_TYPE_QUADBIKE &&
           ped.m_pMyVehicle->GetBaseVehicleType() != VEHICLE_TYPE_BOAT &&
           ped.m_pMyVehicle->GetVehicleType() != VEHICLE_TYPE_HELI &&
           ped.m_pMyVehicle->GetVehicleType() != VEHICLE_TYPE_PLANE &&
-          !PortPedInCombatOrDriveBy(ped) &&
-          !PortPedLeavingOrDraggedFromCar(ped)) {
+          !CGameLogic::LaRiotsActiveHere() && !PortIsProtectedPed(&ped) &&
+          !PortVehicleHasProtectedOccupant(ped.m_pMyVehicle, &ped) &&
+          !PortPedHasBlockingScanTask(ped)) {
         if (m_pClosestEntity || m_nPedScanFlags)
           Clear();
         return;

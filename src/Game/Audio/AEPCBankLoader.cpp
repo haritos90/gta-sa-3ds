@@ -379,7 +379,8 @@ void CAEBankLoader::CalculateBankSlotAddresses() {
 }
 
 Bool8 CAEBankLoader::LoadBankLookupFile() {
-  UInt32 dwBytesRead, dwFileSize;
+  UInt32 dwBytesRead;
+  int32 dwFileSize;
   s_native hFile = CFileMgr::OpenFile("AUDIO\\CONFIG\\BANKLKUP.DAT", "rb");
 
   if (hFile <= 0)
@@ -392,12 +393,13 @@ Bool8 CAEBankLoader::LoadBankLookupFile() {
     return false;
   }
 
-  m_nBankCount = (Int16)(dwFileSize / sizeof(tBankLookup));
-  if (m_nBankCount <= 0) {
+  UInt32 count = (UInt32)dwFileSize / (UInt32)sizeof(tBankLookup);
+  if (count == 0 || count > 32767u) {
     CFileMgr::CloseFile(hFile);
     m_nBankCount = 0;
     return false;
   }
+  m_nBankCount = (Int16)count;
   m_pBankLookupData = new tBankLookup[m_nBankCount];
   if (m_pBankLookupData == NULL) {
     CFileMgr::CloseFile(hFile);
@@ -424,7 +426,8 @@ Bool8 CAEBankLoader::LoadBankLookupFile() {
 }
 
 Bool8 CAEBankLoader::LoadSFXPakLookupFile() {
-  UInt32 dwBytesRead, dwFileSize;
+  UInt32 dwBytesRead;
+  int32 dwFileSize;
   char Filename[128];
 
   s_native hFile = CFileMgr::OpenFile("AUDIO\\CONFIG\\PAKFILES.DAT", "rb");
@@ -438,12 +441,13 @@ Bool8 CAEBankLoader::LoadSFXPakLookupFile() {
     return false;
   }
 
-  m_nSfxPakCount = (Int16)(dwFileSize / sizeof(tSfxPackFile));
-  if (m_nSfxPakCount <= 0) {
+  UInt32 count = (UInt32)dwFileSize / (UInt32)sizeof(tSfxPackFile);
+  if (count == 0 || count > 256u) {
     CFileMgr::CloseFile(hFile);
     m_nSfxPakCount = 0;
     return false;
   }
+  m_nSfxPakCount = (Int16)count;
   m_pSfxPakLookupData = new tSfxPackFile[m_nSfxPakCount];
   if (m_pSfxPakLookupData == NULL) {
     CFileMgr::CloseFile(hFile);
@@ -474,8 +478,8 @@ Bool8 CAEBankLoader::LoadSFXPakLookupFile() {
   }
 
   for (int i = 0; i < m_nSfxPakCount; i++) {
-    strcpy(Filename, "AUDIO\\SFX\\");
-    strcat(Filename, m_pSfxPakLookupData[i].BaseFilename);
+    snprintf(Filename, sizeof(Filename), "AUDIO\\SFX\\%.9s",
+             m_pSfxPakLookupData[i].BaseFilename);
     m_pPakFileHandles[i] = CdStreamOpen(Filename, false);
     // Fix (#5713): a pak that can't be opened is an error. PC kept
     // CdStreamOpen's 0 as its handle, so its banks were read from the first
@@ -650,7 +654,8 @@ void CAEBankLoader::readAudioStreams() {
           }
 
           tBankHeader *pHeader = (tBankHeader *)pRequest->pData;
-          if (pHeader->NumSounds >= 0 &&
+          if (pHeader->NumSounds <= 0 ||
+              pHeader->NumSounds > SFX_BANK_MAX_SOUNDS ||
               pRequest->Sound >= pHeader->NumSounds) {
             GiveUpBankRequest(i);
             break;
@@ -672,6 +677,14 @@ void CAEBankLoader::readAudioStreams() {
             break;
           }
 
+          UInt32 soundOffset = (UInt32)pSound->BankOffset;
+          if (soundOffset > 0xffffffffu - (UInt32)sizeof(tBankHeader) ||
+              pRequest->Offset >
+                  0xffffffffu - (soundOffset + (UInt32)sizeof(tBankHeader))) {
+            GiveUpBankRequest(i);
+            break;
+          }
+
           memcpy(m_pBankSlotData[pRequest->BankSlot].Sounds, pHeader->Sounds,
                  sizeof(tSound) * SFX_BANK_MAX_SOUNDS);
           m_pBankSlotData[pRequest->BankSlot].Bank = -1;
@@ -682,8 +695,8 @@ void CAEBankLoader::readAudioStreams() {
           AEBankLoaderMarkAllVirtualChannelsDirty();
 #endif
 
-          pRequest->NumBytes = EndOffset - (UInt32)pSound->BankOffset;
-          pRequest->Offset += (UInt32)pSound->BankOffset + sizeof(tBankHeader);
+          pRequest->NumBytes = EndOffset - soundOffset;
+          pRequest->Offset += soundOffset + (UInt32)sizeof(tBankHeader);
 
           // Release the header buffer before starting the sound payload stream
           // read.
@@ -812,22 +825,31 @@ void *CAEMP3BankLoader::GetSoundBuffer(UInt16 SoundID, Int16 BankSlotID,
        m_aBankSlotSounds[BankSlotID] != SoundID))
     return nullptr;
 
-  if ((SoundID < SFX_BANK_MAX_SOUNDS &&
-       m_pBankSlotData[BankSlotID].NumSounds == -1) ||
-      (SoundID < SFX_BANK_MAX_SOUNDS - 1 &&
-       SoundID < m_pBankSlotData[BankSlotID].NumSounds - 1))
-    *pNumBytes = m_pBankSlotData[BankSlotID]
-                     .Sounds[(SoundID + 1) % SFX_BANK_MAX_SOUNDS]
-                     .BankOffset -
-                 m_pBankSlotData[BankSlotID].Sounds[SoundID].BankOffset;
-  else
-    *pNumBytes = m_pBankLookupData[Bank].NumBytes -
-                 m_pBankSlotData[BankSlotID].Sounds[SoundID].BankOffset;
+  const tBankSlot &slot = m_pBankSlotData[BankSlotID];
+  const int rawStart = slot.Sounds[SoundID].BankOffset;
+  UInt32 endOffset;
+  if ((SoundID < SFX_BANK_MAX_SOUNDS && slot.NumSounds == -1) ||
+      (SoundID < SFX_BANK_MAX_SOUNDS - 1 && SoundID < slot.NumSounds - 1)) {
+    const int rawEnd =
+        slot.Sounds[(SoundID + 1) % SFX_BANK_MAX_SOUNDS].BankOffset;
+    if (rawEnd < 0)
+      return nullptr;
+    endOffset = (UInt32)rawEnd;
+  } else {
+    endOffset = m_pBankLookupData[Bank].NumBytes;
+  }
 
-  *pFrequency = m_pBankSlotData[BankSlotID].Sounds[SoundID].Frequency;
+  if (rawStart < 0 || endOffset < (UInt32)rawStart ||
+      endOffset > slot.NumBytes || !m_pBankBuffer ||
+      slot.SRAMAddress > m_nBankBufferSize ||
+      endOffset > m_nBankBufferSize - slot.SRAMAddress)
+    return nullptr;
 
-  return m_pBankSlotData[BankSlotID].Sounds[SoundID].BankOffset +
-         m_pBankSlotData[BankSlotID].SRAMAddress + m_pBankBuffer;
+  const UInt32 startOffset = (UInt32)rawStart;
+  *pNumBytes = endOffset - startOffset;
+  *pFrequency = slot.Sounds[SoundID].Frequency;
+
+  return startOffset + slot.SRAMAddress + m_pBankBuffer;
 }
 
 int CAEMP3BankLoader::GetLoopOffset(UInt16 SoundID, Int16 BankSlotID) {
@@ -919,28 +941,39 @@ void CAEBankLoader::UpdateVirtualChannels(tVirtualChannelSettings *pSettings,
                     ? curSound < NumSounds
                     : curSound == m_aBankSlotSounds[curBankSlot]) {
               const tSound &sound = slot.Sounds[curSound];
-              int SoundBytes;
+              const int rawStart = sound.BankOffset;
+              UInt32 uEnd = 0;
+              bool validRange = rawStart >= 0;
               if (curSound == NumSounds - 1 ||
-                  (NumSounds > 0 && curSound == SFX_BANK_MAX_SOUNDS - 1))
-                SoundBytes =
-                    m_pBankLookupData[Bank].NumBytes - sound.BankOffset;
-              else
-                SoundBytes =
-                    slot.Sounds[(curSound + 1) % SFX_BANK_MAX_SOUNDS]
-                        .BankOffset -
-                    sound.BankOffset;
-              const Int16 SoundLength =
-                  (Int16)CAEAudioUtility::ConvertFromBytesToMS(
-                      SoundBytes, sound.Frequency, 1);
-              const int LoopStartOffset = sound.LoopStartOffset;
-              const Int16 LoopStartTime =
-                  (LoopStartOffset == -1)
-                      ? (Int16)-1
-                      : (Int16)CAEAudioUtility::ConvertFromBytesToMS(
-                            LoopStartOffset * 2, sound.Frequency, 1);
-              pSoundLengths[VirtualChannel] = SoundLength;
-              pLoopTimes[VirtualChannel] = LoopStartTime;
-              continue;
+                  (NumSounds > 0 && curSound == SFX_BANK_MAX_SOUNDS - 1)) {
+                uEnd = m_pBankLookupData[Bank].NumBytes;
+              } else {
+                const int rawEnd =
+                    slot.Sounds[(curSound + 1) % SFX_BANK_MAX_SOUNDS].BankOffset;
+                if (rawEnd < 0)
+                  validRange = false;
+                else
+                  uEnd = (UInt32)rawEnd;
+              }
+              if (validRange && uEnd >= (UInt32)rawStart &&
+                  uEnd - (UInt32)rawStart <= 0x7fffffffu) {
+                const UInt32 uSoundBytes = uEnd - (UInt32)rawStart;
+                const Int16 SoundLength =
+                    (Int16)CAEAudioUtility::ConvertFromBytesToMS(
+                        uSoundBytes, sound.Frequency, 1);
+                const int LoopStartOffset = sound.LoopStartOffset;
+                Int16 LoopStartTime = (Int16)-1;
+                if (LoopStartOffset >= 0 &&
+                    (UInt32)LoopStartOffset <= uSoundBytes / 2u) {
+                  const UInt32 loopBytes = (UInt32)LoopStartOffset * 2u;
+                  LoopStartTime =
+                      (Int16)CAEAudioUtility::ConvertFromBytesToMS(
+                          loopBytes, sound.Frequency, 1);
+                }
+                pSoundLengths[VirtualChannel] = SoundLength;
+                pLoopTimes[VirtualChannel] = LoopStartTime;
+                continue;
+              }
             }
           }
         }
@@ -1012,7 +1045,8 @@ void CAEBankLoader::UpdateVirtualChannels(tVirtualChannelSettings *pSettings,
 }
 
 Bool8 CAEBankLoader::LoadBankSlotFile() {
-  UInt32 dwBytesRead, dwFileSize;
+  UInt32 dwBytesRead;
+  int32 dwFileSize;
 
   s_native hFile = CFileMgr::OpenFile("AUDIO\\CONFIG\\BANKSLOT.DAT", "rb");
 
@@ -1042,7 +1076,7 @@ Bool8 CAEBankLoader::LoadBankSlotFile() {
   }
 
   UInt32 dwExpectedBytes = (UInt32)m_nBankSlotCount * (UInt32)sizeof(tBankSlot);
-  if (dwFileSize - 2 < dwExpectedBytes) {
+  if ((UInt32)(dwFileSize - 2) < dwExpectedBytes) {
     CFileMgr::CloseFile(hFile);
     m_nBankSlotCount = 0;
     return false;

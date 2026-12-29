@@ -165,7 +165,8 @@ void FlushDirtyFarProjection()
                4 * sizeof(C3D_FVec));
     else
         SetMatrixUniform(mainContext, projectionUniform, &mainContext.view.projection[0], 4);
-    mainContext.projectionProgram = PROGRAM_WORLD;
+    mainContext.projectionProgram =
+        (!mainContext.direct.active || !mainContext.direct.lost) ? PROGRAM_WORLD : PROGRAM_NONE;
     farVerify.projectionDirty = false;
 }
 
@@ -805,10 +806,17 @@ void PortRenderFarBegin()
     EnterDirect(mainContext);
     if (!mainContext.direct.active)
         return;
+    if (mainContext.direct.lost) {
+        ExitDirect(mainContext);
+        return;
+    }
     if (mainContext.projectionProgram != PROGRAM_WORLD) {
         SetMatrixUniform(mainContext, projectionUniform, &mainContext.view.projection[0], 4);
-        if (!mainContext.direct.lost)
-            mainContext.projectionProgram = PROGRAM_WORLD;
+        if (mainContext.direct.lost) {
+            ExitDirect(mainContext);
+            return;
+        }
+        mainContext.projectionProgram = PROGRAM_WORLD;
     }
     farVerify.recording = true;
     farVerify.listActive =

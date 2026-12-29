@@ -344,7 +344,8 @@ RwStream *RwStreamSkip(RwStream *stream, RwUInt32 offset) {
   case rwSTREAMMEMORY: {
     RwStreamMemory *smpMem = &stream->Type.memory;
 
-    if (offset + smpMem->position > smpMem->nSize) {
+    if (smpMem->position > smpMem->nSize ||
+        offset > smpMem->nSize - smpMem->position) {
       smpMem->position = smpMem->nSize;
       RWERRORCORE((E_RW_ENDOFSTREAM));
       return NULL;

@@ -1166,11 +1166,11 @@ bool PortTexCacheRun()
                 __atomic_store_n(&generationActive, true, __ATOMIC_RELEASE);
             }
             LightLock_Unlock(&lock);
-            // I/O thread without a worker: stopped
+            // I/O thread without a worker: stopped; no Core 1 worker was started.
             if (!started) {
                 if (!FreeRunner(&ioThread))
                     allStopped = false;
-                if (allStopped && core1LimitSet && core1Limit >= 5) {
+                if (core1LimitSet && core1Limit >= 5) {
                     APT_SetAppCpuTimeLimit(core1Limit);
                     core1LimitSet = false;
                 }
@@ -1252,7 +1252,7 @@ bool PortTexCacheRun()
         now = progress;
         LightLock_Unlock(&lock);
         rates = ComputeRates(now, totals, startMs);
-        if (!exitRequested && !stoppedEarly && started && !failure) {
+        if (allStopped && !exitRequested && !stoppedEarly && started && !failure) {
             rates.fraction = 1.0;
             Draw(now, totals, rates, false, resuming);
         }
@@ -1267,6 +1267,7 @@ bool PortTexCacheRun()
     }
     const char *state = exitRequested            ? "stopped, exit requested"
                         : stoppedEarly           ? "stopped, test limit"
+                        : !allStopped            ? "stopped, live thread"
                         : !started || failure    ? "stopped, failure"
                         : status != TexCache::OK ? "finished, rename failed"
                                                  : "finished";
@@ -1302,6 +1303,10 @@ bool PortTexCacheRun()
         }
     }
     PortProgressScreenEnd();
+    if (!allStopped) {
+        PortDiagEvent("texcache generate", "live thread remained after stop");
+        return false;
+    }
     if (exitRequested || !play) {
         PortDiagEvent("exit requested", "Home");
         return false;

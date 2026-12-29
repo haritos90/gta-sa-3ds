@@ -205,8 +205,8 @@ void TestSuspendAndResumeOrder()
     CHECK(strcmp(callLog[5], "cdstream:suspend") == 0);
     CHECK(strcmp(callLog[6], "geocache:suspend") == 0);
     CHECK(strcmp(callLog[7], "playercache:suspend") == 0);
-    CHECK(strcmp(callLog[8], "settings:suspend") == 0);
-    CHECK(strcmp(callLog[9], "updater:suspend") == 0);
+    CHECK(strcmp(callLog[8], "updater:suspend") == 0);
+    CHECK(strcmp(callLog[9], "settings:suspend") == 0);
     CHECK(strcmp(callLog[10], "gamma:suspend") == 0);
     CHECK(strcmp(callLog[11], "gyro:suspend") == 0);
     CHECK(strcmp(callLog[12], "diag:suspend") == 0);
@@ -229,7 +229,9 @@ void TestSuspendAndResumeOrder()
     CHECK(gyroResumeCalls == 0);
 
     ResetLog();
+    CHECK(PortSuspendResumeGeneration() == 0);
     CHECK(PortSuspendOnResumeFrame());
+    CHECK(PortSuspendResumeGeneration() == 1);
     CHECK(!PortSuspendActive());
     CHECK(renderResumeCalls == 1);
     CHECK(gammaResumeCalls == 1);
@@ -248,6 +250,7 @@ void TestSuspendAndResumeOrder()
 
     // Subsequent frame resume checks hit the fast path without repeating callbacks.
     CHECK(!PortSuspendOnResumeFrame());
+    CHECK(PortSuspendResumeGeneration() == 1);
     CHECK(callCount == 10);
 
     PortSuspendShutdown();
@@ -274,8 +277,8 @@ void TestSleepAndWakeCycle()
     CHECK(strcmp(callLog[5], "cdstream:suspend") == 0);
     CHECK(strcmp(callLog[6], "geocache:suspend") == 0);
     CHECK(strcmp(callLog[7], "playercache:suspend") == 0);
-    CHECK(strcmp(callLog[8], "settings:suspend") == 0);
-    CHECK(strcmp(callLog[9], "updater:suspend") == 0);
+    CHECK(strcmp(callLog[8], "updater:suspend") == 0);
+    CHECK(strcmp(callLog[9], "settings:suspend") == 0);
     CHECK(strcmp(callLog[10], "gamma:suspend") == 0);
     CHECK(strcmp(callLog[11], "gyro:suspend") == 0);
     CHECK(strcmp(callLog[12], "diag:suspend") == 0);
@@ -288,7 +291,9 @@ void TestSleepAndWakeCycle()
     CHECK(gyroResumeCalls == 0);
 
     ResetLog();
+    CHECK(PortSuspendResumeGeneration() == 0);
     CHECK(PortSuspendOnResumeFrame());
+    CHECK(PortSuspendResumeGeneration() == 1);
     CHECK(!PortSuspendActive());
     CHECK(callCount == 10);
     CHECK(renderResumeCalls == 1);
@@ -436,7 +441,9 @@ void TestPrepareHomeBeforeAptHook()
 
     TriggerHook(APTHOOK_ONRESTORE);
     ResetLog();
+    CHECK(PortSuspendResumeGeneration() == 0);
     CHECK(PortSuspendOnResumeFrame());
+    CHECK(PortSuspendResumeGeneration() == 1);
     CHECK(!PortSuspendActive());
     CHECK(callCount == 10);
     CHECK(renderResumeCalls == 1);
@@ -483,7 +490,9 @@ void TestSleepUpgradeToHome()
 
     TriggerHook(APTHOOK_ONRESTORE);
     ResetLog();
+    CHECK(PortSuspendResumeGeneration() == 0);
     CHECK(PortSuspendOnResumeFrame());
+    CHECK(PortSuspendResumeGeneration() == 1);
     CHECK(!PortSuspendActive());
     CHECK(callCount == 10);
     CHECK(renderResumeCalls == 1);
@@ -526,7 +535,8 @@ void TestLoadAnswersHome()
     CHECK(requestReads == 1);
     CHECK(callCount == 23);
     CHECK(strcmp(callLog[0], "render:suspend:home") == 0);
-    CHECK(strcmp(callLog[8], "settings:suspend") == 0);
+    CHECK(strcmp(callLog[8], "updater:suspend") == 0);
+    CHECK(strcmp(callLog[9], "settings:suspend") == 0);
     CHECK(strcmp(callLog[22], "gyro:resume") == 0);
     CHECK(!PortSuspendActive() && !PortSuspendExiting());
 
@@ -561,7 +571,8 @@ void CheckCloseDuringLoad(bool fromHome, bool betweenSteps)
     // All rest and the settings are written before the end, and nothing works again.
     CHECK(callCount == 14);
     CHECK(strcmp(callLog[0], "render:suspend:home") == 0);
-    CHECK(strcmp(callLog[8], "settings:suspend") == 0);
+    CHECK(strcmp(callLog[8], "updater:suspend") == 0);
+    CHECK(strcmp(callLog[9], "settings:suspend") == 0);
     CHECK(strcmp(callLog[12], "diag:suspend") == 0);
     CHECK(strcmp(callLog[13], "process:end") == 0);
     CHECK(exitingAtEnd);

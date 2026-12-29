@@ -739,6 +739,8 @@ void CCustomCarEnvMapPipeline::CustomPipeRenderCB(RwResEntry *repEntry, void *ob
                     alphaMeshMask |= 1u << (unsigned)mesh;
                 continue;
             }
+            if (!repMat)
+                continue;
             const uint32 passMask = CARFX_GET_PASS_CFG(repMat);
             if (!((ctx.allowEnvMap1 && (passMask & CARFX_ENVMAP1_PASS_BIT)) ||
                   (ctx.allowEnvMap2 && (passMask & CARFX_ENVMAP2_PASS_BIT)) ||

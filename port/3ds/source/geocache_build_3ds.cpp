@@ -484,7 +484,8 @@ PortGeoCacheBuild ValidateCachedEntry(const uint8_t *buffer, uint32_t nativeByte
         return PORT_GEOCACHE_DAMAGED;
     const GeoCache::EntryInfo &info = out->view.info;
     for (int i = 0; i < 3; i++) {
-        if (!isfinite(info.posOffset[i]) || !isfinite(info.posScale[i]))
+        if (!isfinite(info.posOffset[i]) || !isfinite(info.posScale[i]) || !isfinite(info.boxMin[i]) ||
+            !isfinite(info.boxMax[i]))
             return PORT_GEOCACHE_DAMAGED;
     }
     for (int i = 0; i < 2; i++) {
@@ -581,6 +582,10 @@ PortGeoCacheBuild ValidateCachedEntry(const uint8_t *buffer, uint32_t nativeByte
         }
     }
 
+    if (out->view.effectBytes != (uint64_t)out->view.effectCount * GeoCache::EFFECT_RECORD_BYTES) {
+        free(heapGroups);
+        return PORT_GEOCACHE_DAMAGED;
+    }
     if (out->view.effectCount > 0 && g2dEffectPluginOffset <= 0) {
         free(heapGroups);
         return PORT_GEOCACHE_DAMAGED;

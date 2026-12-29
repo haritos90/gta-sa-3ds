@@ -422,7 +422,7 @@ namespace rg_etc1
 #if defined(__3DS__)
                svcSleepThread(100000LL);
 #elif defined(_WIN32)
-               Sleep(0);
+               Sleep(1);
 #elif defined(__unix__) || defined(__APPLE__)
                sched_yield();
 #endif

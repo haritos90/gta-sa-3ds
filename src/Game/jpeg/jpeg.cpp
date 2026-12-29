@@ -557,7 +557,6 @@ void JPegCompressScreenToFile(RwCamera *pCamera, const char *pFilename) {
   bool completed =
       !g_jpegWriteFailed && cinfo.next_scanline == cinfo.image_height;
   if (completed)
-    if (cinfo.next_scanline == cinfo.image_height)
     jpeg_finish_compress(&cinfo);
   jpeg_destroy_compress(&cinfo);
   free(g_jpegBuffer);

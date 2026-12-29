@@ -390,6 +390,23 @@ bool FetchHttps(const char *startUrl, const char *accept, PortUpdateChunkSink si
     return false;
 }
 
+void FlushPendingBannerPreset()
+{
+#ifdef __3DS__
+    if (!stateInitialized)
+        return;
+    int syncPreset = -1;
+    LockState();
+    if (pendingBannerPreset >= 0) {
+        syncPreset = pendingBannerPreset;
+        pendingBannerPreset = -1;
+    }
+    UnlockState();
+    if (syncPreset >= 0)
+        SetBannerPreset(syncPreset);
+#endif
+}
+
 bool FinishCheckIfCancelledLocked(bool silentOffline)
 {
     if (!CheckCancelled(NULL))
@@ -457,6 +474,12 @@ void RunCheck(bool silentOffline)
     bool parsed = PortUpdateParseReleaseJson(sink.buffer, sink.size, &rel);
     free(sink.buffer);
     if (!parsed) {
+        LockState();
+        if (FinishCheckIfCancelledLocked(silentOffline)) {
+            UnlockState();
+            return;
+        }
+        UnlockState();
         PortDiagEvent("updater check failed", "invalid release json");
         SetState(silentOffline ? PORT_UPDATE_IDLE : PORT_UPDATE_ERROR,
                  silentOffline ? "" : PortLocGet("upd.status.invalid_meta"));
@@ -478,6 +501,12 @@ void RunCheck(bool silentOffline)
         return;
     }
     if (!rel.assetUrl[0]) {
+        LockState();
+        if (FinishCheckIfCancelledLocked(silentOffline)) {
+            UnlockState();
+            return;
+        }
+        UnlockState();
         PortDiagEvent("updater check failed", "no cia asset");
         SetState(silentOffline ? PORT_UPDATE_IDLE : PORT_UPDATE_ERROR,
                  silentOffline ? "" : PortLocGet("upd.status.no_cia"));
@@ -722,7 +751,7 @@ void RunInstall()
                 pendingBannerPreset = recordedBannerPreset;
                 recordedBannerPreset = -1;
             }
-            const bool cancelledLate = CheckCancelled(NULL) != 0;
+            const bool cancelledLate = CheckInstallCancelled(NULL) != 0;
             readyRestartAtMs = cancelledLate ? 0 : osGetTime();
             currentStatus.state = PORT_UPDATE_READY_RESTART;
             snprintf(currentStatus.detail, sizeof(currentStatus.detail), "%s",
@@ -1073,17 +1102,7 @@ extern "C" void PortUpdatePoll()
     if (!stateInitialized)
         return;
     ReapWorkerIfDone();
-#ifdef __3DS__
-    int syncPreset = -1;
-    LockState();
-    if (pendingBannerPreset >= 0) {
-        syncPreset = pendingBannerPreset;
-        pendingBannerPreset = -1;
-    }
-    UnlockState();
-    if (syncPreset >= 0)
-        SetBannerPreset(syncPreset);
-#endif
+    FlushPendingBannerPreset();
 }
 
 extern "C" void PortUpdateShutdown()
@@ -1093,6 +1112,7 @@ extern "C" void PortUpdateShutdown()
     CancelWorker(true);
     if (!__atomic_load_n(&workerRunning, __ATOMIC_ACQUIRE))
         ReleaseInstallAptLock();
+    FlushPendingBannerPreset();
 }
 
 // Cancel active updater work; wait for an in-flight package install to finish.
@@ -1100,13 +1120,20 @@ void PortUpdateSuspend()
 {
     if (!stateInitialized)
         return;
-    if (!workerThread && !__atomic_load_n(&workerRunning, __ATOMIC_ACQUIRE))
+    if (!workerThread && !__atomic_load_n(&workerRunning, __ATOMIC_ACQUIRE)) {
+#ifdef __3DS__
+        FlushPendingBannerPreset();
+#endif
         return;
+    }
     LockState();
     if (__atomic_load_n(&userCancelFlag, __ATOMIC_ACQUIRE) == 0)
         __atomic_store_n(&cancelFromSuspend, 1, __ATOMIC_RELEASE);
     UnlockState();
     CancelWorker(true);
+#ifdef __3DS__
+    FlushPendingBannerPreset();
+#endif
 }
 
 extern "C" void PortUpdateGetStatus(PortUpdateStatus *out)
@@ -1162,6 +1189,7 @@ extern "C" bool PortUpdateAutoRestartReady()
         return false;
 #endif
     ReapWorkerIfDone();
+    FlushPendingBannerPreset();
     LockState();
     const bool ready = currentStatus.state == PORT_UPDATE_READY_RESTART &&
                        PortUpdateAutoRestartElapsed(readyRestartAtMs, osGetTime(), AUTO_RESTART_DELAY_MS);
@@ -1171,6 +1199,7 @@ extern "C" bool PortUpdateAutoRestartReady()
 
 extern "C" void PortUpdateRequestRestart()
 {
+    FlushPendingBannerPreset();
     restartPending = true;
     PortUpdateWriteRestartSkipMarker(PortGameUserDirectory());
 }

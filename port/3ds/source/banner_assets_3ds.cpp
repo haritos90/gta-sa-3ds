@@ -171,6 +171,7 @@ static inline float ClampF(float v, float lo, float hi) {
 }
 
 static inline uint8_t FloatToU8(float v) {
+  if (!std::isfinite(v)) return 0u;
   int iv = static_cast<int>(v + 0.5f);
   if (iv < 0) return 0u;
   if (iv > 255) return 255u;
@@ -1594,11 +1595,13 @@ class TxdReader {
     memSize_ = size;
     RwChunk root;
     if (!ReadRwChunk(data, size, 0, &root) || root.type != kRwIdTexDictionary) {
+      Close();
       return false;
     }
     RwChunk hdr;
     if (!ReadRwChunk(data, root.payloadEnd, root.payloadStart, &hdr) ||
         hdr.type != kRwIdStruct) {
+      Close();
       return false;
     }
     size_t pos = hdr.payloadEnd;
