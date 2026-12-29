@@ -301,6 +301,12 @@ static void PortInvalidateLodTransitionSectors(CEntity *pLod,
     CRenderer::PortInvalidateVisCaches();
     return;
   }
+  CBaseModelInfo *pLodModel = CModelInfo::GetModelInfo(pLod->GetModelIndex());
+  if (!pLodModel || !pLodModel->HasColModel()) {
+    // LODs loaded before AddBuildingInstancesToWorld lack attached collision bounds.
+    CRenderer::PortInvalidateVisCaches();
+    return;
+  }
   CRect rect = pLod->GetBoundRect();
   if (rect.left < -WORLD_HALF_SIZE)
     rect.left = -WORLD_HALF_SIZE;
