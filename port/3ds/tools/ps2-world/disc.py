@@ -1,17 +1,106 @@
-"""Read-only access to the files of an ISO 9660 disc image and to IMG archives inside it."""
+"""Read-only access to PlayStation 2 ISO 9660 disc images and IMG archives."""
 
-import struct
+from dataclasses import dataclass
 from pathlib import Path
+import re
+import struct
+from typing import Optional
 
 DISC_SECTOR = 2048
 IMG_SECTOR = 2048
 IMG_MAGIC = b"VER2"
 IMG_ENTRY = struct.Struct("<IHH24s")
 DIRECTORY_FLAG = 2
+PAK_FILE_RECORD_SIZE = 52
+STRM_PAK_RECORD_SIZE = 16
+
+# Official GTA San Andreas PlayStation 2 disc serial numbers and regions.
+ACCEPTED_SERIALS = {
+    "SLUS-20946": "NTSC-U",
+    "SLES-52541": "PAL",
+    "SLES-52927": "PAL (Germany)",
+    "SLPM-65984": "NTSC-J",
+    "SLPM-66788": "NTSC-J",
+    "SLPM-55092": "NTSC-J",
+    "SLPM-55292": "NTSC-J",
+}
+
+# Disc serial and SYSTEM.CNF VER combinations already verified on this port.
+VERIFIED_RELEASES = frozenset({
+    ("SLUS-20946", "3.00"),
+    ("SLES-52541", "2.01"),
+})
+
+SERIAL_PATTERN = re.compile(r"^([A-Z]{4})[_-]?(\d{3})\.?(\d{2})$")
+
+# Core files required on a disc image for standalone conversion.
+REQUIRED_DISC_FILES = (
+    "STREAM.INI",
+    "ANIM/CUTS.IMG",
+    "ANIM/PED.IFP",
+    "AUDIO/CONFIG/BANKLKUP.DAT",
+    "AUDIO/CONFIG/BANKSLOT.DAT",
+    "AUDIO/CONFIG/EVENTVOL.DAT",
+    "AUDIO/CONFIG/PAKFILES.DAT",
+    "AUDIO/CONFIG/STRMPAKS.DAT",
+    "AUDIO/CONFIG/TRAKLKUP.DAT",
+    "DATA/DEFAULT.DAT",
+    "DATA/DEFAULT.IDE",
+    "DATA/GTA.DAT",
+    "DATA/HANDLING.CFG",
+    "DATA/PEDS.IDE",
+    "DATA/VEHICLES.IDE",
+    "DATA/PATHS/CARREC.IMG",
+    "DATA/SCRIPT/MAIN.SCM",
+    "DATA/SCRIPT/SCRIPT.IMG",
+    "MODELS/COLL/PEDS.COL",
+    "MODELS/COLL/WEAPONS.COL",
+    "MODELS/CUTSCENE.IMG",
+    "MODELS/EFFECTS.FXP",
+    "MODELS/EFFECTS.TXD",
+    "MODELS/FONTS.TXD",
+    "MODELS/FRONTEN1.TXD",
+    "MODELS/FRONTEN2.TXD",
+    "MODELS/GENERIC/VEHICLE.TXD",
+    "MODELS/GRASS/GRASS0_1.DFF",
+    "MODELS/GRASS/GRASS0_2.DFF",
+    "MODELS/GRASS/GRASS0_3.DFF",
+    "MODELS/GRASS/GRASS0_4.DFF",
+    "MODELS/GRASS/GRASS1_1.DFF",
+    "MODELS/GRASS/GRASS1_2.DFF",
+    "MODELS/GRASS/GRASS1_3.DFF",
+    "MODELS/GRASS/GRASS1_4.DFF",
+    "MODELS/GTA3.IMG",
+    "MODELS/GTA_INT.IMG",
+    "MODELS/HUD.TXD",
+    "MODELS/PARTICLE.TXD",
+    "MODELS/PLAYER.IMG",
+    "MODELS/PS2BTNS.TXD",
+    "TEXT/AMERICAN.GXT",
+)
+
+# File groups where at least one regional variant must exist on disc.
+REQUIRED_DISC_ALTERNATIVES = (
+    ("CUTSCENE.NM", "CUTSCENE.PM"),
+    ("MODELS/TXD/LOADSCS.TXD", "MODELS/TXD/LOADSUK.TXD"),
+)
 
 
 class DiscError(Exception):
     """The image or an archive in it does not have the expected structure."""
+
+
+@dataclass(frozen=True)
+class DiscInfo:
+    """Identification details parsed from a PlayStation 2 disc image."""
+
+    serial: str
+    version: str
+    boot_file: str
+    vmode: str = ""
+    region: str = ""
+    verified: bool = False
+    warning: Optional[str] = None
 
 
 class DiscImage:
@@ -19,31 +108,67 @@ class DiscImage:
 
     def __init__(self, path):
         self.path = Path(path)
+        self.size = self.path.stat().st_size
         self.file = self.path.open("rb")
-        self.file.seek(16 * DISC_SECTOR)
-        volume = self.file.read(DISC_SECTOR)
-        if len(volume) != DISC_SECTOR or volume[0] != 1 or volume[1:6] != b"CD001":
+        try:
+            self.file.seek(16 * DISC_SECTOR)
+            volume = self.file.read(DISC_SECTOR)
+            if len(volume) != DISC_SECTOR or volume[0] != 1 or volume[1:6] != b"CD001":
+                raise DiscError(f"{path} is not an ISO 9660 image")
+            volume_sectors = struct.unpack_from("<I", volume, 80)[0]
+            self.volume_size = volume_sectors * DISC_SECTOR
+            self.files = {}
+            self._walk(*struct.unpack_from("<I4xI", volume, 156 + 2), "", set())
+        except Exception:
             self.file.close()
-            raise DiscError(f"{path} is not an ISO 9660 image")
-        self.files = {}
-        self._walk(*struct.unpack_from("<I4xI", volume, 156 + 2), "")
+            raise
 
-    def _walk(self, sector, size, prefix):
-        self.file.seek(sector * DISC_SECTOR)
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc, tb):
+        self.close()
+
+    def _walk(self, sector, size, prefix, visited=None):
+        if visited is None:
+            visited = set()
+        label = prefix.rstrip("/") or "/"
+        if sector in visited:
+            raise DiscError(f"corrupt directory tree: cycle at directory {label} (sector {sector})")
+        visited.add(sector)
+        start_offset = sector * DISC_SECTOR
+        if start_offset + size > self.size:
+            raise DiscError(
+                f"image is truncated: directory {label} requires {start_offset + size} bytes, "
+                f"image is {self.size} bytes"
+            )
+        self.file.seek(start_offset)
         data = self.file.read(size)
+        if len(data) != size:
+            raise DiscError(f"image is truncated while reading directory {label}")
         offset = 0
         while offset < len(data):
             length = data[offset]
             if not length:
-                # Records do not cross sectors: the rest of this one is empty
+                # Directory records never span sectors, so advance to the next sector.
                 offset = (offset // DISC_SECTOR + 1) * DISC_SECTOR
                 continue
+            sector_end = (offset // DISC_SECTOR + 1) * DISC_SECTOR
+            if length < 34 or offset + length > len(data) or offset + length > sector_end:
+                raise DiscError(
+                    f"corrupt directory {label}: invalid record length {length} at offset {offset}"
+                )
+            name_len = data[offset + 32]
+            if 33 + name_len > length:
+                raise DiscError(
+                    f"corrupt directory {label}: name length {name_len} exceeds record length {length}"
+                )
             start, bytes_ = struct.unpack_from("<I4xI", data, offset + 2)
-            name = data[offset + 33 : offset + 33 + data[offset + 32]]
+            name = data[offset + 33 : offset + 33 + name_len]
             if name not in (b"\0", b"\1"):
                 path = prefix + name.decode("latin1").split(";")[0].rstrip(".").upper()
                 if data[offset + 25] & DIRECTORY_FLAG:
-                    self._walk(start, bytes_, path + "/")
+                    self._walk(start, bytes_, path + "/", visited)
                 else:
                     self.files[path] = (start * DISC_SECTOR, bytes_)
             offset += length
@@ -57,33 +182,226 @@ class DiscImage:
 
     def read(self, path):
         offset, size = self.span(path)
+        if offset + size > self.size:
+            raise DiscError(
+                f"image is truncated: {path} requires {offset + size} bytes, "
+                f"image is {self.size} bytes"
+            )
         self.file.seek(offset)
-        return self.file.read(size)
+        data = self.file.read(size)
+        if len(data) != size:
+            raise DiscError(f"image is truncated while reading {path}")
+        return data
 
     def close(self):
         self.file.close()
+
+
+def normalize_serial(boot_file):
+    """Normalize a PlayStation 2 boot executable name into XXXX-NNNNN form."""
+    basename = boot_file.rsplit("/", 1)[-1].upper()
+    match = SERIAL_PATTERN.match(basename)
+    if match:
+        return f"{match.group(1)}-{match.group(2)}{match.group(3)}"
+    return basename
+
+
+def parse_system_cnf(data):
+    """Parse BOOT2 path, normalized serial, VER, and VMODE from SYSTEM.CNF bytes."""
+    entries = {}
+    for line in data.decode("latin1").splitlines():
+        if "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        entries[key.strip().upper()] = value.strip()
+
+    boot_raw = entries.get("BOOT2", "")
+    if not boot_raw:
+        raise DiscError("not a PlayStation 2 disc image: SYSTEM.CNF has no BOOT2 entry")
+    boot_part = boot_raw.split(";", 1)[0].strip()
+    if ":" in boot_part:
+        boot_part = boot_part.split(":", 1)[1]
+    boot_file = boot_part.lstrip("\\/").replace("\\", "/").upper()
+    if not boot_file:
+        raise DiscError("not a PlayStation 2 disc image: SYSTEM.CNF has an empty BOOT2 entry")
+
+    serial = normalize_serial(boot_file)
+    version = entries.get("VER", "").strip()
+    vmode = entries.get("VMODE", "").strip().upper()
+    return boot_file, serial, version, vmode
+
+
+def _open_disc(image):
+    if isinstance(image, DiscImage):
+        return image, False
+    return DiscImage(image), True
+
+
+def identify_disc(image):
+    """Identify a PlayStation 2 disc image from SYSTEM.CNF without hashing file contents."""
+    source, should_close = _open_disc(image)
+    try:
+        if "SYSTEM.CNF" not in source.files:
+            raise DiscError("not a PlayStation 2 disc image: missing SYSTEM.CNF")
+        boot_file, serial, version, vmode = parse_system_cnf(source.read("SYSTEM.CNF"))
+        region = ACCEPTED_SERIALS.get(serial, "")
+        verified = (serial, version) in VERIFIED_RELEASES
+        warning = None
+        if serial in ACCEPTED_SERIALS and not verified:
+            ver_label = f"VER {version}" if version else "unknown version"
+            warning = (
+                f"unverified GTA San Andreas release {serial} ({ver_label}); "
+                f"conversion will proceed, but this release has not been verified on this port"
+            )
+        return DiscInfo(
+            serial=serial,
+            version=version,
+            boot_file=boot_file,
+            vmode=vmode,
+            region=region,
+            verified=verified,
+            warning=warning,
+        )
+    finally:
+        if should_close:
+            source.close()
+
+
+def _parse_audio_pack_names(raw_bytes, record_size, label):
+    """Extract upper-case base audio pack names from PAKFILES.DAT or STRMPAKS.DAT."""
+    if not raw_bytes or len(raw_bytes) % record_size != 0:
+        raise DiscError(f"incomplete disc image: {label} has invalid size {len(raw_bytes)}")
+    names = []
+    for offset in range(0, len(raw_bytes), record_size):
+        raw_name = raw_bytes[offset : offset + 9].split(b"\x00", 1)[0].decode("latin1").strip().upper()
+        if raw_name.endswith("01.PAK"):
+            raw_name = raw_name[:-6]
+        elif raw_name.endswith(".PAK"):
+            raw_name = raw_name[:-4]
+        if not raw_name:
+            raise DiscError(f"incomplete disc image: empty pack entry in {label}")
+        names.append(raw_name)
+    return names
+
+
+def validate_disc(image, required_files=None, required_alternatives=None):
+    """Verify serial acceptance, full image bounds, and standalone required disc files."""
+    source, should_close = _open_disc(image)
+    try:
+        info = identify_disc(source)
+        if info.serial not in ACCEPTED_SERIALS:
+            raise DiscError(
+                f"not a GTA San Andreas PS2 disc image: found {info.serial} ({info.boot_file})"
+            )
+
+        # Reject images cut short before the declared volume size or any file extent.
+        for path, (offset, size) in sorted(source.files.items()):
+            if offset + size > source.size:
+                raise DiscError(
+                    f"image is truncated: {path} ends at byte {offset + size}, "
+                    f"but image size is {source.size} bytes"
+                )
+        if source.volume_size and source.volume_size > source.size:
+            raise DiscError(
+                f"image is truncated: volume header declares {source.volume_size} bytes, "
+                f"but image size is {source.size} bytes"
+            )
+
+        expected_files = REQUIRED_DISC_FILES if required_files is None else required_files
+        expected_alts = (
+            REQUIRED_DISC_ALTERNATIVES if required_alternatives is None else required_alternatives
+        )
+
+        missing = []
+        if info.boot_file not in source.files:
+            missing.append(info.boot_file)
+        for path in expected_files:
+            if path.upper() not in source.files:
+                missing.append(path)
+        for group in expected_alts:
+            if not any(candidate.upper() in source.files for candidate in group):
+                missing.append(" or ".join(group))
+
+        if required_files is None:
+            if "AUDIO/CONFIG/PAKFILES.DAT" in source.files:
+                sfx_names = _parse_audio_pack_names(
+                    source.read("AUDIO/CONFIG/PAKFILES.DAT"),
+                    PAK_FILE_RECORD_SIZE,
+                    "AUDIO/CONFIG/PAKFILES.DAT",
+                )
+                for name in sfx_names:
+                    pak_path = f"AUDIO/SFX/{name}01.PAK"
+                    if pak_path not in source.files:
+                        missing.append(pak_path)
+            if "AUDIO/CONFIG/STRMPAKS.DAT" in source.files:
+                strm_names = _parse_audio_pack_names(
+                    source.read("AUDIO/CONFIG/STRMPAKS.DAT"),
+                    STRM_PAK_RECORD_SIZE,
+                    "AUDIO/CONFIG/STRMPAKS.DAT",
+                )
+                for name in strm_names:
+                    pak_path = f"AUDIO/STREAMS/{name}.PAK"
+                    if pak_path not in source.files:
+                        missing.append(pak_path)
+
+        if missing:
+            raise DiscError(f"incomplete disc image: missing {', '.join(missing)}")
+        return info
+    finally:
+        if should_close:
+            source.close()
 
 
 class Archive:
     """The entries of an IMG archive that starts at an offset of a file."""
 
     def __init__(self, path, offset=0):
-        self.file = Path(path).open("rb")
-        self.offset = offset
-        self.file.seek(offset)
-        magic, count = struct.unpack("<4sI", self.file.read(8))
-        if magic != IMG_MAGIC:
+        self.path = Path(path)
+        self.size = self.path.stat().st_size
+        self.file = self.path.open("rb")
+        try:
+            self.offset = offset
+            if offset < 0 or offset + 8 > self.size:
+                raise DiscError(f"truncated archive header at {offset} of {path}")
+            self.file.seek(offset)
+            header = self.file.read(8)
+            if len(header) != 8:
+                raise DiscError(f"truncated archive header at {offset} of {path}")
+            magic, count = struct.unpack("<4sI", header)
+            if magic != IMG_MAGIC:
+                raise DiscError(f"no archive at {offset} of {path}")
+            dir_bytes = count * IMG_ENTRY.size
+            if offset + 8 + dir_bytes > self.size:
+                raise DiscError(
+                    f"truncated archive directory at {offset} of {path}: "
+                    f"requires {offset + 8 + dir_bytes} bytes, file is {self.size} bytes"
+                )
+            directory = self.file.read(dir_bytes)
+            if len(directory) != dir_bytes:
+                raise DiscError(f"truncated archive directory at {offset} of {path}")
+            self.entries = []
+            for sector, sectors, _, name in IMG_ENTRY.iter_unpack(directory):
+                self.entries.append((name.split(b"\0")[0].decode("latin1"), sector, sectors))
+        except Exception:
             self.file.close()
-            raise DiscError(f"no archive at {offset} of {path}")
-        directory = self.file.read(count * IMG_ENTRY.size)
-        self.entries = []
-        for sector, sectors, _, name in IMG_ENTRY.iter_unpack(directory):
-            self.entries.append((name.split(b"\0")[0].decode("latin1"), sector, sectors))
+            raise
 
     def read(self, entry):
-        _, sector, sectors = entry
-        self.file.seek(self.offset + sector * IMG_SECTOR)
-        return self.file.read(sectors * IMG_SECTOR)
+        name, sector, sectors = entry
+        expected = sectors * IMG_SECTOR
+        start = self.offset + sector * IMG_SECTOR
+        if start + expected > self.size:
+            raise DiscError(
+                f"archive entry {name} is truncated: requires {start + expected} bytes, "
+                f"file is {self.size} bytes"
+            )
+        self.file.seek(start)
+        data = self.file.read(expected)
+        if len(data) != expected:
+            raise DiscError(
+                f"archive entry {name} is truncated: read {len(data)} of {expected} bytes"
+            )
+        return data
 
     def close(self):
         self.file.close()
@@ -94,10 +412,14 @@ class ArchiveWriter:
 
     def __init__(self, path, count):
         self.file = Path(path).open("wb")
-        self.count = count
-        self.directory = []
-        self.sector = (8 + count * IMG_ENTRY.size + IMG_SECTOR - 1) // IMG_SECTOR
-        self.file.write(bytes(self.sector * IMG_SECTOR))
+        try:
+            self.count = count
+            self.directory = []
+            self.sector = (8 + count * IMG_ENTRY.size + IMG_SECTOR - 1) // IMG_SECTOR
+            self.file.write(bytes(self.sector * IMG_SECTOR))
+        except Exception:
+            self.file.close()
+            raise
 
     def add(self, name, data):
         sectors = (len(data) + IMG_SECTOR - 1) // IMG_SECTOR
@@ -112,8 +434,10 @@ class ArchiveWriter:
         self.sector += sectors
 
     def close(self):
-        if len(self.directory) != self.count:
-            raise DiscError(f"{len(self.directory)} entries written, {self.count} announced")
-        self.file.seek(0)
-        self.file.write(struct.pack("<4sI", IMG_MAGIC, self.count) + b"".join(self.directory))
-        self.file.close()
+        try:
+            if len(self.directory) != self.count:
+                raise DiscError(f"{len(self.directory)} entries written, {self.count} announced")
+            self.file.seek(0)
+            self.file.write(struct.pack("<4sI", IMG_MAGIC, self.count) + b"".join(self.directory))
+        finally:
+            self.file.close()

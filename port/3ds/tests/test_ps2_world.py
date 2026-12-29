@@ -319,9 +319,97 @@ class DiscTest(unittest.TestCase):
             writer.add("a.dff", b"1")
             with self.assertRaises(disc.DiscError):
                 writer.close()
+            self.assertTrue(writer.file.closed)
             with self.assertRaises(disc.DiscError):
                 writer.add("a" * 24, b"1")
-            writer.file.close()
+
+    def test_disc_image_rejects_corrupt_directory_records_and_cycles(self):
+        with tempfile.TemporaryDirectory() as folder:
+            base = bytearray(disc_image({"TOP.TXT": b"hello"}))
+            root_off = 17 * SECTOR
+
+            # Record length below ISO 9660 minimum (34 bytes).
+            short_rec = bytearray(base)
+            short_rec[root_off] = 20
+            path = Path(folder) / "short_rec.iso"
+            path.write_bytes(bytes(short_rec))
+            with self.assertRaises(disc.DiscError):
+                disc.DiscImage(path)
+
+            # Record crossing a 2048-byte sector boundary inside a two-sector directory.
+            two_sec_base = bytearray(base)
+            # Extend image by one sector and point root directory to two sectors at sector 17.
+            struct.pack_into("<I", two_sec_base, 16 * SECTOR + 156 + 10, 2 * SECTOR)
+            two_sec_base.extend(bytes(SECTOR))
+            pad_rec = bytearray(200)
+            pad_rec[0] = 200
+            pad_rec[32] = 1
+            pad_rec[33] = 0
+            cross_rec = bytearray(60)
+            cross_rec[0] = 60
+            cross_rec[32] = 1
+            cross_rec[33] = 0
+            two_sec_base[root_off : root_off + 2000] = bytes(pad_rec) * 10
+            two_sec_base[root_off + 2000 : root_off + 2060] = bytes(cross_rec)
+            path = Path(folder) / "cross_sec.iso"
+            path.write_bytes(bytes(two_sec_base))
+            with self.assertRaises(disc.DiscError):
+                disc.DiscImage(path)
+
+            # Record extending past directory byte size within the same sector.
+            over_len = bytearray(base)
+            struct.pack_into("<I", over_len, 16 * SECTOR + 156 + 10, 50)
+            over_len[root_off] = 60
+            path = Path(folder) / "over_len.iso"
+            path.write_bytes(bytes(over_len))
+            with self.assertRaises(disc.DiscError):
+                disc.DiscImage(path)
+
+            # Record whose file identifier length exceeds the record length.
+            bad_name = bytearray(base)
+            bad_name[root_off + 32] = 20
+            path = Path(folder) / "bad_name.iso"
+            path.write_bytes(bytes(bad_name))
+            with self.assertRaises(disc.DiscError):
+                disc.DiscImage(path)
+
+            # Directory cycle where a subdirectory points back to the root sector.
+            cyclic = bytearray(base)
+            recs = (
+                disc_record(b"\0", 17, SECTOR, True)
+                + disc_record(b"\1", 17, SECTOR, True)
+                + disc_record(b"LOOP", 17, SECTOR, True)
+            )
+            cyclic[root_off : root_off + SECTOR] = recs.ljust(SECTOR, b"\0")
+            path = Path(folder) / "cycle.iso"
+            path.write_bytes(bytes(cyclic))
+            with self.assertRaises(disc.DiscError):
+                disc.DiscImage(path)
+
+    def test_archive_rejects_truncated_header_directory_and_entry(self):
+        with tempfile.TemporaryDirectory() as folder:
+            # Header shorter than 8 bytes.
+            short_hdr = Path(folder) / "short_hdr.img"
+            short_hdr.write_bytes(b"VER2\x01")
+            with self.assertRaises(disc.DiscError):
+                disc.Archive(short_hdr)
+
+            # Directory declares more entries than the file can hold.
+            short_dir = Path(folder) / "short_dir.img"
+            short_dir.write_bytes(struct.pack("<4sI", disc.IMG_MAGIC, 10) + bytes(16))
+            with self.assertRaises(disc.DiscError):
+                disc.Archive(short_dir)
+
+            # Entry payload truncated past EOF.
+            full = archive([("a.dff", b"x" * 4096)])
+            trunc_entry = Path(folder) / "trunc_entry.img"
+            trunc_entry.write_bytes(full[:-512])
+            source = disc.Archive(trunc_entry)
+            try:
+                with self.assertRaises(disc.DiscError):
+                    source.read(source.entries[0])
+            finally:
+                source.close()
 
 
 class TextureTest(unittest.TestCase):
