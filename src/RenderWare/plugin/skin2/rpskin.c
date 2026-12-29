@@ -98,7 +98,7 @@ static RwBool SkinFindNumUsedBones(RpSkin *skin, RwUInt32 *indices,
 
         /* a vertex's matrix index packs its four bone indices a byte each */
         index = (indices[i] >> (j * 8)) & 0xFF;
-        if (numBones > 0 && index >= numBones)
+        if (index >= numBones)
           return FALSE;
         newBone = TRUE;
 
@@ -195,6 +195,7 @@ static RpSkin *SkinCreate(RwUInt32 numVertices, RwUInt32 numBones,
                           RwMatrixWeights *vertexWeights,
                           RwUInt32 *vertexIndices, RwMatrix *inverseMatrices) {
   RwUInt8 usedBoneList[rpSKINMAXBONES];
+  RwUInt8 *usedBones = NULL;
   RpSkin *skin;
 
   skin = (RpSkin *)RwFreeListAlloc(_rpSkinGlobals.freeList,
@@ -213,10 +214,11 @@ static RpSkin *SkinCreate(RwUInt32 numVertices, RwUInt32 numBones,
       RwFreeListFree(_rpSkinGlobals.freeList, skin);
       return NULL;
     }
+    usedBones = usedBoneList;
   }
 
   if (!SkinCreateSkinData(skin, numBones, numBonesUsed, numVertices,
-                          usedBoneList, vertexWeights, vertexIndices,
+                          usedBones, vertexWeights, vertexIndices,
                           inverseMatrices)) {
     RwFreeListFree(_rpSkinGlobals.freeList, skin);
     return NULL;
@@ -503,7 +505,7 @@ static RwStream *SkinGeometryWrite(RwStream *stream, RwInt32 binaryLength,
 static RwStream *SkinGeometryReadPS2(RwStream *stream, RwInt32 binaryLength,
                                      RpGeometry *geometry) {
   RwUInt32 size, version, platform = 0, skinInfo = 0;
-  RwUInt32 numBones, numUsedBones, maxWeights, numVertices;
+  RwUInt32 numBones, numUsedBones, maxWeights, numVertices, remaining;
   RwUInt32 platformData[4];
   RwUInt64 neededBytes;
   RwMatrixWeights *weights;
@@ -511,17 +513,19 @@ static RwStream *SkinGeometryReadPS2(RwStream *stream, RwInt32 binaryLength,
   RpSkin *skin;
 
   memset(platformData, 0, sizeof(platformData));
-  if (!RwStreamFindChunk(stream, rwID_STRUCT, &size, &version) ||
+  if (binaryLength < 0 ||
+      !RwStreamFindChunk(stream, rwID_STRUCT, &size, &version) ||
       size < 2 * sizeof(RwUInt32) ||
+      (RwUInt64)size + rwCHUNKHEADERSIZE > (RwUInt64)(RwUInt32)binaryLength ||
       RwStreamRead(stream, &platform, sizeof(platform)) != sizeof(platform) ||
       RwStreamRead(stream, &skinInfo, sizeof(skinInfo)) != sizeof(skinInfo))
     return NULL;
   RwMemNative32(&platform, sizeof(platform));
   RwMemNative32(&skinInfo, sizeof(skinInfo));
 
+  remaining = size - 2 * sizeof(RwUInt32);
   if (platform != rwPLATFORM_SKY2 ||
       !_rpSkyGeometryTakeSkinWeights(geometry, &weights, &indices)) {
-    RwUInt32 remaining = size - 2 * sizeof(RwUInt32);
     if (stream->type == rwSTREAMMEMORY &&
         (stream->Type.memory.position > stream->Type.memory.nSize ||
          remaining > stream->Type.memory.nSize - stream->Type.memory.position))
@@ -534,8 +538,8 @@ static RwStream *SkinGeometryReadPS2(RwStream *stream, RwInt32 binaryLength,
   maxWeights = (skinInfo >> 16) & 0xFF;
   numVertices = RpGeometryGetNumVertices(geometry);
   neededBytes = (RwUInt64)numUsedBones + (RwUInt64)sizeof(RwMatrix) * numBones +
-                (RwUInt64)sizeof(platformData);
-  if (neededBytes > (RwUInt64)(size - 2 * sizeof(RwUInt32)) ||
+                (RwUInt64)sizeof(platformData) + (RwUInt64)sizeof(RwInt32) * 3;
+  if (neededBytes > (RwUInt64)remaining ||
       (stream->type == rwSTREAMMEMORY &&
        (stream->Type.memory.position > stream->Type.memory.nSize ||
         neededBytes > (RwUInt64)(stream->Type.memory.nSize -
@@ -569,10 +573,15 @@ static RwStream *SkinGeometryReadPS2(RwStream *stream, RwInt32 binaryLength,
   RwMemFloat32ToReal(skin->boneData.invBoneToSkinMat,
                      sizeof(RwMatrix) * numBones);
   RwMemNative32(platformData, sizeof(platformData));
-  if (!_rpSkinSplitDataStreamRead(stream, skin)) {
-    RwFree(indices);
-    RpSkinDestroy(skin);
-    return NULL;
+  {
+    RwUInt32 splitMaxBytes =
+        remaining - (numUsedBones + (RwUInt32)(sizeof(RwMatrix) * numBones) +
+                     (RwUInt32)sizeof(platformData));
+    if (!_rpSkinSplitDataStreamReadBounded(stream, skin, splitMaxBytes)) {
+      RwFree(indices);
+      RpSkinDestroy(skin);
+      return NULL;
+    }
   }
   skin->vertexMaps.maxWeights = maxWeights ? maxWeights : rpSKINMAXWEIGHTS;
 
@@ -600,6 +609,9 @@ static RwStream *SkinGeometryRead(RwStream *stream, RwInt32 binaryLength,
                                   void *object, RwInt32 offsetInObject,
                                   RwInt32 sizeInObject) {
   RpGeometry *geometry;
+
+  if (binaryLength < 0)
+    return NULL;
 
   geometry = (RpGeometry *)object;
 
@@ -729,9 +741,16 @@ static RwStream *SkinGeometryRead(RwStream *stream, RwInt32 binaryLength,
       RwMemNative32(skin->boneData.invBoneToSkinMat, matBytes);
       RwMemFloat32ToReal(skin->boneData.invBoneToSkinMat, matBytes);
 
-      if (!_rpSkinSplitDataStreamRead(stream, skin)) {
-        RpSkinDestroy(skin);
-        return NULL;
+      {
+        RwUInt32 consumed = (RwUInt32)sizeof(RwUInt32) + numUsedBones +
+                            (RwUInt32)sizeof(RwUInt32) * numVertices +
+                            (RwUInt32)sizeof(RwMatrixWeights) * numVertices +
+                            matBytes;
+        if (!_rpSkinSplitDataStreamReadBounded(
+                stream, skin, (RwUInt32)binaryLength - consumed)) {
+          RpSkinDestroy(skin);
+          return NULL;
+        }
       }
     }
 
@@ -751,6 +770,9 @@ static RwStream *SkinAtomicRead(RwStream *stream, RwInt32 binaryLength,
   RpGeometry *geometry;
   RpSkin *skin;
   RwStream *success;
+
+  if (binaryLength < 0)
+    return NULL;
 
   atomic = (RpAtomic *)object;
   geometry = RpAtomicGetGeometry(atomic);
@@ -844,7 +866,12 @@ static RwStream *SkinAtomicRead(RwStream *stream, RwInt32 binaryLength,
 
     RpSkinGeometrySetSkin(geometry, skin);
   } else {
-    success = RwStreamSkip(stream, sizeInObject);
+    if (stream->type == rwSTREAMMEMORY &&
+        (stream->Type.memory.position > stream->Type.memory.nSize ||
+         (RwUInt32)binaryLength >
+             stream->Type.memory.nSize - stream->Type.memory.position))
+      return NULL;
+    success = RwStreamSkip(stream, (RwUInt32)binaryLength);
     if (!success)
       return NULL;
   }

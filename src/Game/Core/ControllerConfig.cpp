@@ -1523,15 +1523,9 @@ void CControllerConfigManager::
 
 #ifdef PLATFORM_3DS
 static bool HasAnyNonZeroByte(const void *pData, size_t size) {
-  const uint32 *pWords = (const uint32 *)pData;
-  const size_t wordCount = size / sizeof(uint32);
-  for (size_t i = 0; i < wordCount; i++) {
-    if (pWords[i] != 0u)
-      return true;
-  }
-  const uint8 *pTail = (const uint8 *)(pWords + wordCount);
-  for (size_t i = wordCount * sizeof(uint32); i < size; i++) {
-    if (pTail[i - wordCount * sizeof(uint32)] != 0u)
+  const unsigned char *pBytes = (const unsigned char *)pData;
+  for (size_t i = 0; i < size; i++) {
+    if (pBytes[i] != 0u)
       return true;
   }
   return false;

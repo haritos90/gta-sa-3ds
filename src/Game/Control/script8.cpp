@@ -56,6 +56,9 @@
 #include "onsctime.h"
 #include "pathfind.h"
 #include "record.h"
+#ifdef PLATFORM_3DS
+#include "mission_retry_3ds.h"
+#endif
 #include <string.h>
 // Maths.h's DEGTORAD and RADTODEG: libGTASA's rows 3767:42, 5558:20 and 5568:21
 // (DEGTORAD) and 1542:14 and 4921:17 (RADTODEG) put the multiply and the divide
@@ -244,6 +247,9 @@ Int8 CRunningScript::ProcessCommands1400To1499(Int32 CurrCommand) {
                           CStats::GetStatValue(KILLS_SINCE_LAST_CHECKPOINT));
     CStats::SetStatValue(KILLS_SINCE_LAST_CHECKPOINT, 0.0f);
     CTheScripts::LastMissionPassedTime = CTimer::GetTimeInMilliseconds();
+#ifdef PLATFORM_3DS
+    PortMissionRetryOnMissionPassed();
+#endif
     return 0;
   case COMMAND_IS_PLAYER_IN_SHORTCUT_TAXI:
     CollectParameters(1);

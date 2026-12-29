@@ -111,8 +111,7 @@ static inline size_t PortMsgClampOpenTilde(const char *buf, size_t len,
   }
   const size_t cut = inToken ? lastTilde : len;
   // Drop a trailing ~k~ prefix so splitting ~k~~ACTION~ leaves no L1 glyph.
-  const bool tailStartsWithTilde =
-      inToken || nextByte == '~' || (nextByte < 0 && hasClosingTilde);
+  const bool tailStartsWithTilde = inToken || nextByte == '~';
   if (tailStartsWithTilde && cut >= 3 && buf[cut - 3] == '~' &&
       (buf[cut - 2] == 'k' || buf[cut - 2] == 'K') && buf[cut - 1] == '~')
     return cut - 3;

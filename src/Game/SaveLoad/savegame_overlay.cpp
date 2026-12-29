@@ -1600,6 +1600,8 @@ bool CGarages::Save() {
         aGarages[Garage].GetState() != CGarage::GSTATE_CLOSED) {
       SaveGarage.State = CGarage::GSTATE_CLOSED;
       SaveGarage.Openness = 0.0f;
+      if (SaveGarage.Flags.bRotatyDoor)
+        SaveGarage.Flags.bShouldDoorsHaveCollision = true;
     }
 #endif
     CGenericGameStorage::SaveDataToWorkBuffer(&SaveGarage, sizeof(SaveGarage));
@@ -2984,13 +2986,32 @@ bool CPlayerInfo::Load() {
 }
 
 bool CStats::Save() {
-  // bank the kills since the last checkpoint
-  IncrementStat(TOTAL_LEGITIMATE_KILLS,
-                GetStatValue(KILLS_SINCE_LAST_CHECKPOINT));
-  SetStatValue(KILLS_SINCE_LAST_CHECKPOINT, 0.0f);
-  CGenericGameStorage::SaveDataToWorkBuffer(StatTypesFloat,
-                                            sizeof(StatTypesFloat));
-  CGenericGameStorage::SaveDataToWorkBuffer(StatTypesInt, sizeof(StatTypesInt));
+#ifdef PLATFORM_3DS
+  if (CGenericGameStorage::IsSavingMissionRetry()) {
+    // Bank checkpoint kills in a scratch copy so live stats and messages stay
+    // untouched.
+    Int32 savedInts[MAX_INT_STATS];
+    memcpy(savedInts, StatTypesInt, sizeof(savedInts));
+    const Int32 killsIdx = KILLS_SINCE_LAST_CHECKPOINT - FIRST_INT_STAT;
+    const Int32 totalIdx = TOTAL_LEGITIMATE_KILLS - FIRST_INT_STAT;
+    if (savedInts[killsIdx] > 0)
+      savedInts[totalIdx] += (Int16)(float)savedInts[killsIdx];
+    savedInts[killsIdx] = 0;
+    CGenericGameStorage::SaveDataToWorkBuffer(StatTypesFloat,
+                                              sizeof(StatTypesFloat));
+    CGenericGameStorage::SaveDataToWorkBuffer(savedInts, sizeof(savedInts));
+  } else
+#endif
+  {
+    // bank the kills since the last checkpoint
+    IncrementStat(TOTAL_LEGITIMATE_KILLS,
+                  GetStatValue(KILLS_SINCE_LAST_CHECKPOINT));
+    SetStatValue(KILLS_SINCE_LAST_CHECKPOINT, 0.0f);
+    CGenericGameStorage::SaveDataToWorkBuffer(StatTypesFloat,
+                                              sizeof(StatTypesFloat));
+    CGenericGameStorage::SaveDataToWorkBuffer(StatTypesInt,
+                                              sizeof(StatTypesInt));
+  }
   CGenericGameStorage::SaveDataToWorkBuffer(PedsKilledOfThisType,
                                             sizeof(PedsKilledOfThisType));
   CGenericGameStorage::SaveDataToWorkBuffer(LastMissionPassedName,

@@ -1538,6 +1538,7 @@ void PortGeoCacheShutdown()
         hasActiveFrame = false;
     }
 
+    bool workerStopped = true;
 #ifdef __3DS__
     if (workerThread) {
         LightLock_Lock(&queueLock);
@@ -1551,11 +1552,14 @@ void PortGeoCacheShutdown()
                 PortMemoryWorkerStackFree(WORKER_STACK_BYTES);
                 workerStackReserved = false;
             }
+        } else {
+            workerStopped = false;
         }
     }
 #endif
 
-    ReleaseBuffers();
+    if (workerStopped)
+        ReleaseBuffers();
 
     __atomic_store_n(&cacheReady, false, __ATOMIC_RELEASE);
 #ifdef __3DS__
@@ -1572,7 +1576,7 @@ void PortGeoCacheShutdown()
     if (syncReady)
         LightLock_Lock(&cacheFileLock);
 #endif
-    if (cacheFile) {
+    if (workerStopped && cacheFile) {
         fflush(cacheFile);
         fsync(fileno(cacheFile));
         fclose(cacheFile);
@@ -1582,9 +1586,11 @@ void PortGeoCacheShutdown()
     if (syncReady)
         LightLock_Unlock(&cacheFileLock);
 #endif
-    sharedFileHandle = false;
-    if (cacheInit)
-        GeoCache::Release(&geoCache);
+    if (workerStopped) {
+        sharedFileHandle = false;
+        if (cacheInit)
+            GeoCache::Release(&geoCache);
+    }
 
 #if defined(__3DS__) && defined(GTASA_3DS_RUN_REPORTS)
     ReportStats(false);
@@ -1665,15 +1671,19 @@ struct AlphaOverride {
 
 AlphaOverride alphaOverrides[MAX_ALPHA_OVERRIDE_DEPTH];
 int alphaOverrideDepth;
+int alphaOverrideOverflow;
 
 }  // namespace
 
 void PortGeoCachePushAlphaOverride(const void *geometry, uint32_t geometryFlags, const uint8_t *materialAlphas,
                                    int32_t materialCount)
 {
-    if (!geometry || alphaOverrideDepth >= MAX_ALPHA_OVERRIDE_DEPTH) {
-        if (alphaOverrideDepth < MAX_ALPHA_OVERRIDE_DEPTH)
-            memset(&alphaOverrides[alphaOverrideDepth++], 0, sizeof(AlphaOverride));
+    if (alphaOverrideDepth >= MAX_ALPHA_OVERRIDE_DEPTH) {
+        alphaOverrideOverflow++;
+        return;
+    }
+    if (!geometry) {
+        memset(&alphaOverrides[alphaOverrideDepth++], 0, sizeof(AlphaOverride));
         return;
     }
     AlphaOverride &slot = alphaOverrides[alphaOverrideDepth++];
@@ -1687,9 +1697,12 @@ void PortGeoCachePushAlphaOverride(const void *geometry, uint32_t geometryFlags,
 
 void PortGeoCachePushFadeAlpha(const void *geometry, uint32_t geometryFlags, uint8_t fadeAlpha)
 {
-    if (!geometry || alphaOverrideDepth >= MAX_ALPHA_OVERRIDE_DEPTH) {
-        if (alphaOverrideDepth < MAX_ALPHA_OVERRIDE_DEPTH)
-            memset(&alphaOverrides[alphaOverrideDepth++], 0, sizeof(AlphaOverride));
+    if (alphaOverrideDepth >= MAX_ALPHA_OVERRIDE_DEPTH) {
+        alphaOverrideOverflow++;
+        return;
+    }
+    if (!geometry) {
+        memset(&alphaOverrides[alphaOverrideDepth++], 0, sizeof(AlphaOverride));
         return;
     }
     AlphaOverride &slot = alphaOverrides[alphaOverrideDepth++];
@@ -1703,13 +1716,17 @@ void PortGeoCachePushFadeAlpha(const void *geometry, uint32_t geometryFlags, uin
 
 void PortGeoCachePopAlphaOverride()
 {
+    if (alphaOverrideOverflow > 0) {
+        alphaOverrideOverflow--;
+        return;
+    }
     if (alphaOverrideDepth > 0)
         alphaOverrideDepth--;
 }
 
 bool PortGeoCacheHasAlphaOverride(const void *geometry)
 {
-    if (!geometry || alphaOverrideDepth <= 0)
+    if (!geometry || alphaOverrideDepth <= 0 || alphaOverrideOverflow > 0)
         return false;
     return alphaOverrides[alphaOverrideDepth - 1].geometry == geometry;
 }

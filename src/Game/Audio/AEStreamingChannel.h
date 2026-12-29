@@ -66,6 +66,11 @@ class CAEStreamingChannel : public CAEAudioChannel {
   long m_lWaitingTime; // mixed but not yet played at the last update of the
                        // play time
   long m_lHeardTime;   // the last one GetHeardTime gave
+  bool m_bSwitching;
+  bool m_bSwitchWasPaused;
+  bool m_bPendingUnpause;
+  bool m_bHasPendingFreqScale;
+  float m_fPendingFreqScale;
 #endif
   // 0x60090: InitialiseSilence's looping silent buffer, not in Android
   // (libGTASA's DWARF has a bool m_isSmallStream between m_timeLastUpdate and
@@ -117,6 +122,12 @@ public:
 private:
   void LockState();
   void UnlockState();
+  void ClearPendingStartLocked();
+#ifdef PLATFORM_3DS
+  bool IsPausedDuringSwitchLocked() const;
+#endif
+  int PrepareStreamInternal(CAEStreamingDecoder *stream, Int8 SoundFlags,
+                            bool bNeedStop, bool bFinalizeSwitch);
   long UpdatePlayTimeLocked();
   unsigned long FillBuffer(void *pBuf, unsigned long dwSize);
   bool InitialiseEQLocked();

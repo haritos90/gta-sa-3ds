@@ -360,7 +360,8 @@ bool CGenericGameStorage::SaveMissionRetrySnapshot(
     PortMissionRetryFillHeader(&header, meta, ms_FilePos, payloadCrc);
     if (CFileMgr::Seek(ms_FileHandle, 0, SEEK_SET) != 0 ||
         CFileMgr::Write(ms_FileHandle, (char *)&header, sizeof(header)) !=
-            (int32)sizeof(header)) {
+            (int32)sizeof(header) ||
+        CFileMgr::GetErrorReadWrite(ms_FileHandle)) {
       ms_bFailed = true;
       ok = false;
     }
@@ -1297,7 +1298,8 @@ bool CGenericGameStorage::CloseFile() {
   s_pRetryWriteCrc = nullptr;
   if (wasWriting) {
     FILE *fp = (FILE *)((u_native)file << 1);
-    if (!ms_bFailed && !ferror(fp)) {
+    const bool hadError = ms_bFailed || ferror(fp);
+    if (!hadError) {
       // Flush stdio buffers and sync SD storage while the write descriptor is
       // open.
       bool flushOk = fflush(fp) == 0;
@@ -1305,6 +1307,8 @@ bool CGenericGameStorage::CloseFile() {
       bool closeOk = CFileMgr::CloseFile(file) == 0;
       return flushOk && syncOk && closeOk;
     }
+    CFileMgr::CloseFile(file);
+    return false;
   }
 #endif
 

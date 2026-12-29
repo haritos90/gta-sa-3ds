@@ -374,7 +374,10 @@ void CAEBankLoader::CalculateBankSlotAddresses() {
 
   for (int i = 0; i < m_nBankSlotCount; i++) {
     m_pBankSlotData[i].SRAMAddress = Address;
-    Address += m_pBankSlotData[i].NumBytes;
+    if (m_pBankSlotData[i].NumBytes > 0xffffffffu - Address)
+      Address = 0xffffffffu;
+    else
+      Address += m_pBankSlotData[i].NumBytes;
   }
 }
 
@@ -505,13 +508,23 @@ char *CAEBankLoader::GetBankSlotBuffer(UInt16 BankSlotID, UInt32 *pNumBytes) {
   if (!m_bInitialised)
     return nullptr;
 
-  if (BankSlotID >= m_nBankSlotCount) {
-    *pNumBytes = 0;
+  if (BankSlotID >= m_nBankSlotCount || !m_pBankSlotData || !m_pBankBuffer) {
+    if (pNumBytes)
+      *pNumBytes = 0;
     return nullptr;
   }
 
-  *pNumBytes = m_pBankSlotData[BankSlotID].NumBytes;
-  return m_pBankSlotData[BankSlotID].SRAMAddress + m_pBankBuffer;
+  const tBankSlot &slot = m_pBankSlotData[BankSlotID];
+  if (slot.SRAMAddress > m_nBankBufferSize ||
+      slot.NumBytes > m_nBankBufferSize - slot.SRAMAddress) {
+    if (pNumBytes)
+      *pNumBytes = 0;
+    return nullptr;
+  }
+
+  if (pNumBytes)
+    *pNumBytes = slot.NumBytes;
+  return slot.SRAMAddress + m_pBankBuffer;
 }
 
 void CAEBankLoader::readAudioStreams() {
@@ -956,6 +969,7 @@ void CAEBankLoader::UpdateVirtualChannels(tVirtualChannelSettings *pSettings,
                   uEnd = (UInt32)rawEnd;
               }
               if (validRange && uEnd >= (UInt32)rawStart &&
+                  uEnd <= slot.NumBytes &&
                   uEnd - (UInt32)rawStart <= 0x7fffffffu) {
                 const UInt32 uSoundBytes = uEnd - (UInt32)rawStart;
                 const Int16 SoundLength =
@@ -1102,10 +1116,28 @@ Bool8 CAEBankLoader::LoadBankSlotFile() {
 
   CFileMgr::CloseFile(hFile);
 
+  UInt32 totalBytes = 0;
+  for (int i = 0; i < m_nBankSlotCount; i++) {
+    if (m_pBankSlotData[i].NumBytes > 0xffffffffu - totalBytes) {
+      delete[] m_pBankSlotData;
+      m_pBankSlotData = NULL;
+      m_nBankSlotCount = 0;
+      m_nBankBufferSize = 0;
+      return false;
+    }
+    totalBytes += m_pBankSlotData[i].NumBytes;
+  }
+  if (totalBytes == 0) {
+    delete[] m_pBankSlotData;
+    m_pBankSlotData = NULL;
+    m_nBankSlotCount = 0;
+    m_nBankBufferSize = 0;
+    return false;
+  }
+
   CalculateBankSlotAddresses();
 
-  m_nBankBufferSize = m_pBankSlotData[m_nBankSlotCount - 1].SRAMAddress +
-                      m_pBankSlotData[m_nBankSlotCount - 1].NumBytes;
+  m_nBankBufferSize = totalBytes;
   m_pBankBuffer =
       (char *)CMemoryMgr::Malloc(m_nBankBufferSize, MEMORY_MAY_FAIL);
   if (m_pBankBuffer == NULL) {

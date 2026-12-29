@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <map>
 #include <string>
 #include <vector>
@@ -304,6 +305,9 @@ static bool ResolveLoadsTxdPath(const char *root, std::string *outPath) {
 }
 
 static bool SeekAbs(FILE *fp, uint64_t offset) {
+  if (offset > static_cast<uint64_t>(std::numeric_limits<off_t>::max())) {
+    return false;
+  }
   return fseeko(fp, static_cast<off_t>(offset), SEEK_SET) == 0;
 }
 
@@ -2828,6 +2832,7 @@ static bool ParseDffClumpAt(const uint8_t *data,
             clump->oversizedMod = true;
             return false;
           }
+          clump->geometries[i] = DffGeometry();
         } else if (clump->geometries[i].usedPs2Native) {
           clump->usedPs2Native = true;
         }
@@ -6189,7 +6194,8 @@ PortBannerExtractStatus PortBannerExtractJingle(
     fclose(fp);
     return PORT_BANNER_EXTRACT_MISSING_DATA;
   }
-  if (tuneIndex < 0 || static_cast<uint32_t>(2 * tuneIndex + 1) >= numSounds) {
+  if (tuneIndex < 0 ||
+      static_cast<uint64_t>(tuneIndex) * 2ull + 1ull >= numSounds) {
     tuneIndex = 0;
   }
 

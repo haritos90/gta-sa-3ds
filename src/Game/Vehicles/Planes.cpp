@@ -1071,9 +1071,6 @@ void CPlane::PreRender() {
     if (m_aCarNodes[PLANE_RUDDER]) {
       matrix.Attach(RwFrameGetMatrix(m_aCarNodes[PLANE_RUDDER]), false);
       matrix.UpdateRW();
-#ifdef PLATFORM_3DS
-      RwFrameUpdateObjects(m_aCarNodes[PLANE_RUDDER]);
-#endif
 
       vecDirn = pModelInfo->GetPosnOnVehicle(VEHICLE_MISC_C_POSN);
       if (vecDirn.x == 0.0f && vecDirn.y == 0.0f && vecDirn.z == 0.0f)
@@ -1088,14 +1085,17 @@ void CPlane::PreRender() {
       quat.Set((RwV3d *)&vecDirn,
                m_fYawControl * (PLANE_RUDDER_ANGLE * PI / 180.0f));
       quat.Get(matrix.GetRwMatrix());
+#ifdef PLATFORM_3DS
+      RwFrameUpdateObjects(m_aCarNodes[PLANE_RUDDER]);
+#endif
 
       if (GetModelIndex() == MODEL_VORTEX && m_aCarNodes[PLANE_MISC_B]) {
         matrix.Attach(RwFrameGetMatrix(m_aCarNodes[PLANE_MISC_B]), false);
         matrix.UpdateRW();
+        quat.Get(matrix.GetRwMatrix());
 #ifdef PLATFORM_3DS
         RwFrameUpdateObjects(m_aCarNodes[PLANE_MISC_B]);
 #endif
-        quat.Get(matrix.GetRwMatrix());
       }
     }
 
@@ -1113,9 +1113,6 @@ void CPlane::PreRender() {
 
       matrix.Attach(RwFrameGetMatrix(m_aCarNodes[PLANE_AILERON_R]), false);
       matrix.UpdateRW();
-#ifdef PLATFORM_3DS
-      RwFrameUpdateObjects(m_aCarNodes[PLANE_AILERON_R]);
-#endif
 
       vecDirn = pModelInfo->GetPosnOnVehicle(VEHICLE_HOOKUP_POSN);
       if (vecDirn.x == 0.0f && vecDirn.y == 0.0f && vecDirn.z == 0.0f)
@@ -1131,6 +1128,9 @@ void CPlane::PreRender() {
                fExtendFlapAngle +
                    m_fRollControl * (PLANE_AILERON_ANGLE * PI / 180.0f));
       quat.Get(matrix.GetRwMatrix());
+#ifdef PLATFORM_3DS
+      RwFrameUpdateObjects(m_aCarNodes[PLANE_AILERON_R]);
+#endif
       if (fExtendFlapsMult > 1.0f) {
         matrix.Update();
         if (vecDirn.x == 1.0f)
@@ -1152,9 +1152,6 @@ void CPlane::PreRender() {
       if (m_aCarNodes[PLANE_AILERON_L]) {
         matrix.Attach(RwFrameGetMatrix(m_aCarNodes[PLANE_AILERON_L]), false);
         matrix.UpdateRW();
-#ifdef PLATFORM_3DS
-        RwFrameUpdateObjects(m_aCarNodes[PLANE_AILERON_L]);
-#endif
 
         vecDirn.x *= -1.0f;
 
@@ -1164,6 +1161,9 @@ void CPlane::PreRender() {
                  m_fRollControl * (PLANE_AILERON_ANGLE * PI / 180.0f) -
                      fExtendFlapAngle);
         quat.Get(matrix.GetRwMatrix());
+#ifdef PLATFORM_3DS
+        RwFrameUpdateObjects(m_aCarNodes[PLANE_AILERON_L]);
+#endif
         if (fExtendFlapsMult > 1.0f) {
           matrix.Update();
           if (vecDirn.x == -1.0f)
@@ -1185,9 +1185,6 @@ void CPlane::PreRender() {
     if (m_aCarNodes[PLANE_ELEVATOR_R]) {
       matrix.Attach(RwFrameGetMatrix(m_aCarNodes[PLANE_ELEVATOR_R]), false);
       matrix.UpdateRW();
-#ifdef PLATFORM_3DS
-      RwFrameUpdateObjects(m_aCarNodes[PLANE_ELEVATOR_R]);
-#endif
 
       vecDirn = pModelInfo->GetPosnOnVehicle(VEHICLE_PEDARM_POSN);
       if (vecDirn.x == 0.0f && vecDirn.y == 0.0f && vecDirn.z == 0.0f)
@@ -1201,19 +1198,22 @@ void CPlane::PreRender() {
 
       quat.Set((RwV3d *)&vecDirn, fAngle);
       quat.Get(matrix.GetRwMatrix());
+#ifdef PLATFORM_3DS
+      RwFrameUpdateObjects(m_aCarNodes[PLANE_ELEVATOR_R]);
+#endif
 
       if (m_aCarNodes[PLANE_ELEVATOR_L]) {
         matrix.Attach(RwFrameGetMatrix(m_aCarNodes[PLANE_ELEVATOR_L]), false);
         matrix.UpdateRW();
-#ifdef PLATFORM_3DS
-        RwFrameUpdateObjects(m_aCarNodes[PLANE_ELEVATOR_L]);
-#endif
 
         fAngle = m_fPitchControl * (PLANE_ELEVATOR_ANGLE * PI / 180.0f);
 
         vecDirn.x *= -1.0f;
         quat.Set((RwV3d *)&vecDirn, fAngle);
         quat.Get(matrix.GetRwMatrix());
+#ifdef PLATFORM_3DS
+        RwFrameUpdateObjects(m_aCarNodes[PLANE_ELEVATOR_L]);
+#endif
       }
     }
   }

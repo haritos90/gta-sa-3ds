@@ -3164,6 +3164,9 @@ void ExitDirect(RenderContext &c)
     // Flush any active far recording while the direct command writer is still open.
     if (c.main)
         FarBreak(FAR_BREAK_DIRECT);
+    // Stop if flushing the far list re-entered ExitDirect and ended direct mode.
+    if (!c.direct.active)
+        return;
     // Restore FLOAT_5 vertex attributes only when exiting a world or grass direct pass.
 #ifdef GTASA_3DS_TEST_HARNESS
     bool worldOrGrass = directGpuProgram == PROGRAM_WORLD || directGpuProgram == PROGRAM_GRASS;
@@ -3174,7 +3177,8 @@ void ExitDirect(RenderContext &c)
         (!c.direct.componentsValid || c.direct.layout != PORT_WORLD_LAYOUT_FLOAT_5) && DirectRoom(c, 14))
         WriteDirectComponents(c, PORT_WORLD_LAYOUT_FLOAT_5);
     // Publish direct commands to citro3d's offset before citro3d emits further commands
-    PortGpuCommit(c.writer);
+    if (c.writer.open)
+        PortGpuCommit(c.writer);
     c.direct.active = false;
     // Sync citro3d program and attribute descriptors if direct mode switched within shared DVLP.
     if (c.main && (directGpuProgram != directC3dProgram || directProgramSwitched)) {
@@ -5708,6 +5712,9 @@ bool PortRenderDrawMesh(const PortWorldMesh &mesh)
         if (!pedFrag && !mainContext.direct.lost && !mainContext.view.offscreenTarget && mainContext.direct.frame &&
             mainContext.view.eyes == 1)
             EnterDirect(mainContext);
+        else if (!pedFrag && !grass && mainContext.direct.active && mainContext.direct.lost &&
+                 mainContext.activeProgram == PROGRAM_WORLD)
+            ExitLostDirectWorld(mainContext);
         else
             ExitDirect(mainContext);
     }
@@ -5804,11 +5811,12 @@ bool PortRenderDrawMesh(const PortWorldMesh &mesh)
             return true;
         }
     }
+    bool statsRecorded = resolved.plain;
     // Retry once on citro3d if direct command space runs out mid-draw.
     for (int attempt = 0; attempt < 2; attempt++) {
         // As _rwD3D9RenderStateVertexAlphaEnable
         mainContext.state.vertexAlpha = mesh.vertexAlpha;
-        if (timing)
+        if (timing && !statsRecorded)
             stage = PortCountersStage(PORT_STAGE_LOOKUP, stage);
         ApplyRenderState(mainContext, texture, true, !pedFrag);
         // Override TEV stages and bind PICA200 light environment for per-fragment ped lighting
@@ -5817,9 +5825,9 @@ bool PortRenderDrawMesh(const PortWorldMesh &mesh)
             bool opaqueTex = texture.data && texture.data->cameraCopy && !texture.data->alpha;
             ApplyPedCombiner(mainContext, FogStage(mainContext), opaqueTex);
         }
-        if (attempt == 0)
+        if (!statsRecorded)
             PortVisibilityCull(mainContext.native.cullMode != GPU_CULL_NONE);
-        if (timing)
+        if (timing && !statsRecorded)
             stage = PortCountersStage(PORT_STAGE_STATE, stage);
 
         bool offscreenShadow = mainContext.view.offscreenTarget != NULL;
@@ -5845,7 +5853,7 @@ bool PortRenderDrawMesh(const PortWorldMesh &mesh)
         if (!grass)
             SetUvTransform(mainContext, mesh);
         EnsureObjectTransform(mainContext, useMvp, drawDirectionals, drawLocals || pedFrag);
-        if (timing)
+        if (timing && !statsRecorded)
             stage = PortCountersStage(PORT_STAGE_UNIFORMS, stage);
         // Configure vehicle environment-map and specular state when not using per-fragment ped shading
         if (offscreenShadow)
@@ -5858,7 +5866,7 @@ bool PortRenderDrawMesh(const PortWorldMesh &mesh)
 #endif
         if (RENDER_DEBUG) {
             SetBoolUniform(mainContext, worldUniforms.lightOnly, RENDER_DEBUG == 4);
-            if (attempt == 0) {
+            if (!statsRecorded) {
                 DebugClass &record = debugClasses[mesh.drawClass];
                 record.draws++;
                 record.lit = lit;
@@ -5900,8 +5908,9 @@ bool PortRenderDrawMesh(const PortWorldMesh &mesh)
             }
         }
 
-        if (timing)
+        if (timing && !statsRecorded)
             stage = PortCountersStage(PORT_STAGE_PASS, stage);
+        statsRecorded = true;
 
         // Default submitted stats from the mesh; DrawDirect overrides them when diagnostic copies run
         mainContext.submitted.primitive = mesh.primitive;

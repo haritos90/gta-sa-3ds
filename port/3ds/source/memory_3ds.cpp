@@ -240,42 +240,64 @@ size_t hostWrappedCount;
 size_t hostWrappedCap = HOST_WRAPPED_INITIAL_CAP;
 volatile int hostWrappedLock;
 
+bool HostWrappedEnsureCapacityLocked()
+{
+    if (hostWrappedCount < hostWrappedCap)
+        return true;
+    size_t nextCap = hostWrappedCap * 2;
+    if (nextCap <= hostWrappedCap || nextCap > ((size_t)-1) / sizeof(void *))
+        return false;
+    realAllocatorDepth++;
+    void **grown;
+    if (hostWrappedAddrs == hostWrappedInline) {
+        grown = (void **)__real_realloc(NULL, nextCap * sizeof(void *));
+        if (grown)
+            memcpy(grown, hostWrappedInline, hostWrappedCount * sizeof(void *));
+    } else {
+        grown = (void **)__real_realloc(hostWrappedAddrs, nextCap * sizeof(void *));
+    }
+    realAllocatorDepth--;
+    if (!grown)
+        return false;
+    hostWrappedAddrs = grown;
+    hostWrappedCap = nextCap;
+    return true;
+}
+
+bool HostWrappedTrackLocked(void *memory)
+{
+    for (size_t i = 0; i < hostWrappedCount; i++) {
+        if (hostWrappedAddrs[i] == memory)
+            return true;
+    }
+    if (!HostWrappedEnsureCapacityLocked())
+        return false;
+    hostWrappedAddrs[hostWrappedCount++] = memory;
+    return true;
+}
+
 bool HostWrappedTrack(void *memory)
 {
     while (__sync_lock_test_and_set(&hostWrappedLock, 1))
         ;
+    bool tracked = HostWrappedTrackLocked(memory);
+    __sync_lock_release(&hostWrappedLock);
+    return tracked;
+}
+
+bool HostWrappedPrepareReplace(void *oldMemory)
+{
+    while (__sync_lock_test_and_set(&hostWrappedLock, 1))
+        ;
     for (size_t i = 0; i < hostWrappedCount; i++) {
-        if (hostWrappedAddrs[i] == memory) {
+        if (hostWrappedAddrs[i] == oldMemory) {
             __sync_lock_release(&hostWrappedLock);
             return true;
         }
     }
-    if (hostWrappedCount == hostWrappedCap) {
-        size_t nextCap = hostWrappedCap * 2;
-        if (nextCap > hostWrappedCap && nextCap <= ((size_t)-1) / sizeof(void *)) {
-            if (hostWrappedAddrs == hostWrappedInline) {
-                void **grown = (void **)__real_realloc(NULL, nextCap * sizeof(void *));
-                if (grown) {
-                    memcpy(grown, hostWrappedInline, hostWrappedCount * sizeof(void *));
-                    hostWrappedAddrs = grown;
-                    hostWrappedCap = nextCap;
-                }
-            } else {
-                void **grown = (void **)__real_realloc(hostWrappedAddrs, nextCap * sizeof(void *));
-                if (grown) {
-                    hostWrappedAddrs = grown;
-                    hostWrappedCap = nextCap;
-                }
-            }
-        }
-    }
-    bool tracked = false;
-    if (hostWrappedCount < hostWrappedCap) {
-        hostWrappedAddrs[hostWrappedCount++] = memory;
-        tracked = true;
-    }
+    bool ready = HostWrappedEnsureCapacityLocked();
     __sync_lock_release(&hostWrappedLock);
-    return tracked;
+    return ready;
 }
 
 bool HostWrappedReplace(void *oldMemory, void *newMemory)
@@ -289,19 +311,21 @@ bool HostWrappedReplace(void *oldMemory, void *newMemory)
             return true;
         }
     }
+    bool tracked = HostWrappedTrackLocked(newMemory);
     __sync_lock_release(&hostWrappedLock);
-    return HostWrappedTrack(newMemory);
+    return tracked;
 }
 
 void HostWrappedUntrack(void *memory)
 {
+    void **toFree = NULL;
     while (__sync_lock_test_and_set(&hostWrappedLock, 1))
         ;
     for (size_t i = 0; i < hostWrappedCount; i++) {
         if (hostWrappedAddrs[i] == memory) {
             hostWrappedAddrs[i] = hostWrappedAddrs[--hostWrappedCount];
             if (hostWrappedCount == 0 && hostWrappedAddrs != hostWrappedInline) {
-                __real_free(hostWrappedAddrs);
+                toFree = hostWrappedAddrs;
                 hostWrappedAddrs = hostWrappedInline;
                 hostWrappedCap = HOST_WRAPPED_INITIAL_CAP;
             }
@@ -309,6 +333,11 @@ void HostWrappedUntrack(void *memory)
         }
     }
     __sync_lock_release(&hostWrappedLock);
+    if (toFree) {
+        realAllocatorDepth++;
+        __real_free(toFree);
+        realAllocatorDepth--;
+    }
 }
 
 bool HostWrappedContains(void *memory)
@@ -959,6 +988,13 @@ extern "C" void *__wrap_realloc(void *memory, size_t size)
         errno = ENOMEM;
         return NULL;
     }
+#ifndef __3DS__
+    if (!HostWrappedPrepareReplace(memory)) {
+        CountFailure(size);
+        errno = ENOMEM;
+        return NULL;
+    }
+#endif
     if (charge > oldCharge && !ReserveAllocation(charge - oldCharge, kind)) {
         errno = ENOMEM;
         return NULL;

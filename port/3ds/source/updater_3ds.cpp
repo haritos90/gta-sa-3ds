@@ -686,10 +686,11 @@ void RunInstall()
     bool foundHash = sumOk && PortUpdateFindSha256(sumSink.buffer, rel.assetName, expectedHex);
     free(sumSink.buffer);
     if (!sumOk) {
-        if (!CheckCancelled(NULL))
+        const bool cancelled = CheckCancelled(NULL) != 0;
+        if (!cancelled)
             PortDiagEvent("updater checksum failed", error);
-        SetState(CheckCancelled(NULL) ? PORT_UPDATE_AVAILABLE : PORT_UPDATE_ERROR,
-                 CheckCancelled(NULL) ? PortLocGet("upd.status.dl_cancelled") : error);
+        SetState(cancelled ? PORT_UPDATE_AVAILABLE : PORT_UPDATE_ERROR,
+                 cancelled ? PortLocGet("upd.status.dl_cancelled") : error);
         return;
     }
     if (!foundHash) {

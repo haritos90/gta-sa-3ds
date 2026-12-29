@@ -79,7 +79,8 @@ void CMessages::GxtStringCopy(char *pDest, char *pSource, UInt16 MaxLength) {
     }
     if (pSource[loop] != 0) {
       size_t cut = PortMsgClampUtf8(pDest, loop);
-      cut = PortMsgClampOpenTilde(pDest, cut, strchr(pSource + loop, '~') != nullptr);
+      cut = PortMsgClampOpenTilde(pDest, cut, strchr(pSource + loop, '~') != nullptr,
+                                  (unsigned char)pSource[cut]);
       loop = (UInt16)cut;
     }
   }
@@ -488,6 +489,7 @@ void CMessages::InsertNumberInString(
   UInt8 NumberOfNumbersInserted;
   bool truncated = false;
   bool hasClosingTilde = false;
+  int nextByte = -1;
 
   if (pNewString == nullptr)
     return;
@@ -525,6 +527,7 @@ void CMessages::InsertNumberInString(
           Buf[NewCharLoop++] = NumberAsGxtString[NumberCharLoop];
         } else {
           truncated = true;
+          nextByte = (unsigned char)NumberAsGxtString[NumberCharLoop];
           hasClosingTilde =
               strchr(pOriginalString + CharLoop, '~') != nullptr;
           break;
@@ -567,11 +570,13 @@ void CMessages::InsertNumberInString(
 
   if (!truncated && CharLoop < OriginalStringLength) {
     truncated = true;
+    nextByte = (unsigned char)pOriginalString[CharLoop];
     hasClosingTilde = strchr(pOriginalString + CharLoop, '~') != nullptr;
   }
   if (truncated) {
     size_t cut = PortMsgClampUtf8(Buf, NewCharLoop);
-    cut = PortMsgClampOpenTilde(Buf, cut, hasClosingTilde);
+    const int cutNext = cut < NewCharLoop ? (unsigned char)Buf[cut] : nextByte;
+    cut = PortMsgClampOpenTilde(Buf, cut, hasClosingTilde, cutNext);
     NewCharLoop = (UInt32)cut;
   }
 
@@ -606,6 +611,7 @@ void CMessages::InsertStringInString(char *pBigString, char *pSmallString) {
   NewCharLoop = 0;
   bool truncated = false;
   bool hasClosingTilde = false;
+  int nextByte = -1;
   while (CharLoop < BigStringLength && NewCharLoop < MAX_MESSAGE_LENGTH - 1) {
     if (CharLoop + 2 < BigStringLength && pBigString[CharLoop] == '~' &&
         pBigString[CharLoop + 1] == 'a' && pBigString[CharLoop + 2] == '~') {
@@ -617,6 +623,7 @@ void CMessages::InsertStringInString(char *pBigString, char *pSmallString) {
           TotalString[NewCharLoop++] = pSmallString[SmallStringCharLoop];
         } else {
           truncated = true;
+          nextByte = (unsigned char)pSmallString[SmallStringCharLoop];
           hasClosingTilde =
               strchr(pSmallString + SmallStringCharLoop, '~') != nullptr ||
               strchr(pBigString + CharLoop, '~') != nullptr;
@@ -630,11 +637,14 @@ void CMessages::InsertStringInString(char *pBigString, char *pSmallString) {
 
   if (!truncated && CharLoop < BigStringLength) {
     truncated = true;
+    nextByte = (unsigned char)pBigString[CharLoop];
     hasClosingTilde = strchr(pBigString + CharLoop, '~') != nullptr;
   }
   if (truncated) {
     size_t cut = PortMsgClampUtf8(TotalString, NewCharLoop);
-    cut = PortMsgClampOpenTilde(TotalString, cut, hasClosingTilde);
+    const int cutNext =
+        cut < NewCharLoop ? (unsigned char)TotalString[cut] : nextByte;
+    cut = PortMsgClampOpenTilde(TotalString, cut, hasClosingTilde, cutNext);
     NewCharLoop = (UInt16)cut;
   }
 
@@ -678,6 +688,7 @@ static void InsertPlayerControlKeysInStringSlow(char *pString,
   CharLoop = 0;
   bool truncated = false;
   bool hasClosingTilde = false;
+  int nextByte = -1;
   while (CharLoop < StringLength) {
     if (CharLoop + 2 < StringLength && pString[CharLoop] == '~' &&
         pString[CharLoop + 1] == 'k' && pString[CharLoop + 2] == '~') {
@@ -715,6 +726,7 @@ static void InsertPlayerControlKeysInStringSlow(char *pString,
                 TotalString[NewCharLoop++] = KeyString[KeyLoop];
               } else if (!truncated) {
                 truncated = true;
+                nextByte = (unsigned char)KeyString[KeyLoop];
                 hasClosingTilde =
                     strchr(KeyString + KeyLoop, '~') != nullptr ||
                     strchr(pString + CharLoop, '~') != nullptr;
@@ -735,6 +747,8 @@ static void InsertPlayerControlKeysInStringSlow(char *pString,
       TotalString[NewCharLoop++] = pString[CharLoop++];
     } else {
       truncated = true;
+      if (nextByte < 0)
+        nextByte = (unsigned char)pString[CharLoop];
       hasClosingTilde =
           hasClosingTilde || strchr(pString + CharLoop, '~') != nullptr;
       break;
@@ -743,7 +757,9 @@ static void InsertPlayerControlKeysInStringSlow(char *pString,
 
   if (truncated) {
     size_t cut = PortMsgClampUtf8(TotalString, NewCharLoop);
-    cut = PortMsgClampOpenTilde(TotalString, cut, hasClosingTilde);
+    const int cutNext =
+        cut < NewCharLoop ? (unsigned char)TotalString[cut] : nextByte;
+    cut = PortMsgClampOpenTilde(TotalString, cut, hasClosingTilde, cutNext);
     NewCharLoop = (UInt16)cut;
   }
 

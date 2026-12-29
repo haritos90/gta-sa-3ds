@@ -1,3 +1,4 @@
+#include <stdint.h>
 #include <string.h>
 
 #include "bsplit.h"
@@ -19,6 +20,7 @@ RpSkin *_rpSkinSplitDataCreate(RpSkin *skin, RwUInt32 boneLimit,
                                RwUInt32 numMatrices, RwUInt32 numMeshes,
                                RwUInt32 numRLE) {
   SkinSplitData *skinSplitData;
+  RwUInt64 size64;
   RwUInt32 size;
 
   skinSplitData = &skin->skinSplitData;
@@ -27,7 +29,12 @@ RpSkin *_rpSkinSplitDataCreate(RpSkin *skin, RwUInt32 boneLimit,
 
   /* one buffer: the matrix remap indices, then two bytes per mesh (the RLE
    * counts) and two per RLE entry */
-  size = sizeof(RwUInt8) * (numMatrices + (numMeshes + numRLE) * 2);
+  size64 = (RwUInt64)sizeof(RwUInt8) *
+           ((RwUInt64)numMatrices +
+            ((RwUInt64)numMeshes + (RwUInt64)numRLE) * 2);
+  if (size64 > (RwUInt64)0x7FFFFFFFu || size64 > (RwUInt64)SIZE_MAX)
+    return NULL;
+  size = (RwUInt32)size64;
   skinSplitData->matrixRemapIndices =
       (RwUInt8 *)RwMalloc(size, rwID_SKINPLUGIN | rwMEMHINTDUR_EVENT);
   if (skinSplitData->matrixRemapIndices == NULL)
@@ -92,9 +99,14 @@ RwStream *_rpSkinSplitDataStreamWrite(RwStream *stream, const RpSkin *skin) {
   return stream;
 }
 
-RwStream *_rpSkinSplitDataStreamRead(RwStream *stream, RpSkin *skin) {
+RwStream *_rpSkinSplitDataStreamReadBounded(RwStream *stream, RpSkin *skin,
+                                            RwUInt32 maxBytes) {
   RwInt32 streamSize = 0, numMeshes = 0, numRLE = 0, boneLimit = 0;
+  RwUInt64 headerBytes = (RwUInt64)sizeof(RwInt32) * 3;
   SkinSplitData *skinSplitData;
+
+  if ((RwUInt64)maxBytes < headerBytes)
+    return NULL;
 
   skinSplitData = &skin->skinSplitData;
 
@@ -118,7 +130,8 @@ RwStream *_rpSkinSplitDataStreamRead(RwStream *stream, RpSkin *skin) {
 
     totalSize = (RwUInt64)skin->boneData.numBones +
                 ((RwUInt64)(RwUInt32)numMeshes + (RwUInt64)(RwUInt32)numRLE) * 2;
-    if (totalSize > (RwUInt64)0x7FFFFFFF)
+    if (totalSize > (RwUInt64)0x7FFFFFFF ||
+        totalSize > (RwUInt64)maxBytes - headerBytes)
       return NULL;
 
     if (stream->type == rwSTREAMMEMORY &&
@@ -145,6 +158,10 @@ RwStream *_rpSkinSplitDataStreamRead(RwStream *stream, RpSkin *skin) {
   }
 
   return stream;
+}
+
+RwStream *_rpSkinSplitDataStreamRead(RwStream *stream, RpSkin *skin) {
+  return _rpSkinSplitDataStreamReadBounded(stream, skin, 0xFFFFFFFFu);
 }
 
 RwInt32 _rpSkinSplitDataStreamGetSize(const RpSkin *skin) {

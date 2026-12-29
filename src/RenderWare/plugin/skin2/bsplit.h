@@ -12,6 +12,10 @@ extern RwStream *_rpSkinSplitDataStreamWrite(RwStream *stream,
 
 extern RwStream *_rpSkinSplitDataStreamRead(RwStream *stream, RpSkin *skin);
 
+extern RwStream *_rpSkinSplitDataStreamReadBounded(RwStream *stream,
+                                                   RpSkin *skin,
+                                                   RwUInt32 maxBytes);
+
 extern RwInt32 _rpSkinSplitDataStreamGetSize(const RpSkin *skin);
 
 #endif /* BSPLIT_H */

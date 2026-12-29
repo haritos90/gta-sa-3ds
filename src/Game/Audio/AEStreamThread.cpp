@@ -49,9 +49,21 @@ static CAEStreamThread *s_openThread = NULL;
 static unsigned int s_openGen = 0;
 
 static void EnsureUserTrackAccessLock() {
-  if (!__atomic_load_n(&s_userTrackLockReady, __ATOMIC_ACQUIRE)) {
-    if (__atomic_exchange_n(&s_userTrackLockReady, 1, __ATOMIC_ACQ_REL) == 0)
-      LightLock_Init(&s_userTrackAccessLock);
+  if (__atomic_load_n(&s_userTrackLockReady, __ATOMIC_ACQUIRE) == 2)
+    return;
+  int expected = 0;
+  if (__atomic_compare_exchange_n(&s_userTrackLockReady, &expected, 1, false,
+                                  __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
+    LightLock_Init(&s_userTrackAccessLock);
+    __atomic_store_n(&s_userTrackLockReady, 2, __ATOMIC_RELEASE);
+    return;
+  }
+  while (__atomic_load_n(&s_userTrackLockReady, __ATOMIC_ACQUIRE) != 2) {
+#ifdef __3DS__
+    svcSleepThread(1000000LL);
+#else
+    Sleep(1);
+#endif
   }
 }
 

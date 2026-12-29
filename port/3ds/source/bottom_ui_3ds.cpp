@@ -1348,18 +1348,21 @@ PortBottomRect ComputeFullMapScrimRect(const PortBottomLayout &layout)
     const char *zoneName = GetActiveZoneName();
     const int rangeMeters = (int)(g_uiState.mapRange + 0.5f);
     const uint32_t zoneHash = HashGxtText(zoneName);
+    const uint32_t locRev = PortLocRevision();
     static bool s_valid = false;
     static const char *s_zonePtr = NULL;
     static uint32_t s_zoneHash = 0;
+    static uint32_t s_locRev = 0;
     static int s_rangeMeters = -1;
     static int s_districtX = 0;
     static int s_districtMaxWidth = 0;
     static int s_rangeY = 0;
     static int s_rangeMaxWidth = 0;
     static PortBottomRect s_cachedRect;
-    if (s_valid && s_zonePtr == zoneName && s_zoneHash == zoneHash && s_rangeMeters == rangeMeters &&
-        s_districtX == layout.districtX && s_districtMaxWidth == layout.districtMaxWidth &&
-        s_rangeY == layout.rangeY && s_rangeMaxWidth == layout.rangeMaxWidth)
+    if (s_valid && s_zonePtr == zoneName && s_zoneHash == zoneHash && s_locRev == locRev &&
+        s_rangeMeters == rangeMeters && s_districtX == layout.districtX &&
+        s_districtMaxWidth == layout.districtMaxWidth && s_rangeY == layout.rangeY &&
+        s_rangeMaxWidth == layout.rangeMaxWidth)
         return s_cachedRect;
 
     float zoneW = (zoneName && zoneName[0])
@@ -1392,6 +1395,7 @@ PortBottomRect ComputeFullMapScrimRect(const PortBottomLayout &layout)
     s_valid = true;
     s_zonePtr = zoneName;
     s_zoneHash = zoneHash;
+    s_locRev = locRev;
     s_rangeMeters = rangeMeters;
     s_districtX = layout.districtX;
     s_districtMaxWidth = layout.districtMaxWidth;
@@ -3771,10 +3775,8 @@ void PortBottomUiTouchUp(int x, int y)
 void PortBottomUiTouchCancel()
 {
     EnsureInitialized();
-    if (!g_uiState.diagActive && PortCheatsIsScreenActive()) {
+    if (PortCheatsIsScreenActive())
         PortCheatsHandleTouchCancel();
-        return;
-    }
     ResetRetryPromptTouch();
     PortPoolTouchCancel(PortPoolUiState());
     PortBottomTouchCancel(g_uiState);

@@ -1309,33 +1309,11 @@ Int16 CFont::ProcessCurrentString(bool8 PrintTheString, float x, float y,
           remLen = maxRem;
 #ifdef PLATFORM_3DS
           // Step back off any incomplete UTF-8 sequence at the cut point.
-          if (remLen > 0) {
-            size_t back = remLen - 1;
-            while (back > 0 && ((unsigned char)remainder[back] & 0xC0u) == 0x80u)
-              back--;
-            if ((unsigned char)remainder[back] >= 0xC0u) {
-              uint32_t cp = 0;
-              const int utf8Len = PortPixelFontDecodeUtf8(remainder + back, &cp);
-              if (utf8Len <= 1 || back + (size_t)utf8Len > remLen)
-                remLen = back;
-            }
-          }
+          remLen = PortMsgClampUtf8(remainder, remLen);
 #endif
-          // Step back off any unclosed trailing tilde token that closes later.
-          size_t lastTilde = remLen;
-          bool inToken = false;
-          for (size_t k = 0; k < remLen; k++) {
-            if (remainder[k] == '~') {
-              if (!inToken) {
-                lastTilde = k;
-                inToken = true;
-              } else {
-                inToken = false;
-              }
-            }
-          }
-          if (inToken && strchr(remainder + maxRem, '~') != NULL)
-            remLen = lastTilde;
+          remLen = PortMsgClampOpenTilde(
+              remainder, remLen, strchr(remainder + remLen, '~') != NULL,
+              (unsigned char)remainder[remLen]);
         }
         memmove(NewTempChars + 3, remainder, remLen);
         NewTempChars[0] = '~';

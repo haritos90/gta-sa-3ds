@@ -1764,9 +1764,10 @@ bool PortBannerLz11Decompress(const uint8_t *input, size_t inputSize, std::vecto
         pos = 8u;
     }
 
-    if (uncompressedLen <= 16u * 1024u * 1024u) {
-        outRaw.reserve(uncompressedLen);
+    if (uncompressedLen > 16u * 1024u * 1024u) {
+        return SetResult(outError, PORT_BANNER_CGFX_ERR_CORRUPT_STREAM);
     }
+    outRaw.reserve(uncompressedLen);
 
     while (outRaw.size() < uncompressedLen) {
         if (pos >= inputSize) {

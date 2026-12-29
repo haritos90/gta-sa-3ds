@@ -29,6 +29,7 @@ uint32_t Get32(const uint8_t *p) {
 }
 
 const std::string kNoName;
+const int32_t kMaxTableIndex = 65536;
 
 } // namespace
 
@@ -38,7 +39,7 @@ void SaveNameTable::Clear() {
 }
 
 void SaveNameTable::Set(int32_t index, const std::string &name) {
-  if (index < 0 || name.empty())
+  if (index < 0 || index >= kMaxTableIndex || name.empty())
     return;
   if ((size_t)index >= names.size())
     names.resize((size_t)index + 1);
@@ -82,7 +83,7 @@ void SaveIdentityTable::Clear() {
 }
 
 void SaveIdentityTable::Set(int32_t index, const SaveIdentity &identity) {
-  if (index < 0)
+  if (index < 0 || index >= kMaxTableIndex)
     return;
   if ((size_t)index >= identities.size()) {
     identities.resize((size_t)index + 1);

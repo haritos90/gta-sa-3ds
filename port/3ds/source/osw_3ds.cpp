@@ -146,6 +146,7 @@ uint32_t lastSeenResumeGen;
 bool touchActive;
 bool diagTouchPass;
 bool retryChordTriggered;
+bool holdSettingsForExitDiscard;
 Port3dsInputState nativeInput;
 // Raw post-harness physical button mask and suppression mask for pad cheat detection.
 uint32_t rawCheatPadButtons;
@@ -163,6 +164,7 @@ typedef char CheatBtnCheckZL[(static_cast<unsigned>(PORT3DS_CHEAT_BTN_ZL) == sta
 typedef char CheatBtnCheckR[(static_cast<unsigned>(PORT3DS_CHEAT_BTN_R) == static_cast<unsigned>(PORT3DS_BUTTON_R)) ? 1 : -1];
 typedef char CheatBtnCheckZR[(static_cast<unsigned>(PORT3DS_CHEAT_BTN_ZR) == static_cast<unsigned>(PORT3DS_BUTTON_ZR)) ? 1 : -1];
 Port3dsRemapState inputRemapState = {};
+bool resetInputChordPending;
 unsigned previousActions;
 // Lower-screen chord action bits held on the previous frame.
 unsigned previousScreenActions;
@@ -416,6 +418,14 @@ void PortRequestExit(const char *reason)
 void PortResetInputChordState()
 {
     memset(&inputRemapState.held, 0, sizeof(inputRemapState.held));
+    inputRemapState.held.selectUsed = true;
+    inputRemapState.carried = 0;
+    inputRemapState.menuPressed = 0;
+    inputRemapState.suppressed = 0;
+    inputRemapState.resumed = 0;
+    memset(inputRemapState.active, 0, sizeof(inputRemapState.active));
+    memset(&inputRemapState.sideShot, 0, sizeof(inputRemapState.sideShot));
+    resetInputChordPending = true;
 }
 
 // Report draw distance and vehicle LOD scales; startup triggers the draw distance event once.
@@ -701,7 +711,7 @@ bool ReadRegistryNumber(const char *name, int32 *value)
 
 bool UserSettingsHeld()
 {
-    return FrontEndMenuManager.m_bMenuActive != 0;
+    return FrontEndMenuManager.m_bMenuActive != 0 || holdSettingsForExitDiscard;
 }
 
 void CancelBottomUiTouch()
@@ -981,7 +991,6 @@ bool isForegroundWindow()
 
 void MessageLoop()
 {
-    PortTestFrameRead();
     if (!PortSuspendPumpApt()) {
         PortSuspendOnExit();
         PortRequestExit("Home");
@@ -1000,6 +1009,7 @@ void MessageLoop()
         CancelBottomUiTouch();
         return;
     }
+    PortTestFrameRead();
     hidScanInput();
     ScanNativeInput();
 
@@ -1053,7 +1063,8 @@ void MessageLoop()
         retryTick.widescreenOn = TheCamera.m_WideScreenOn != 0;
         if (PortMissionRetryTickPrompt(retryTick))
             PortBottomUiMarkDirty();
-        if (PortBottomUiIsRetryBannerActive()) {
+        if (!resumedFromSuspend && !suppressCheatEdgesOnResume &&
+            PortBottomUiIsRetryBannerActive()) {
             // Confirm quick-retry with L+R+Select so it never collides with movement or Trip Skip.
             const u32 retryChord = KEY_L | KEY_R | KEY_SELECT;
             if ((touchKeysHeld & retryChord) == retryChord && (touchKeysDown & retryChord) != 0) {
@@ -1130,6 +1141,12 @@ int CapturePad(unsigned int padID)
 
     Port3dsMappedState mapped;
     Port3dsInputState input = nativeInput;
+    if (resetInputChordPending) {
+        // Treat buttons still held across a reset as already down without arming Select tap.
+        resetInputChordPending = false;
+        inputRemapState.held.buttons = nativeInput.buttons;
+        inputRemapState.held.selectUsed = true;
+    }
     bool skipPress = false;
     PortTestHarnessApplyInput(&input, &skipPress);
     rawCheatPadButtons = (uint32_t)input.buttons;
@@ -1384,6 +1401,8 @@ int main(int argc, char **argv)
             PortDiagEvent("banner repack test", detail);
             PortDiagFlush();
             if (status == PORT_BANNER_OK) {
+                if (testPreset != PORT_BANNER_PRESET_DEFAULT)
+                    testPreset = PORT_BANNER_PRESET_GROVE_STREET;
                 SetBannerPreset(testPreset);
                 UserSettingsSave();
                 if (!queueActive)
@@ -1725,8 +1744,10 @@ int main(int argc, char **argv)
         PortRequestExit("Home");
     // Stop the updater before saving settings so any finished banner preset persists.
     PortUpdateShutdown();
-    // Revert uncommitted Graphics submenu edits before saving settings on exit.
+    // Hold intermediate writes while reverting uncommitted Graphics submenu edits on exit.
+    holdSettingsForExitDiscard = true;
     PortFrontendDiscardPendingGraphicsEdit();
+    holdSettingsForExitDiscard = false;
     PortFrontendStoreGyroBias();
     // Write what the menu still held when the game was left from inside it.
     UserSettingsSave();

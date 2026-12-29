@@ -2,6 +2,7 @@
 
 #include "baerr.h"
 
+#include <limits.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -231,6 +232,12 @@ RwUInt32 RwStreamRead(RwStream *stream, void *buffer, RwUInt32 length) {
   case rwSTREAMMEMORY: {
     RwStreamMemory *smpMem = &stream->Type.memory;
 
+    if (smpMem->position > smpMem->nSize) {
+      smpMem->position = smpMem->nSize;
+      RWERRORCORE((E_RW_ENDOFSTREAM));
+      return 0;
+    }
+
     /* a short read: only what's left */
     if (length > (smpMem->nSize - smpMem->position)) {
       length = smpMem->nSize - smpMem->position;
@@ -329,7 +336,11 @@ RwStream *RwStreamSkip(RwStream *stream, RwUInt32 offset) {
     void *fp = stream->Type.file.fpFile;
     RwStream *result;
 
-    if (RwFseek(fp, offset, SEEK_CUR)) {
+    if ((unsigned long)offset > (unsigned long)LONG_MAX) {
+      return NULL;
+    }
+
+    if (RwFseek(fp, (long)offset, SEEK_CUR)) {
       if (RwFeof(fp)) {
         RWERRORCORE((E_RW_ENDOFSTREAM));
       }

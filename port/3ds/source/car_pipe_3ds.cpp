@@ -548,8 +548,8 @@ void CCustomCarEnvMapPipeline::CustomPipeRenderCB(RwResEntry *repEntry, void *ob
     const bool bNoExtraPasses =
         (atomicId & (VEHICLE_ATOMIC_PIPE_NO_EXTRA_PASSES_LOD | VEHICLE_ATOMIC_PIPE_NO_EXTRA_PASSES)) != 0;
     // Skip specular passes on blown-up vehicles whose directional light is disabled.
-    const bool bScorched =
-        (atomicId & VEHICLE_ATOMIC_PIPE_NO_EXTRA_PASSES) && !(RpLightGetFlags(pDirect) & rpLIGHTLIGHTATOMICS);
+    const bool bScorched = (atomicId & VEHICLE_ATOMIC_PIPE_NO_EXTRA_PASSES) && pDirect &&
+                           !(RpLightGetFlags(pDirect) & rpLIGHTLIGHTATOMICS);
     const RwBool lighting = PortPipeLightingEnabled();
     const bool offscreenPass = PortRenderIsOffscreenPass();
     const bool stereoActive = PortRenderStereoActive();
@@ -888,6 +888,8 @@ void CCustomCarEnvMapPipeline::DestroyPipe()
 void CClouds::RenderHorizon()
 {
     memset(&specularLight, 0, sizeof(specularLight));
+    if (!pDirect)
+        return;
 
     RwMatrix *pMatrix = RwFrameGetMatrix(RpLightGetFrame(pDirect));
     CVector dir = pMatrix->at;
@@ -1200,8 +1202,7 @@ void *CCustomCarEnvMapPipeline::pluginEnvMatCopyConstructorCB(void *dstObject, c
         pDstData = pNew;
     }
 
-    // Preserve original game copy length matching the registered pointer slot size.
-    memcpy(pDstData, pSrcData, sizeInObject);
+    *pDstData = *pSrcData;
     return dstObject;
 }
 
@@ -1234,8 +1235,18 @@ static_assert(sizeof(CustomEnvMapPipeMaterialDiskData) == 24, "PC disk data layo
 RwStream *CCustomCarEnvMapPipeline::pluginEnvMatStreamReadCB(RwStream *stream, RwInt32 binaryLength, void *object,
                                                              RwInt32 offsetInObject, RwInt32 sizeInObject)
 {
+    if (binaryLength != (RwInt32)sizeof(CustomEnvMapPipeMaterialDiskData))
+    {
+        if (binaryLength < 0)
+            return NULL;
+        if (binaryLength > 0 && !RwStreamSkip(stream, (RwUInt32)binaryLength))
+            return NULL;
+        return stream;
+    }
+
     CustomEnvMapPipeMaterialDiskData tempDiskData;
-    RwStreamRead(stream, &tempDiskData, binaryLength);
+    if (RwStreamRead(stream, &tempDiskData, sizeof(tempDiskData)) != sizeof(tempDiskData))
+        return NULL;
 
     CustomEnvMapPipeMaterialData **ppData = (CustomEnvMapPipeMaterialData **)((uint8 *)object + offsetInObject);
 
@@ -1414,8 +1425,19 @@ RwStream *CCustomCarEnvMapPipeline::pluginSpecMatStreamReadCB(RwStream *pStream,
     CustomSpecMapPipeMaterialData **ppExtData = SPECMAPPIPEDATAPTRPTR(pData);
     CustomSpecMapPipeMaterialData *pExtData;
 
+    if (len != (RwInt32)sizeof(CustomSpecMapPipeMaterialDiskData))
+    {
+        if (len < 0)
+            return NULL;
+        if (len > 0 && !RwStreamSkip(pStream, (RwUInt32)len))
+            return NULL;
+        return pStream;
+    }
+
     CustomSpecMapPipeMaterialDiskData diskData;
-    RwStreamRead(pStream, &diskData, len);
+    if (RwStreamRead(pStream, &diskData, sizeof(diskData)) != sizeof(diskData))
+        return NULL;
+    diskData.cName[sizeof(diskData.cName) - 1] = '\0';
 
     if (diskData.fSpecularity != 0.0f)
     {
@@ -1428,6 +1450,10 @@ RwStream *CCustomCarEnvMapPipeline::pluginSpecMatStreamReadCB(RwStream *pStream,
             {
                 pExtData->pSpecularTexture = specTex;
                 pExtData->fSpecularity = diskData.fSpecularity;
+            }
+            else
+            {
+                RwTextureDestroy(specTex);
             }
             return pStream;
         }

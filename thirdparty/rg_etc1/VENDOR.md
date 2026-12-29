@@ -10,7 +10,7 @@
   - the three `static_cast<uint32_t>` conversions of possibly negative floats in the refinement loop of `etc1_optimizer::compute` are `static_cast<int>`: converting a negative float to an unsigned type is undefined, and the clamp that follows gives 0 either way where the platforms agree. The output for the reference images is unchanged;
   - `g_etc1_inverse_lookup` is allocated on the heap on demand instead of residing in static BSS, and freed when no hold remains;
   - `pack_etc1_block_acquire()`, `pack_etc1_block_release()`, and `pack_etc1_block_shutdown()` manage the refcounted and manual lifetime of the lookup table alongside `pack_etc1_block_init()`;
-  - `etc1_state_guard` serializes table initialization and release with a spinlock that backs off with `svcSleepThread(100000LL)` on 3DS, `Sleep(0)` on Windows, and `sched_yield()` on POSIX hosts;
+  - `etc1_state_guard` serializes table initialization and release with a spinlock that backs off with `svcSleepThread(100000LL)` on 3DS, `Sleep(1)` on Windows, and `sched_yield()` on POSIX hosts;
   - `g_etc1_inverse_lookup` is accessed with atomic acquire/release operations, and `g_quant5_tab` is initialized once under `etc1_state_guard`.
 - **Known:** the radix sort reads 32-bit keys from 2-byte-aligned addresses; GCC enables unaligned access by default for ARMv6K, as for the 64-bit hosts, and the host sanitizer runs exclude the alignment check.
 - **Licence:** zlib, at the end of `rg_etc1.h`.

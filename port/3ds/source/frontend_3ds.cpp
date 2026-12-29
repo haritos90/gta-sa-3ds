@@ -2589,7 +2589,9 @@ bool PortFrontendDrawHelperText(CMenuManager *menu, char *passedHelper)
     {
         const char *hint = NULL;
         const Int8 currentScreen = menu->CurrentScreen;
-        const uint8 action = aScreens[currentScreen].m_aEntries[menu->CurrentOption].m_nAction;
+        const uint8 action = (menu->CurrentOption >= 0 && menu->CurrentOption < NUM_MENU_ENTRIES)
+                                 ? aScreens[currentScreen].m_aEntries[menu->CurrentOption].m_nAction
+                                 : MENUOPT_NONE;
         const bool saveFailed = UserSettingsSaveFailed();
         if (saveFailed)
         {
@@ -3262,8 +3264,13 @@ char *PortFrontendGetOptionValue(uint8 action, char *printBuf)
         return printBuf;
     }
     case MENUOPT_3DS_BANNER_PRESET:
-        AsciiToGxtChar(PortLocGet(PortBannerPresetLocKey(GetBannerPreset())), printBuf);
+    {
+        const int preset = GetBannerPreset() == PORT_BANNER_PRESET_DEFAULT
+                               ? PORT_BANNER_PRESET_DEFAULT
+                               : PORT_BANNER_PRESET_GROVE_STREET;
+        AsciiToGxtChar(PortLocGet(PortBannerPresetLocKey(preset)), printBuf);
         return printBuf;
+    }
     default:
         return NULL;
     }
