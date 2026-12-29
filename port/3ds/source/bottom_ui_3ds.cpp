@@ -2768,6 +2768,8 @@ void FormatGothicHeader(const char *src, char *dst, size_t dstSize)
                 startOfWord = false;
                 continue;
             }
+            if (step > 1 && out + (size_t)step >= dstSize)
+                break;
             dst[out++] = (char)ch;
             startOfWord = false;
             continue;

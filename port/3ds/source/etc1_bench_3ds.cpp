@@ -244,6 +244,7 @@ void PortEtc1Bench()
         Report(detail, "etc1 bench: no sample");
         free(sample.blocks);
         free(packed);
+        rg_etc1::pack_etc1_block_shutdown();
         return;
     }
     double readMs = Milliseconds(sample.readTicks);
@@ -258,6 +259,7 @@ void PortEtc1Bench()
         Measure(ENCODERS[e], sample, packed);
     free(sample.blocks);
     free(packed);
+    rg_etc1::pack_etc1_block_shutdown();
     double total = Milliseconds(svcGetSystemTick() - begin);
     snprintf(detail, sizeof(detail), "done ms=%.0f", total);
     snprintf(screen, sizeof(screen), "etc1 bench done %.1fs", total / 1000.0);

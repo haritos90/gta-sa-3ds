@@ -9,6 +9,7 @@
 #include <sys/stat.h>
 
 #include <algorithm>
+#include <cmath>
 #include <map>
 #include <string>
 #include <vector>
@@ -1453,7 +1454,7 @@ static bool ExtractTxdChunkName(const uint8_t *texData,
   uint32_t innerType = ReadU32LE(texData);
   uint32_t innerSize = ReadU32LE(texData + 4u);
   if (innerType != kRwIdStruct || innerSize < 8u ||
-      12u + static_cast<size_t>(innerSize) > fullChunkLen) {
+      innerSize > fullChunkLen - 12u) {
     return false;
   }
   uint32_t platform = ReadU32LE(texData + 12u);
@@ -1465,14 +1466,17 @@ static bool ExtractTxdChunkName(const uint8_t *texData,
   }
   if (platform == kPlatformPs2Tex) {
     size_t strOff = 12u + static_cast<size_t>(innerSize);
-    if (strOff + 12u > availLen) return false;
+    if (strOff > availLen || availLen - strOff < 12u ||
+        strOff > fullChunkLen || fullChunkLen - strOff < 12u) {
+      return false;
+    }
     uint32_t strType = ReadU32LE(texData + strOff);
     uint32_t strSize = ReadU32LE(texData + strOff + 4u);
-    if (strType != kRwIdString || strOff + 12u + strSize > fullChunkLen) {
+    if (strType != kRwIdString || strSize > fullChunkLen - (strOff + 12u)) {
       return false;
     }
     size_t readLen = strSize;
-    if (strOff + 12u + readLen > availLen) {
+    if (readLen > availLen - (strOff + 12u)) {
       readLen = availLen - (strOff + 12u);
     }
     *outLowerName = ToLowerAscii(ReadFixedString(texData + strOff + 12u, readLen));
@@ -1832,6 +1836,26 @@ static void SkyParseVif(std::vector<SkyBatch> *batches,
   }
 }
 
+static float FiniteFloat(float v) {
+  return std::isfinite(v) ? v : 0.0f;
+}
+
+static int32_t FloatToInt32Clamped(float v, float scale) {
+  if (!std::isfinite(v)) return 0;
+  double scaled = floor(static_cast<double>(v) * static_cast<double>(scale) + 0.5);
+  if (!std::isfinite(scaled) || scaled <= -2147483648.0) return INT32_MIN;
+  if (scaled >= 2147483647.0) return INT32_MAX;
+  return static_cast<int32_t>(scaled);
+}
+
+static uint32_t FloatToUint32Clamped(float v, float scale) {
+  if (!std::isfinite(v)) return 0u;
+  double scaled = floor(static_cast<double>(v) * static_cast<double>(scale) + 0.5);
+  if (!std::isfinite(scaled) || scaled <= 0.0) return 0u;
+  if (scaled >= 4294967295.0) return UINT32_MAX;
+  return static_cast<uint32_t>(scaled);
+}
+
 static bool SkyParseDma(std::vector<SkyBatch> *batches,
                         const uint8_t *data,
                         size_t size) {
@@ -1854,14 +1878,16 @@ static bool SkyParseDma(std::vector<SkyBatch> *batches,
       }
       case 3u:
       case 4u: {
-        size_t addr = static_cast<size_t>(t1) * 16u;
-        size_t span = static_cast<size_t>(qwc) * 16u;
+        uint64_t addr = static_cast<uint64_t>(t1) * 16ull;
+        uint64_t span = static_cast<uint64_t>(qwc) * 16ull;
         if (addr > size || span > size - addr) return false;
+        size_t addrOff = static_cast<size_t>(addr);
+        size_t spanLen = static_cast<size_t>(span);
         uint32_t cmd = (t3 >> 24) & 0x7Fu;
         if ((cmd & 0x60u) == 0x60u) {
-          SkyAddUnpack(&cur, t3, data + addr, span);
+          SkyAddUnpack(&cur, t3, data + addrOff, spanLen);
         } else {
-          SkyParseVif(batches, &cur, data + addr, data + addr + span);
+          SkyParseVif(batches, &cur, data + addrOff, data + addrOff + spanLen);
         }
         off += 16u;
         break;
@@ -2042,8 +2068,9 @@ static bool DecodePs2NativeGeometry(const uint8_t *chunkData,
           size_t vi = first + k;
           if (posU->bits == 32u) {
             geom->positions[vi] =
-                Vec3Make(SkyReadFloat(*posU, k, 0), SkyReadFloat(*posU, k, 1),
-                         SkyReadFloat(*posU, k, 2));
+                Vec3Make(FiniteFloat(SkyReadFloat(*posU, k, 0)),
+                         FiniteFloat(SkyReadFloat(*posU, k, 1)),
+                         FiniteFloat(SkyReadFloat(*posU, k, 2)));
           } else {
             geom->positions[vi] = Vec3Make(
                 static_cast<float>(SkyReadComp(*posU, k, 0)) * layout.posScale,
@@ -2052,8 +2079,8 @@ static bool DecodePs2NativeGeometry(const uint8_t *chunkData,
           }
           if (uvU && k < uvU->count) {
             if (uvU->bits == 32u) {
-              geom->uvs[vi * 2u + 0u] = SkyReadFloat(*uvU, k, 0);
-              geom->uvs[vi * 2u + 1u] = SkyReadFloat(*uvU, k, 1);
+              geom->uvs[vi * 2u + 0u] = FiniteFloat(SkyReadFloat(*uvU, k, 0));
+              geom->uvs[vi * 2u + 1u] = FiniteFloat(SkyReadFloat(*uvU, k, 1));
             } else if (uvU->bits == 16u) {
               geom->uvs[vi * 2u + 0u] =
                   static_cast<float>(SkyReadComp(*uvU, k, 0)) / 4096.0f;
@@ -2088,6 +2115,7 @@ static bool DecodePs2NativeGeometry(const uint8_t *chunkData,
               if (idxField != 0) {
                 uint32_t cleared = bits & ~0x3FFu;
                 memcpy(&wVal, &cleared, sizeof(wVal));
+                wVal = FiniteFloat(wVal);
                 int32_t bi32 = static_cast<int32_t>(idxField >> 2) - 1;
                 bone = bi32 > 0 ? static_cast<uint32_t>(bi32) : 0u;
               }
@@ -2185,11 +2213,11 @@ static bool DecodePs2NativeGeometry(const uint8_t *chunkData,
     }
     for (size_t vi = 0; vi < nVerts; ++vi) {
       Ps2VertKey k;
-      k.px = static_cast<int32_t>(floorf(geom->positions[vi].x * 1024.0f + 0.5f));
-      k.py = static_cast<int32_t>(floorf(geom->positions[vi].y * 1024.0f + 0.5f));
-      k.pz = static_cast<int32_t>(floorf(geom->positions[vi].z * 1024.0f + 0.5f));
-      k.pu = hasUv ? static_cast<int32_t>(floorf(geom->uvs[vi * 2u + 0u] * 2048.0f + 0.5f)) : 0;
-      k.pv = hasUv ? static_cast<int32_t>(floorf(geom->uvs[vi * 2u + 1u] * 2048.0f + 0.5f)) : 0;
+      k.px = FloatToInt32Clamped(geom->positions[vi].x, 1024.0f);
+      k.py = FloatToInt32Clamped(geom->positions[vi].y, 1024.0f);
+      k.pz = FloatToInt32Clamped(geom->positions[vi].z, 1024.0f);
+      k.pu = hasUv ? FloatToInt32Clamped(geom->uvs[vi * 2u + 0u], 2048.0f) : 0;
+      k.pv = hasUv ? FloatToInt32Clamped(geom->uvs[vi * 2u + 1u], 2048.0f) : 0;
       k.rgba = hasCol
                    ? (static_cast<uint32_t>(geom->prelitRgba[vi * 4u + 0u]) |
                       (static_cast<uint32_t>(geom->prelitRgba[vi * 4u + 1u]) << 8) |
@@ -2197,10 +2225,10 @@ static bool DecodePs2NativeGeometry(const uint8_t *chunkData,
                       (static_cast<uint32_t>(geom->prelitRgba[vi * 4u + 3u]) << 24))
                    : 0xFFFFFFFFu;
       k.boneIdx = hasSkin ? geom->skinBoneIndices[vi] : 0u;
-      k.w0 = hasSkin ? static_cast<uint32_t>(floorf(geom->skinBoneWeights[vi * 4u + 0u] * 256.0f + 0.5f)) : 0u;
-      k.w1 = hasSkin ? static_cast<uint32_t>(floorf(geom->skinBoneWeights[vi * 4u + 1u] * 256.0f + 0.5f)) : 0u;
-      k.w2 = hasSkin ? static_cast<uint32_t>(floorf(geom->skinBoneWeights[vi * 4u + 2u] * 256.0f + 0.5f)) : 0u;
-      k.w3 = hasSkin ? static_cast<uint32_t>(floorf(geom->skinBoneWeights[vi * 4u + 3u] * 256.0f + 0.5f)) : 0u;
+      k.w0 = hasSkin ? FloatToUint32Clamped(geom->skinBoneWeights[vi * 4u + 0u], 256.0f) : 0u;
+      k.w1 = hasSkin ? FloatToUint32Clamped(geom->skinBoneWeights[vi * 4u + 1u], 256.0f) : 0u;
+      k.w2 = hasSkin ? FloatToUint32Clamped(geom->skinBoneWeights[vi * 4u + 2u], 256.0f) : 0u;
+      k.w3 = hasSkin ? FloatToUint32Clamped(geom->skinBoneWeights[vi * 4u + 3u], 256.0f) : 0u;
       std::map<Ps2VertKey, uint16_t>::const_iterator it = lut.find(k);
       if (it != lut.end()) {
         remap[vi] = it->second;
@@ -3763,23 +3791,38 @@ class DioramaBuilder {
                  PortBannerExtractedScene *scene)
       : gameRoot_(gameRoot),
         scene_(scene),
+        shouldCancel_(NULL),
+        cancelUser_(NULL),
         whiteTexIdx_(-1),
         muzzleTexIdx_(-1) {
     *scene_ = PortBannerExtractedScene();
     scene_->preset = preset;
   }
 
+  void SetCancelCallback(bool (*shouldCancel)(void *), void *cancelUser) {
+    shouldCancel_ = shouldCancel;
+    cancelUser_ = cancelUser;
+  }
+
+  bool IsCancelled() const {
+    return shouldCancel_ && shouldCancel_(cancelUser_);
+  }
+
   bool InitResources(const std::vector<std::string> &imgEntries) {
+    if (IsCancelled()) return false;
     carcols_.Load(gameRoot_);
+    if (IsCancelled()) return false;
 
     const char *imgParts[2] = {"models", "gta3.img"};
     std::string imgPath;
     if (ResolvePathInsensitive(gameRoot_, imgParts, 2, &imgPath)) {
       if (img_.Open(imgPath)) {
         img_.IndexRequested(imgEntries);
+        if (IsCancelled()) return false;
         LoadBackCrewIfpPoses();
       }
     }
+    if (IsCancelled()) return false;
 
     const char *cutParts[2] = {"models", "cutscene.img"};
     std::string cutPath;
@@ -3791,6 +3834,7 @@ class DioramaBuilder {
         cutsceneImg_.IndexRequested(wantCut);
       }
     }
+    if (IsCancelled()) return false;
 
     const char *pimgParts[2] = {"models", "player.img"};
     std::string pimgPath;
@@ -3812,12 +3856,14 @@ class DioramaBuilder {
         playerImg_.IndexRequested(wantPlayer);
       }
     }
+    if (IsCancelled()) return false;
 
     const char *vehTxdParts[3] = {"models", "generic", "vehicle.txd"};
     std::string vehTxdPath;
     if (ResolvePathInsensitive(gameRoot_, vehTxdParts, 3, &vehTxdPath)) {
       vehicleTxd_.OpenFile(vehTxdPath);
     }
+    if (IsCancelled()) return false;
 
     std::string loadPath;
     if (ResolveLoadsTxdPath(gameRoot_, &loadPath)) {
@@ -4802,9 +4848,11 @@ class DioramaBuilder {
 
   bool AddBackCrewPortrait(float groundY) {
     bool any = false;
+    if (IsCancelled()) return false;
     // Yaw 0 deg maps ped +Y_sa forward to -Z_3ds so the crew faces the back viewer directly.
     Placement3D cjPl = {-0.45f, groundY, -3.85f, 0.0f, 3.22f};
     any |= AddBuffedCj(cjPl, kPoseCjCrossed);
+    if (IsCancelled()) return false;
 
     static const char *const kCesar[] = {"cesar"};
     static const char *const kSweet[] = {"sweet"};
@@ -4815,8 +4863,10 @@ class DioramaBuilder {
     // Flank CJ symmetrically with Cesar and Sweet, plus cutscene Kendl, Woozie, and The Truth.
     Placement3D cesarPl = {2.35f, groundY, -2.95f, 6.0f, 3.04f};
     any |= AddPosedPedWithWeapon(kCesar, 1, NULL, 0, kPoseRelaxedHip, cesarPl, false, 0.0f);
+    if (IsCancelled()) return false;
     Placement3D sweetPl = {-3.45f, groundY, -2.95f, -6.0f, 3.08f};
     any |= AddPosedPedWithWeapon(kSweet, 1, NULL, 0, kPoseRelaxedStand, sweetPl, false, 0.0f);
+    if (IsCancelled()) return false;
     static const char *const kCsKendl[] = {"cskendl"};
     Placement3D kendlPl = {5.15f, groundY, -2.20f, 10.0f, 2.98f};
     bool addedKendl = false;
@@ -4824,13 +4874,15 @@ class DioramaBuilder {
       addedKendl = AddPosedPedWithWeapon(kCsKendl, 1, NULL, 0, kPoseRelaxedHipL,
                                          kendlPl, false, 0.0f, &cutsceneImg_);
     }
-    if (!addedKendl) {
+    if (!addedKendl && !IsCancelled()) {
       addedKendl = AddPosedPedWithWeapon(kKendl, 1, NULL, 0, kPoseRelaxedHipL,
                                          kendlPl, false, 0.0f);
     }
     any |= addedKendl;
+    if (IsCancelled()) return false;
     Placement3D wooziePl = {-6.55f, groundY, -2.20f, -12.0f, 3.04f};
     any |= AddPosedPedWithWeapon(kWoozie, 1, NULL, 0, kPoseRelaxedCalm, wooziePl, false, 0.0f);
+    if (IsCancelled()) return false;
     Placement3D truthPl = {7.85f, groundY, -1.65f, 14.0f, 3.02f};
     any |= AddPosedPedWithWeapon(kTruth, 1, NULL, 0, kPoseRelaxedTruth, truthPl, false, 0.0f);
 
@@ -4844,9 +4896,11 @@ class DioramaBuilder {
   }
 
   void Finalize() {
+    if (IsCancelled()) return;
     // Second-pass baked point lighting applies gunfire flashes and headlights across all meshes.
     if (!pointLights_.empty()) {
       for (size_t mi = 0; mi < scene_->meshes.size(); ++mi) {
+        if (IsCancelled()) return;
         if (mi >= meshReceiveLights_.size() || !meshReceiveLights_[mi]) continue;
         PortBannerAssetMesh &m = scene_->meshes[mi];
         const std::vector<Vec3> &norms = meshNormals_[mi];
@@ -4980,6 +5034,7 @@ class DioramaBuilder {
     // Step down vehicle and weapon textures first so backdrop, CJ, and crew faces stay sharp.
     scene_->estimatedCgfxBytes = PortBannerEstimateCgfxBytes(*scene_);
     while (scene_->estimatedCgfxBytes > PORT_BANNER_CGFX_TARGET_BYTES) {
+      if (IsCancelled()) return;
       int bestIdx = -1;
       uint32_t bestScore = 0;
       for (size_t i = 0; i < scene_->textures.size(); ++i) {
@@ -5594,6 +5649,8 @@ class DioramaBuilder {
 
   const char *gameRoot_;
   PortBannerExtractedScene *scene_;
+  bool (*shouldCancel_)(void *);
+  void *cancelUser_;
   CarcolsPalette carcols_;
   ImgArchive img_;
   ImgArchive cutsceneImg_;
@@ -5724,12 +5781,17 @@ bool PortBannerDecodePs2VagBlock(const uint8_t block[16],
   return true;
 }
 
-PortBannerExtractStatus PortBannerExtractScene(
+PortBannerExtractStatus PortBannerExtractSceneCancelable(
     const char *gameRoot,
     PortBannerPreset preset,
-    PortBannerExtractedScene *outScene) {
+    PortBannerExtractedScene *outScene,
+    bool (*shouldCancel)(void *),
+    void *cancelUser) {
   if (!outScene) return PORT_BANNER_EXTRACT_MISSING_DATA;
   *outScene = PortBannerExtractedScene();
+  if (shouldCancel && shouldCancel(cancelUser)) {
+    return PORT_BANNER_EXTRACT_MISSING_DATA;
+  }
   if (preset <= PORT_BANNER_PRESET_DEFAULT ||
       preset >= PORT_BANNER_PRESET_COUNT) {
     outScene->preset = PORT_BANNER_PRESET_DEFAULT;
@@ -5803,7 +5865,9 @@ PortBannerExtractStatus PortBannerExtractScene(
   }
 
   DioramaBuilder builder(gameRoot, preset, outScene);
-  if (!builder.InitResources(wantedImg)) {
+  builder.SetCancelCallback(shouldCancel, cancelUser);
+  if (!builder.InitResources(wantedImg) || builder.IsCancelled()) {
+    *outScene = PortBannerExtractedScene();
     return PORT_BANNER_EXTRACT_MISSING_DATA;
   }
 
@@ -5817,6 +5881,7 @@ PortBannerExtractStatus PortBannerExtractScene(
       static const char *const kFrontCards[] = {"loadsc2", "loadsc7", "loadsc1", "loadsc13"};
       static const char *const kBackCards[] = {"loadsc8", "loadsc5", "loadsc7", "loadsc14"};
       hasBackdrop = builder.AddBackdropCard(kFrontCards, 4, kBackCards, 4);
+      if (builder.IsCancelled()) break;
       builder.AddGroundPlinth(false);
       RgbColor groveGreen = RgbMake(24, 74, 30);
       RgbColor cream = RgbMake(224, 216, 196);
@@ -5824,20 +5889,26 @@ PortBannerExtractStatus PortBannerExtractScene(
       RgbColor silver = RgbMake(196, 192, 206);
       Placement3D groveCar = {-6.35f, groundY, 2.25f, -102.0f, 1.44f};
       anyActor |= builder.AddVehicle(kDrivebyCars, 3, groveGreen, cream, groveCar);
+      if (builder.IsCancelled()) break;
       Placement3D ballasCar = {6.35f, groundY, 2.25f, 102.0f, 1.44f};
       anyActor |= builder.AddVehicle(kShootoutCar, 2, ballasPurple, silver, ballasCar);
+      if (builder.IsCancelled()) break;
       Placement3D g1 = {-2.75f, groundY, 3.90f, -92.0f, 2.38f};
       anyActor |= builder.AddPosedPedWithWeapon(kDrivebyPed1, 3, kShootoutRifle,
                                                 3, kPoseRifleAim, g1, true, 3.8f);
+      if (builder.IsCancelled()) break;
       Placement3D g2 = {-7.85f, groundY, 4.30f, -78.0f, 2.38f};
       anyActor |= builder.AddPosedPedWithWeapon(kDrivebyPed2, 4, kDrivebyWep1,
                                                 3, kPoseDrivebyUzi, g2, true, 4.2f);
+      if (builder.IsCancelled()) break;
       Placement3D b1 = {2.75f, groundY, 3.90f, 92.0f, 2.38f};
       anyActor |= builder.AddPosedPedWithWeapon(kShootoutBallas1, 3, kDrivebyWep2,
                                                 3, kPoseCoverCrouch, b1, true, 3.8f);
+      if (builder.IsCancelled()) break;
       Placement3D b2 = {7.85f, groundY, 4.30f, 78.0f, 2.38f};
       anyActor |= builder.AddPosedPedWithWeapon(kShootoutBallas2, 3, kShootoutPistol,
                                                 2, kPoseLspdAim, b2, true, 4.2f);
+      if (builder.IsCancelled()) break;
       builder.AddFrontShootoutLights(groundY);
       anyActor |= builder.AddBackCrewPortrait(groundY);
       break;
@@ -5846,24 +5917,30 @@ PortBannerExtractStatus PortBannerExtractScene(
       static const char *const kFrontCards[] = {"loadsc1", "loadsc13", "loadsc7", "loadsc2"};
       static const char *const kBackCards[] = {"loadsc7", "loadsc8", "loadsc5", "loadsc14"};
       hasBackdrop = builder.AddBackdropCard(kFrontCards, 4, kBackCards, 4);
+      if (builder.IsCancelled()) break;
       builder.AddGroundPlinth(false);
       RgbColor ballasPurple = RgbMake(88, 26, 134);
       RgbColor silver = RgbMake(196, 192, 206);
       Placement3D carPl = {0.0f, groundY, 2.20f, -98.0f, 1.62f};
       anyActor |=
           builder.AddVehicle(kShootoutCar, 2, ballasPurple, silver, carPl);
+      if (builder.IsCancelled()) break;
       Placement3D g1 = {-8.1f, groundY, 3.70f, -92.0f, 2.42f};
       anyActor |= builder.AddPosedPedWithWeapon(
           kShootoutGrove1, 3, kShootoutRifle, 3, kPoseRifleAim, g1, true, 3.8f);
+      if (builder.IsCancelled()) break;
       Placement3D g2 = {-4.1f, groundY, 4.20f, -90.0f, 2.42f};
       anyActor |= builder.AddPosedPedWithWeapon(
           kShootoutGrove2, 3, kShootoutShotgun, 3, kPoseCoverCrouch, g2, true, 3.6f);
+      if (builder.IsCancelled()) break;
       Placement3D b1 = {4.1f, groundY, 4.20f, 90.0f, 2.42f};
       anyActor |= builder.AddPosedPedWithWeapon(
           kShootoutBallas1, 3, kShootoutUzi, 3, kPoseDrivebyUzi, b1, true, 3.6f);
+      if (builder.IsCancelled()) break;
       Placement3D b2 = {8.1f, groundY, 3.70f, 92.0f, 2.42f};
       anyActor |= builder.AddPosedPedWithWeapon(
           kShootoutBallas2, 3, kShootoutPistol, 2, kPoseCoverCrouch, b2, true, 3.8f);
+      if (builder.IsCancelled()) break;
       builder.AddFrontShootoutLights(groundY);
       anyActor |= builder.AddBackCrewPortrait(groundY);
       break;
@@ -5872,11 +5949,13 @@ PortBannerExtractStatus PortBannerExtractScene(
       static const char *const kFrontCards[] = {"loadsc3", "loadsc12", "loadsc7", "loadsc2"};
       static const char *const kBackCards[] = {"loadsc5", "loadsc8", "loadsc7", "loadsc14"};
       hasBackdrop = builder.AddBackdropCard(kFrontCards, 4, kBackCards, 4);
+      if (builder.IsCancelled()) break;
       builder.AddGroundPlinth(false);
       RgbColor black = RgbMake(22, 24, 30);
       RgbColor white = RgbMake(236, 236, 238);
       Placement3D copPl = {-5.4f, groundY, 2.25f, -100.0f, 1.54f};
       anyActor |= builder.AddVehicle(kChaseCopCar, 3, black, white, copPl);
+      if (builder.IsCancelled()) break;
       // Red and blue LSPD cruiser lightbar beacons and roof point lights.
       builder.AddPointLight(Vec3Make(-5.7f, groundY + 2.6f, 2.05f), 1.0f, 0.14f, 0.10f, 6.0f, 1.50f);
       builder.AddPointLight(Vec3Make(-4.8f, groundY + 2.6f, 2.45f), 0.12f, 0.42f, 1.0f, 6.0f, 1.50f);
@@ -5886,9 +5965,11 @@ PortBannerExtractStatus PortBannerExtractScene(
       Placement3D suspPl = {5.4f, groundY, 2.25f, -100.0f, 1.54f};
       anyActor |=
           builder.AddVehicle(kChaseSuspectCar, 2, suspectCol, white, suspPl);
+      if (builder.IsCancelled()) break;
       Placement3D copPed = {-0.8f, groundY, 4.15f, -92.0f, 2.42f};
       anyActor |= builder.AddPosedPedWithWeapon(kChaseOfficer, 3, kChaseWeapon,
                                                 2, kPoseLspdAim, copPed, true, 3.8f);
+      if (builder.IsCancelled()) break;
       anyActor |= builder.AddBackCrewPortrait(groundY);
       break;
     }
@@ -5896,11 +5977,13 @@ PortBannerExtractStatus PortBannerExtractScene(
       static const char *const kFrontCards[] = {"loadsc7", "loadsc13", "loadsc5", "loadsc2"};
       static const char *const kBackCards[] = {"loadsc2", "loadsc8", "loadsc5", "loadsc14"};
       hasBackdrop = builder.AddBackdropCard(kFrontCards, 4, kBackCards, 4);
+      if (builder.IsCancelled()) break;
       builder.AddGroundPlinth(true);
       RgbColor teal = RgbMake(26, 158, 178);
       RgbColor warmCream = RgbMake(244, 230, 190);
       Placement3D heroPl = {0.0f, -3.75f, 2.65f, -98.0f, 1.94f};
       anyActor |= builder.AddVehicle(kIconicCars, 3, teal, warmCream, heroPl);
+      if (builder.IsCancelled()) break;
       anyActor |= builder.AddBackCrewPortrait(groundY);
       break;
     }
@@ -5908,13 +5991,28 @@ PortBannerExtractStatus PortBannerExtractScene(
       break;
   }
 
+  if (builder.IsCancelled()) {
+    *outScene = PortBannerExtractedScene();
+    return PORT_BANNER_EXTRACT_MISSING_DATA;
+  }
   builder.Finalize();
+  if (builder.IsCancelled()) {
+    *outScene = PortBannerExtractedScene();
+    return PORT_BANNER_EXTRACT_MISSING_DATA;
+  }
   if (!anyActor && !hasBackdrop) {
     *outScene = PortBannerExtractedScene();
     outScene->preset = PORT_BANNER_PRESET_DEFAULT;
     return PORT_BANNER_EXTRACT_MISSING_DATA;
   }
   return PORT_BANNER_EXTRACT_OK;
+}
+
+PortBannerExtractStatus PortBannerExtractScene(
+    const char *gameRoot,
+    PortBannerPreset preset,
+    PortBannerExtractedScene *outScene) {
+  return PortBannerExtractSceneCancelable(gameRoot, preset, outScene, NULL, NULL);
 }
 
 PortBannerExtractStatus PortBannerExtractIcon(

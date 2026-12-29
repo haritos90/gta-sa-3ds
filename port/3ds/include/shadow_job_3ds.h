@@ -49,6 +49,7 @@ struct PortShadowCandidate {
     int32_t firstSection;
     const PortShadowColVert *verts;
     const PortShadowColTri *tris;
+    // Unused; worker computes triangle normals directly from decompressed vertices.
     const PortShadowColPlane *planes;
     int32_t numTris;
 };

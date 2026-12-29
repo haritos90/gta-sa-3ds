@@ -149,8 +149,8 @@ void CGangWars::StartOffensiveGangWar() {
       TimeStarted = CTimer::GetTimeInMilliseconds();
       State = GW_CLEARINGSTREETS;
 #ifdef PLATFORM_3DS
-      if (!bTrainingMission && !PortMissionRetryIsMissionActive() &&
-          !PortMissionRetryIsReplaying())
+      if (PortMissionRetryAvailable() && !bTrainingMission &&
+          !PortMissionRetryIsMissionActive() && !PortMissionRetryIsReplaying())
         PortMissionRetryClearSnapshot();
 #endif
       ClearTheStreets();
@@ -435,7 +435,8 @@ void CGangWars::Update() {
         FightTimer += GANGWAR_DEFEND_EXTRA_FIGHT_TIME;
         State2 = GW2_FIGHT;
 #ifdef PLATFORM_3DS
-        if (!bTrainingMission && !PortMissionRetryIsMissionActive() &&
+        if (PortMissionRetryAvailable() && !bTrainingMission &&
+            !PortMissionRetryIsMissionActive() &&
             !PortMissionRetryIsReplaying())
           PortMissionRetryClearSnapshot();
 #endif

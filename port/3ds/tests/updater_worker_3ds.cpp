@@ -45,6 +45,7 @@ u64 lookupEndMs;
 u64 writeEndMs;
 int writesFinished;
 int writesStarted;
+int installSawCancel;
 int homeLocks;
 int homeUnlocks;
 int threadsStarted;
@@ -181,6 +182,32 @@ void TestSuspendStaysBounded()
     CHECK(Now() - start <= 300);
     __atomic_store_n(&clockMs, start + 10000, __ATOMIC_RELEASE);
     CHECK(ReachState(PORT_UPDATE_IDLE));
+}
+
+void TestSuspendFinishesAPackageWrite()
+{
+    FindRelease();
+    const int locks = homeLocks;
+    const int unlocks = homeUnlocks;
+    const int finished = writesFinished;
+    __atomic_store_n(&installSawCancel, 0, __ATOMIC_RELEASE);
+    installReason = NULL;
+    installResult = 0;
+    const u64 start = Now();
+    __atomic_store_n(&writeEndMs, start + 3000, __ATOMIC_RELEASE);
+    const int started = __atomic_load_n(&writesStarted, __ATOMIC_ACQUIRE);
+    PortUpdateStartInstall();
+    for (int i = 0; i < 20000 && __atomic_load_n(&writesStarted, __ATOMIC_ACQUIRE) == started; i++)
+        usleep(100);
+    PortUpdateSuspend();
+    CHECK(__atomic_load_n(&writesFinished, __ATOMIC_ACQUIRE) == finished + 1);
+    CHECK(__atomic_load_n(&installSawCancel, __ATOMIC_ACQUIRE) == 0);
+    CHECK(Now() - start >= 3000);
+    CHECK(homeLocks == locks + 1);
+    CHECK(homeUnlocks == unlocks + 1);
+    PortUpdateStatus status;
+    PortUpdateGetStatus(&status);
+    CHECK(status.state == PORT_UPDATE_READY_RESTART);
 }
 
 PortUpdateStatus RunInstallToItsEnd()
@@ -525,12 +552,18 @@ int PortUpdateNetHttpsRequest(const char *, uint16_t, const char *path, const ch
     return onBody((const uint8_t *)body.data(), body.size(), user) > 0 ? 0 : -1;
 }
 
-int PortUpdateNetInstallCia(const char *path, PortUpdateProgressFn, PortUpdateCancelFn, void *, uint32_t *resultOut,
-                            char *errorOut, size_t errorSize)
+int PortUpdateNetInstallCia(const char *path, PortUpdateProgressFn, PortUpdateCancelFn shouldCancel, void *user,
+                            uint32_t *resultOut, char *errorOut, size_t errorSize)
 {
     CHECK(strcmp(path, STAGED_PATH) == 0 && StagedFileHolds(PAYLOAD));
     __atomic_add_fetch(&writesStarted, 1, __ATOMIC_ACQ_REL);
-    WaitUntil(&writeEndMs);
+    while (Now() < __atomic_load_n(&writeEndMs, __ATOMIC_ACQUIRE)) {
+        if (shouldCancel && shouldCancel(user))
+            __atomic_store_n(&installSawCancel, 1, __ATOMIC_RELEASE);
+        usleep(50);
+    }
+    if (shouldCancel && shouldCancel(user))
+        __atomic_store_n(&installSawCancel, 1, __ATOMIC_RELEASE);
     __atomic_add_fetch(&writesFinished, 1, __ATOMIC_ACQ_REL);
     if (installReason) {
         *resultOut = installResult;
@@ -578,6 +611,7 @@ int main()
     TestShutdownLeavesABlockedLookup();
     TestShutdownFinishesAPackageWrite();
     TestSuspendStaysBounded();
+    TestSuspendFinishesAPackageWrite();
     TestFailedInstallNamesTheReasonAndTheNextStep();
     TestSavedPackageIsInstalledAfterARestart();
     TestDamagedSavedPackageIsDownloadedAgain();

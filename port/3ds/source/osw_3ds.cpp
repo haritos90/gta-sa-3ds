@@ -142,8 +142,9 @@ int nullWindow;
 const char *exitReason;
 bool resumedFromSuspend;
 Port3dsInputState nativeInput;
-// Raw post-harness physical button mask consumed by button-sequence cheat detection.
+// Raw post-harness physical button mask and suppression mask for pad cheat detection.
 uint32_t rawCheatPadButtons;
+uint32_t suppressedCheatPadButtons;
 typedef char CheatBtnCheckA[(static_cast<unsigned>(PORT3DS_CHEAT_BTN_A) == static_cast<unsigned>(PORT3DS_BUTTON_A)) ? 1 : -1];
 typedef char CheatBtnCheckB[(static_cast<unsigned>(PORT3DS_CHEAT_BTN_B) == static_cast<unsigned>(PORT3DS_BUTTON_B)) ? 1 : -1];
 typedef char CheatBtnCheckX[(static_cast<unsigned>(PORT3DS_CHEAT_BTN_X) == static_cast<unsigned>(PORT3DS_BUTTON_X)) ? 1 : -1];
@@ -1010,16 +1011,12 @@ void MessageLoop()
     u32 touchKeysHeld = hidKeysHeld();
     u32 touchKeysUp = hidKeysUp();
     if (gGameState == GS_PLAYING_GAME) {
-        if (PortMissionRetryAvailable() && !PortMissionRetryIsMissionActive() && !PortMissionRetryIsReplaying()) {
-            const bool startedOtherActivity = CTheScripts::IsPlayerOnAMission() != 0 ||
-                                              CTheScripts::bAlreadyRunningAMissionScript != 0 ||
-                                              CTheScripts::bMiniGameInProgress != 0 ||
-                                              (CGangWars::GangWarFightingGoingOn() && !CGangWars::bTrainingMission);
-            if (startedOtherActivity) {
-                PortMissionRetryClearSnapshot();
-                PortBottomUiMarkDirty();
-            }
-        }
+        const bool activityActive = CTheScripts::IsPlayerOnAMission() != 0 ||
+                                    CTheScripts::bAlreadyRunningAMissionScript != 0 ||
+                                    CTheScripts::bMiniGameInProgress != 0 ||
+                                    (CGangWars::GangWarFightingGoingOn() && !CGangWars::bTrainingMission);
+        if (PortMissionRetryUpdateOtherActivity(activityActive))
+            PortBottomUiMarkDirty();
         PortMissionRetryTickInput retryTick;
         retryTick.nowMs = (uint32_t)osGetTime();
         retryTick.inGameplayState = CGameLogic::GameState == CGameLogic::GAMESTATE_PLAYING;
@@ -1111,13 +1108,23 @@ int CapturePad(unsigned int padID)
     Port3dsInputState input = nativeInput;
     bool skipPress = false;
     PortTestHarnessApplyInput(&input, &skipPress);
-    rawCheatPadButtons = (PortBottomUiIsDiagActive() || PortBottomUiIsPoolViewActive())
-                             ? 0u
-                             : (uint32_t)input.buttons;
-    if (rawCheatPadButtons & PORT3DS_BUTTON_SELECT) {
-        rawCheatPadButtons &= ~(uint32_t)(PORT3DS_BUTTON_DPAD_UP | PORT3DS_BUTTON_DPAD_DOWN |
-                                          PORT3DS_BUTTON_DPAD_LEFT | PORT3DS_BUTTON_DPAD_RIGHT);
+    rawCheatPadButtons = (uint32_t)input.buttons;
+    uint32_t suppressed = 0u;
+    if (PortBottomUiIsDiagActive() || PortBottomUiIsPoolViewActive()) {
+        suppressed = ~0u;
+    } else {
+        const uint32_t retryChord =
+            (uint32_t)(PORT3DS_BUTTON_L | PORT3DS_BUTTON_R | PORT3DS_BUTTON_SELECT);
+        if ((PortMissionRetryIsPromptVisible() || PortMissionRetryIsLoadPending()) &&
+            !FrontEndMenuManager.m_bMenuActive &&
+            (rawCheatPadButtons & retryChord) == retryChord) {
+            suppressed = ~0u;
+        } else if (rawCheatPadButtons & PORT3DS_BUTTON_SELECT) {
+            suppressed = (uint32_t)(PORT3DS_BUTTON_DPAD_UP | PORT3DS_BUTTON_DPAD_DOWN |
+                                    PORT3DS_BUTTON_DPAD_LEFT | PORT3DS_BUTTON_DPAD_RIGHT);
+        }
     }
+    suppressedCheatPadButtons = suppressed;
     PortBottomUiMergeTouchSticks(&input.circleX, &input.circleY, &input.cStickX, &input.cStickY);
     // Menus and input scripts always use the default layout, so neither depends on stored bindings.
     const bool defaultLayout = FrontEndMenuManager.m_bMenuActive || PortTestHarnessDefaultLayout();
@@ -1745,6 +1752,8 @@ int PortPadFamily(int) { return PORT_PAD_FAMILY_NONE; }
 int PortPadButtonOf(int, int) { return PORT_PAD_BUTTON_NONE; }
 
 uint32_t Port3dsGetRawCheatPadButtons() { return rawCheatPadButtons; }
+
+uint32_t Port3dsGetSuppressedCheatPadButtons() { return suppressedCheatPadButtons; }
 
 int32 MenuGetNumDisplays() { return 1; }
 

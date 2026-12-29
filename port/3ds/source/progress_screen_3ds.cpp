@@ -562,7 +562,7 @@ void DrawNoticeFrame(const char *title, const char *const *lines, int lineCount,
             y += 5.0f;
             continue;
         }
-        char gxt[160];
+        char gxt[256];
         FormatFontString(lines[i], gxt, sizeof(gxt));
         if (!gxt[0]) {
             y += 5.0f;

@@ -81,7 +81,9 @@ WorkerAction activeAction;
 volatile int workerRunning;
 volatile int workerDone;
 volatile int cancelFlag;
+volatile int userCancelFlag;
 volatile int cancelFromSuspend;
+volatile int bannerBuildActive;
 
 void LockState()
 {
@@ -146,13 +148,22 @@ bool WritingPackage()
 
 // Cancel the worker and wait a bounded time for it to end:
 // - a name lookup cannot be cancelled, so PortUpdatePoll reaps a late worker
-// - finishWrite waits longer, because a package cut off mid-write stays half installed
+// - finishWrite defers cancel during package writes and waits for active installs or banner builds
 void CancelWorker(bool finishWrite)
 {
-    __atomic_store_n(&cancelFlag, 1, __ATOMIC_RELEASE);
+    bool waitedCritical = false;
+    LockState();
+    const bool deferCancel = finishWrite && currentStatus.state == PORT_UPDATE_INSTALLING;
+    if (!deferCancel)
+        __atomic_store_n(&cancelFlag, 1, __ATOMIC_RELEASE);
+    if (deferCancel || (finishWrite && __atomic_load_n(&bannerBuildActive, __ATOMIC_ACQUIRE) != 0))
+        waitedCritical = true;
+    UnlockState();
     const u64 start = osGetTime();
     while (__atomic_load_n(&workerRunning, __ATOMIC_ACQUIRE) && !__atomic_load_n(&workerDone, __ATOMIC_ACQUIRE)) {
-        if (osGetTime() - start >= WORKER_WAIT_MAX_MS && !(finishWrite && WritingPackage()))
+        if (finishWrite && (WritingPackage() || __atomic_load_n(&bannerBuildActive, __ATOMIC_ACQUIRE) != 0))
+            waitedCritical = true;
+        if (osGetTime() - start >= WORKER_WAIT_MAX_MS && !waitedCritical)
             break;
         svcSleepThread(5000000ULL);
     }
@@ -166,13 +177,15 @@ uint64_t MissingSdSpace(uint64_t bytes)
     if (R_FAILED(FSUSER_GetSdmcArchiveResource(&resource)))
         return 0;
     const uint64_t available = (uint64_t)resource.freeClusters * resource.clusterSize;
-    const uint64_t needed = bytes + DOWNLOAD_SPACE_MARGIN;
+    const uint64_t needed = bytes > UINT64_MAX - DOWNLOAD_SPACE_MARGIN ? UINT64_MAX : bytes + DOWNLOAD_SPACE_MARGIN;
     return needed > available ? needed - available : 0;
 }
 
 // The downloaded file stays on the card while the system writes its own copy.
 uint64_t MissingUpdateSpace(uint64_t packageBytes)
 {
+    if (packageBytes > (UINT64_MAX - DOWNLOAD_SPACE_MARGIN) / 2)
+        return MissingSdSpace(UINT64_MAX - DOWNLOAD_SPACE_MARGIN);
     return MissingSdSpace(packageBytes * 2);
 }
 
@@ -197,6 +210,11 @@ void SetInstallFailed(const char *reason, uint32_t result, const char *version)
 int CheckCancelled(void *)
 {
     return __atomic_load_n(&cancelFlag, __ATOMIC_RELAXED) != 0 ? 1 : 0;
+}
+
+int CheckInstallCancelled(void *)
+{
+    return __atomic_load_n(&userCancelFlag, __ATOMIC_RELAXED) != 0 ? 1 : 0;
 }
 
 struct MemorySink {
@@ -656,9 +674,20 @@ void RunInstall()
         hook = PortBannerDefaultUpdaterHook;
 #endif
     if (hook) {
+        LockState();
+        const bool cancelledBeforeHook = __atomic_load_n(&cancelFlag, __ATOMIC_RELAXED) != 0;
+        if (!cancelledBeforeHook)
+            __atomic_store_n(&bannerBuildActive, 1, __ATOMIC_RELEASE);
+        UnlockState();
+        if (cancelledBeforeHook) {
+            unlink(finalPath);
+            SetState(PORT_UPDATE_AVAILABLE, PortLocGet("upd.status.install_cancelled"));
+            return;
+        }
         PortUpdateBannerResult bannerRes =
             hook(finalPath, rel.version, OnBannerInstallStage, OnCiaInstallProgress, CheckCancelled, NULL,
                  &result, error, sizeof(error));
+        __atomic_store_n(&bannerBuildActive, 0, __ATOMIC_RELEASE);
         if (bannerRes == PORT_UPDATE_BANNER_INSTALLED) {
             unlink(finalPath);
             const bool cancelledLate = CheckCancelled(NULL) != 0;
@@ -701,11 +730,22 @@ void RunInstall()
         }
     }
 
-    SetState(PORT_UPDATE_INSTALLING, PortLocGet("upd.status.installing"));
-    if (PortUpdateNetInstallCia(finalPath, OnCiaInstallProgress, CheckCancelled, NULL, &result, error,
+    LockState();
+    const bool cancelledBeforeInstall = __atomic_load_n(&cancelFlag, __ATOMIC_RELAXED) != 0;
+    if (!cancelledBeforeInstall) {
+        currentStatus.state = PORT_UPDATE_INSTALLING;
+        snprintf(currentStatus.detail, sizeof(currentStatus.detail), "%s", PortLocGet("upd.status.installing"));
+    }
+    UnlockState();
+    if (cancelledBeforeInstall) {
+        unlink(finalPath);
+        SetState(PORT_UPDATE_AVAILABLE, PortLocGet("upd.status.install_cancelled"));
+        return;
+    }
+    if (PortUpdateNetInstallCia(finalPath, OnCiaInstallProgress, CheckInstallCancelled, NULL, &result, error,
                                 sizeof(error)) == 0) {
         unlink(finalPath);
-        const bool cancelledLate = CheckCancelled(NULL) != 0;
+        const bool cancelledLate = CheckInstallCancelled(NULL) != 0;
         PortDiagEvent("updater installed cia", rel.tag);
         LockState();
         readyRestartAtMs = cancelledLate ? 0 : osGetTime();
@@ -716,7 +756,7 @@ void RunInstall()
         UnlockState();
         return;
     }
-    if (CheckCancelled(NULL)) {
+    if (CheckInstallCancelled(NULL)) {
         unlink(finalPath);
         SetState(PORT_UPDATE_AVAILABLE, PortLocGet("upd.status.install_cancelled"));
         return;
@@ -779,7 +819,9 @@ bool StartWorker(WorkerAction action)
     readyRestartAtMs = 0;
     UnlockState();
     __atomic_store_n(&cancelFlag, 0, __ATOMIC_RELEASE);
+    __atomic_store_n(&userCancelFlag, 0, __ATOMIC_RELEASE);
     __atomic_store_n(&cancelFromSuspend, 0, __ATOMIC_RELEASE);
+    __atomic_store_n(&bannerBuildActive, 0, __ATOMIC_RELEASE);
     __atomic_store_n(&workerDone, 0, __ATOMIC_RELEASE);
     __atomic_store_n(&workerRunning, 1, __ATOMIC_RELEASE);
 
@@ -850,7 +892,7 @@ void LoadTestMock()
                  "- Skip initial title banner after update restart.\n"
                  "- Granular Circle Pad and C-Stick tuning.");
         if (mockStaged)
-            SetInstallFailed("installer does not answer", INSTALL_RESULT_LOWER_VERSION, v);
+            SetInstallFailed("installer does not answer", 0xD8A08004u, v);
     } else if (strcasecmp(mode, "downloading") == 0) {
         const char *v = (count >= 2 && strcasecmp(ver, "open") != 0 && strcasecmp(ver, "branded") != 0) ? ver : "0.2.0";
         unsigned pct = (count >= 3 && strcasecmp(arg3, "open") != 0 && strcasecmp(arg3, "branded") != 0)
@@ -974,8 +1016,9 @@ extern "C" void PortUpdateCancel()
 {
     if (!stateInitialized)
         return;
-    __atomic_store_n(&cancelFlag, 1, __ATOMIC_RELEASE);
     LockState();
+    __atomic_store_n(&userCancelFlag, 1, __ATOMIC_RELEASE);
+    __atomic_store_n(&cancelFlag, 1, __ATOMIC_RELEASE);
     readyRestartAtMs = 0;
     if (currentStatus.state == PORT_UPDATE_READY_RESTART)
         snprintf(currentStatus.detail, sizeof(currentStatus.detail), "%s", PortLocGet("upd.status.installed_restart"));

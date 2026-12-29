@@ -12,6 +12,16 @@
 #include "persistence_3ds.h"
 #include "rg_etc1.h"
 
+PortBannerExtractStatus PortBannerExtractSceneCancelable(
+    const char *gameRoot, PortBannerPreset preset,
+    PortBannerExtractedScene *outScene,
+    bool (*shouldCancel)(void *), void *cancelUser);
+
+bool PortBannerBuildSceneCbmdCancelable(
+    const PortBannerScene &scene, std::vector<uint8_t> &outCbmd,
+    PortBannerResult *outError,
+    bool (*shouldCancel)(void *), void *cancelUser);
+
 #ifdef __3DS__
 #include "diagnostics_3ds.h"
 #include "frontend_3ds.h"
@@ -464,7 +474,23 @@ void UpdaterProgressForward(uint64_t done, uint64_t total, void *rawCtx)
     uint32_t t = (total > 0xFFFFFFFFu) ? 0xFFFFFFFFu : static_cast<uint32_t>(total);
     bridge->cb(d, t, bridge->ctx);
 }
+
+struct UpdaterCancelBridge {
+    PortUpdateBannerCancelFn cb;
+    void *ctx;
+};
+
+bool UpdaterCancelForward(void *rawCtx)
+{
+    UpdaterCancelBridge *bridge = reinterpret_cast<UpdaterCancelBridge *>(rawCtx);
+    return bridge && bridge->cb && bridge->cb(bridge->ctx) != 0;
+}
 #endif
+
+bool CancelRequested(bool (*shouldCancel)(void *), void *cancelUser)
+{
+    return shouldCancel && shouldCancel(cancelUser);
+}
 
 }  // namespace
 
@@ -510,7 +536,8 @@ const char *PortBannerPresetDescLocKey(int preset)
 bool BuildBannerPayloadWithProgress(const char *gameRootDir, int preset,
                                     const char *shortTitle, const char *longTitle, const char *publisher,
                                     std::vector<uint8_t> *outCbmd, std::vector<uint8_t> *outSmdh,
-                                    uint32_t *outHash, PortBannerProgressFn progressCb, void *progressCtx)
+                                    uint32_t *outHash, PortBannerProgressFn progressCb, void *progressCtx,
+                                    bool (*shouldCancel)(void *) = NULL, void *cancelUser = NULL)
 {
     if (!outCbmd || !outSmdh)
         return false;
@@ -518,6 +545,8 @@ bool BuildBannerPayloadWithProgress(const char *gameRootDir, int preset,
     outSmdh->clear();
     if (outHash)
         *outHash = 0u;
+    if (CancelRequested(shouldCancel, cancelUser))
+        return false;
 
     if (preset < PORT_BANNER_PRESET_DEFAULT || preset >= PORT_BANNER_PRESET_COUNT)
         return false;
@@ -547,11 +576,11 @@ bool BuildBannerPayloadWithProgress(const char *gameRootDir, int preset,
         return false;
 
     PortBannerExtractedScene extracted;
-    if (PortBannerExtractScene(gameRootDir, static_cast<PortBannerPreset>(preset), &extracted) !=
-        PORT_BANNER_EXTRACT_OK) {
+    if (PortBannerExtractSceneCancelable(gameRootDir, static_cast<PortBannerPreset>(preset), &extracted,
+                                         shouldCancel, cancelUser) != PORT_BANNER_EXTRACT_OK) {
         return false;
     }
-    if (extracted.meshes.empty())
+    if (CancelRequested(shouldCancel, cancelUser) || extracted.meshes.empty())
         return false;
 
     if (progressCb)
@@ -570,11 +599,15 @@ bool BuildBannerPayloadWithProgress(const char *gameRootDir, int preset,
     } else {
         FillNeutralEmblemRgba(48, 48, &iconRgba);
     }
+    if (CancelRequested(shouldCancel, cancelUser))
+        return false;
 
     PortBannerExtractedAudio jingle;
     bool hasJingle = (PortBannerExtractJingle(gameRootDir, &jingle, 0) == PORT_BANNER_EXTRACT_OK &&
                       jingle.channels == 2u && jingle.numFrames > 0u &&
                       jingle.samples.size() >= static_cast<size_t>(jingle.numFrames) * 2u);
+    if (CancelRequested(shouldCancel, cancelUser))
+        return false;
     uint32_t audioFrames = 0u;
     uint32_t audioRate = PORT_BANNER_AUDIO_SAMPLE_RATE;
     if (hasJingle) {
@@ -592,6 +625,8 @@ bool BuildBannerPayloadWithProgress(const char *gameRootDir, int preset,
     std::vector<std::string> usedTexNames;
     textures.reserve(extracted.textures.size() + 1u);
     for (size_t i = 0; i < extracted.textures.size(); ++i) {
+        if (CancelRequested(shouldCancel, cancelUser))
+            return false;
         const PortBannerAssetTexture &src = extracted.textures[i];
         WorkingTexture wt;
         SanitizeUniqueName(src.name, "tex_", static_cast<uint32_t>(i), usedTexNames, wt.name);
@@ -666,6 +701,8 @@ bool BuildBannerPayloadWithProgress(const char *gameRootDir, int preset,
     std::vector<std::string> usedMeshNames;
     meshes.reserve(extracted.meshes.size());
     for (size_t i = 0; i < extracted.meshes.size(); ++i) {
+        if (CancelRequested(shouldCancel, cancelUser))
+            return false;
         const PortBannerAssetMesh &src = extracted.meshes[i];
         if (src.vertices.empty() || src.indices.size() < 3u)
             continue;
@@ -750,6 +787,8 @@ bool BuildBannerPayloadWithProgress(const char *gameRootDir, int preset,
     bool cbmdBuilt = false;
     const size_t maxAttempts = textures.size() * 6u + 4u;
     for (size_t attempt = 0; attempt < maxAttempts; ++attempt) {
+        if (CancelRequested(shouldCancel, cancelUser))
+            return false;
         std::vector<PortBannerTexture> cgfxTextures(textures.size());
         for (size_t i = 0; i < textures.size(); ++i) {
             std::memset(&cgfxTextures[i], 0, sizeof(cgfxTextures[i]));
@@ -775,11 +814,11 @@ bool BuildBannerPayloadWithProgress(const char *gameRootDir, int preset,
         }
 
         PortBannerResult err = PORT_BANNER_CGFX_OK;
-        if (PortBannerBuildSceneCbmd(scene, *outCbmd, &err)) {
+        if (PortBannerBuildSceneCbmdCancelable(scene, *outCbmd, &err, shouldCancel, cancelUser)) {
             cbmdBuilt = true;
             break;
         }
-        if (err != PORT_BANNER_CGFX_ERR_TOO_LARGE)
+        if (CancelRequested(shouldCancel, cancelUser) || err != PORT_BANNER_CGFX_ERR_TOO_LARGE)
             return false;
 
         // First downgrade any RGB8 texture to RGB565 before halving dimensions.
@@ -821,7 +860,7 @@ bool BuildBannerPayloadWithProgress(const char *gameRootDir, int preset,
         wt.rgba.swap(scaled);
     }
 
-    if (!cbmdBuilt)
+    if (!cbmdBuilt || CancelRequested(shouldCancel, cancelUser))
         return false;
 
     PortBannerResult smdhErr = PORT_BANNER_CGFX_OK;
@@ -1129,17 +1168,16 @@ extern "C" PortUpdateBannerResult PortBannerDefaultUpdaterHook(
         errorOut[0] = '\0';
 
     const uint64_t titleId = 0x0004000000000000ULL | (static_cast<uint64_t>(GTASA_3DS_CIA_UNIQUE_ID) << 8);
+    // Keep coerced preset local so the worker never writes UI settings.
     int preset = PortBannerClampPreset(GetBannerPreset());
     if (preset == PORT_BANNER_PRESET_DEFAULT) {
         PortBannerState state;
         if (PortBannerLoadState(PortGameUserDirectory(), &state) &&
             PortBannerClampPreset(state.appliedPreset) != PORT_BANNER_PRESET_DEFAULT) {
             preset = PORT_BANNER_PRESET_GROVE_STREET;
-            SetBannerPreset(preset);
         }
     } else if (preset != PORT_BANNER_PRESET_GROVE_STREET) {
         preset = PORT_BANNER_PRESET_GROVE_STREET;
-        SetBannerPreset(preset);
     }
 
     uint16_t installedVer = 0u;
@@ -1160,8 +1198,13 @@ extern "C" PortUpdateBannerResult PortBannerDefaultUpdaterHook(
     std::vector<uint8_t> smdh;
     uint32_t payloadHash = 0u;
     if (preset != PORT_BANNER_PRESET_DEFAULT) {
-        if (!PortBannerBuildPayload(getDvdGamePath(), preset, GTASA_CIA_NAME, GTASA_CIA_LONG_NAME,
-                                    GTASA_CIA_AUTHOR, &cbmd, &smdh, &payloadHash)) {
+        UpdaterCancelBridge cancelBridge = {shouldCancel, ctx};
+        if (!BuildBannerPayloadWithProgress(getDvdGamePath(), preset, GTASA_CIA_NAME, GTASA_CIA_LONG_NAME,
+                                              GTASA_CIA_AUTHOR, &cbmd, &smdh, &payloadHash, NULL, NULL,
+                                              shouldCancel ? UpdaterCancelForward : NULL,
+                                              shouldCancel ? &cancelBridge : NULL)) {
+            if (shouldCancel && shouldCancel(ctx))
+                return PORT_UPDATE_BANNER_CANCELLED;
             if (errorOut && errorSize > 0u)
                 std::snprintf(errorOut, errorSize, "%s", PortLocGet("upd.status.banner_failed"));
             return PORT_UPDATE_BANNER_FAILED;

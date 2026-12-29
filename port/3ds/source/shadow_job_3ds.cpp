@@ -15,6 +15,9 @@ const int32_t SHAD_TYPE_MASKCOLOR_VAL = 3;
 const float COMPRESSED_TRANSLATION_SCALE = 128.0f;
 const float COMPRESSED_NORMAL_SCALE = 4096.0f;
 const int32_t MIN_NORMAL_Z = 409;
+const float MIN_NORMAL_Z_RATIO = (float)MIN_NORMAL_Z / COMPRESSED_NORMAL_SCALE;
+const float MIN_NORMAL_Z_RATIO_SQ = MIN_NORMAL_Z_RATIO * MIN_NORMAL_Z_RATIO;
+const float MIN_TRI_NORMAL_LEN_SQ = 1e-12f;
 
 const int32_t POOL_MAX_SHADOWS = 48;
 const int32_t POOL_MAX_CANDIDATES = 512;
@@ -135,7 +138,7 @@ void CutShadowAgainstCandidate(const PortShadowJobInput &in, const PortShadowSpe
                                const PortShadowCandidate &cand, PortShadowJobOutput &out, PortShadowResult &res,
                                int32_t &maskIndicesEmitted)
 {
-    if (!cand.verts || !cand.tris || !cand.planes || cand.numTris <= 0)
+    if (!cand.verts || !cand.tris || cand.numTris <= 0)
         return;
 
     // Keep all clipping scratch buffers on the stack so worker threads never share statics.
@@ -211,9 +214,6 @@ void CutShadowAgainstCandidate(const PortShadowJobInput &in, const PortShadowSpe
         for (int32_t triIdx = startTri; triIdx < endTri; triIdx++) {
             if (shad.shadowType == SHAD_TYPE_MASKCOLOR_VAL && maskIndicesEmitted >= in.maskColorMaxIndices)
                 return;
-            const int32_t normalZ = cand.planes[triIdx].nz;
-            if (!(normalZ > MIN_NORMAL_Z || normalZ < -MIN_NORMAL_Z))
-                continue;
             const PortShadowColTri &tri = cand.tris[triIdx];
             const PortShadowColVert &cv1 = cand.verts[tri.idx1];
             const PortShadowColVert &cv2 = cand.verts[tri.idx2];
@@ -238,6 +238,22 @@ void CutShadowAgainstCandidate(const PortShadowJobInput &in, const PortShadowSpe
                 continue;
             }
 
+            // Match CColTrianglePlane::Set winding: cross(v3 - v1, v2 - v1).
+            const float e1x = v3.x - v1.x;
+            const float e1y = v3.y - v1.y;
+            const float e1z = v3.z - v1.z;
+            const float e2x = v2.x - v1.x;
+            const float e2y = v2.y - v1.y;
+            const float e2z = v2.z - v1.z;
+            const float rawNx = e1y * e2z - e1z * e2y;
+            const float rawNy = e1z * e2x - e1x * e2z;
+            const float rawNz = e1x * e2y - e1y * e2x;
+            const float lenSq = rawNx * rawNx + rawNy * rawNy + rawNz * rawNz;
+            if (!(lenSq > MIN_TRI_NORMAL_LEN_SQ))
+                continue;
+            if (!(rawNz * rawNz > lenSq * MIN_NORMAL_Z_RATIO_SQ))
+                continue;
+
             for (int k = 0; k < 4; k++) {
                 list[0][k].x = points[k].x;
                 list[0][k].y = points[k].y;
@@ -259,9 +275,10 @@ void CutShadowAgainstCandidate(const PortShadowJobInput &in, const PortShadowSpe
 
             const Vec3 *outList = list[1];
             const Vec3 *outTex = tex[1];
-            const float nx = cand.planes[triIdx].nx / COMPRESSED_NORMAL_SCALE;
-            const float ny = cand.planes[triIdx].ny / COMPRESSED_NORMAL_SCALE;
-            const float nz = cand.planes[triIdx].nz / COMPRESSED_NORMAL_SCALE;
+            const float invLen = 1.0f / sqrtf(lenSq);
+            const float nx = rawNx * invLen;
+            const float ny = rawNy * invLen;
+            const float nz = rawNz * invLen;
             const float normOffset = nx * v1.x + ny * v1.y + nz * v1.z;
             const float invNormalZ = -1.0f / nz;
 

@@ -7,6 +7,7 @@
 #include <rpmatfx.h>
 #include <rpuvanim.h>
 
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -439,6 +440,18 @@ PortGeoCacheBuild ValidateCachedEntry(const uint8_t *buffer, uint32_t nativeByte
     if (GeoCache::ParseEntry(buffer, nativeBytes, &out->view) != GeoCache::REASON_OK)
         return PORT_GEOCACHE_DAMAGED;
     const GeoCache::EntryInfo &info = out->view.info;
+    for (int i = 0; i < 3; i++) {
+        if (!isfinite(info.posOffset[i]) || !isfinite(info.posScale[i]))
+            return PORT_GEOCACHE_DAMAGED;
+    }
+    for (int i = 0; i < 2; i++) {
+        if (!isfinite(info.uvOffset[i]) || !isfinite(info.uvScale[i]))
+            return PORT_GEOCACHE_DAMAGED;
+    }
+    for (int i = 0; i < 4; i++) {
+        if (!isfinite(info.sphere[i]))
+            return PORT_GEOCACHE_DAMAGED;
+    }
     if (info.vertexCount == 0 || info.vertexCount > GeoCache::MAX_VERTICES || info.indexCount == 0 ||
         out->view.groupCount == 0 || out->view.groupCount > GeoCache::MAX_GROUPS)
         return PORT_GEOCACHE_DAMAGED;

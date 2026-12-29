@@ -635,16 +635,17 @@ bool StartThreads(char *cores, size_t size, u32 *core1Limit, bool *core1LimitSet
 }
 
 // After the stop or the end: the kernel's end, then the free
-void FreeRunner(Runner *runner)
+bool FreeRunner(Runner *runner)
 {
     if (!runner->thread)
-        return;
+        return true;
     if (PortThreadFreeEnded(runner->thread, runner->handle)) {
         runner->thread = NULL;
         runner->handle = 0;
-    } else {
-        PortDiagEvent("texcache generate", "thread block kept");
+        return true;
     }
+    PortDiagEvent("texcache generate", "thread block kept");
+    return false;
 }
 
 bool ThreadsFinished()
@@ -999,6 +1000,7 @@ PortTexCachePlanResult PortTexCachePlan()
             snprintf(detail, sizeof(detail), "cache not opened: %s; it stays as it is",
                      TexCache::StatusText(finishStatus));
             Report("texcache generate", detail);
+            copiedBytes = plan.CopyStopped() ? plan.CopiedBytes() : 0;
             delete generator;
             generator = NULL;
             if (target == TexCache::TARGET_NEW) {
@@ -1011,6 +1013,7 @@ PortTexCachePlanResult PortTexCachePlan()
         // Our leftover temporary file: the complete one wins
         if (plan.RemovedTemporary())
             Report("texcache generate", "removed textures.cache.tmp; the complete cache wins");
+        copiedBytes = plan.CopyStopped() ? plan.CopiedBytes() : 0;
         delete generator;
         generator = NULL;
         return PORT_TEXCACHE_DONE;
@@ -1120,6 +1123,7 @@ bool PortTexCacheRun()
     bool exitRequested = false;
     bool started = false;
     bool stoppedEarly = false;
+    bool allWorkersStopped = true;
     unsigned skipsReported = 0;
     Progress now = progress;
 
@@ -1228,8 +1232,10 @@ bool PortTexCacheRun()
             CondVar_Broadcast(&changed);
             LightLock_Unlock(&lock);
             FreeRunner(&ioThread);
-            for (int i = 0; i < WORKERS; i++)
-                FreeRunner(&workers[i]);
+            for (int i = 0; i < WORKERS; i++) {
+                if (!FreeRunner(&workers[i]))
+                    allWorkersStopped = false;
+            }
             __atomic_store_n(&generationActive, false, __ATOMIC_RELEASE);
             // Restore core 1 application share on both completion and exit.
             if (core1LimitSet && core1Limit >= 5)
@@ -1247,7 +1253,10 @@ bool PortTexCacheRun()
     }
     ReportSkippedWork(plan, skipsReported);
     int status = FinishPlan();
-    rg_etc1::pack_etc1_block_shutdown();
+    if (allWorkersStopped)
+        rg_etc1::pack_etc1_block_shutdown();
+    else
+        PortDiagEvent("texcache generate", "etc1 table kept for live worker");
     const char *state = exitRequested            ? "stopped, exit requested"
                         : stoppedEarly           ? "stopped, test limit"
                         : !started || failure    ? "stopped, failure"

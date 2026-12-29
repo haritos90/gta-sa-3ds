@@ -3148,7 +3148,8 @@ void PortRenderSuspend(bool isHomeSuspend)
         }
         PortGpuFrameFlush();
         bool hadSlices = parts.count || bottomWasBoundThisFrame ||
-                         (stereoOutputActive && (stereo3dSlices.count > 0 || stereo2dSlices.count > 0));
+                         (stereoOutputActive &&
+                          (stereo3dSlices.count > 0 || stereo2dSlices.count > 0 || stereo2dFlushedSlices > 0));
         if (hadSlices && gxCmdQueueWait(&__C3D_Context.gxQueue, 0))
             gxCmdQueueStop(&__C3D_Context.gxQueue);
         EnsureGxQueueRoom(6);

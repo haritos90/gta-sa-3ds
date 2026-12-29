@@ -212,6 +212,7 @@ void CGenericGameStorage::DoGameSpecificStuffAfterSucessLoad()
 UInt8 CTheScripts::ScriptSpace[SIZE_SCRIPT_SPACE];
 CRunningScript CTheScripts::ScriptsArray[NUM_SCRIPTS];
 CRunningScript *CTheScripts::pActiveScripts;
+multi_script_struct CTheScripts::MultiScriptArray[NUM_MULTI_SCRIPTS];
 Bool8 CTheScripts::bScriptHasFadedOut;
 UInt32 CTheScripts::SavedScriptOffsetToLoaded(UInt32 Offset) { return Offset; }
 
@@ -1061,6 +1062,7 @@ void CheckMissionRetrySnapshotRoundTrip()
     followPlayerCalls = 0;
     CTheScripts::bScriptHasFadedOut = FALSE;
     memset(CTheScripts::ScriptsArray, 0, sizeof(CTheScripts::ScriptsArray));
+    memset(CTheScripts::MultiScriptArray, 0, sizeof(CTheScripts::MultiScriptArray));
     CTheScripts::pActiveScripts = NULL;
 
     // Seed manual slot 1 to confirm mission retry capture never touches GTASAsf1.b.
@@ -1075,6 +1077,8 @@ void CheckMissionRetrySnapshotRoundTrip()
     memset(&meta, 0, sizeof(meta));
     meta.missionId = 18u;
     meta.seekPosition = 0x44000u;
+    CTheScripts::MultiScriptArray[meta.missionId].StartOfScriptIndex =
+        (Int32)meta.seekPosition;
     meta.starterThreadPcOffset = 0x12040u;
     meta.starterThreadIndex = 5u;
     meta.starterThreadBaseOffset = 0u;
@@ -1192,6 +1196,40 @@ void CheckMissionRetrySnapshotRoundTrip()
     CHECK(!CGenericGameStorage::GenericLoad(wrongVersion));
     CHECK(!PortMissionRetryAvailable());
     CHECK(!Exists(retryPath));
+
+    // Mismatched mission table seekPosition rejects the snapshot cleanly.
+    CHECK(CGenericGameStorage::SaveMissionRetrySnapshot(meta));
+    PortMissionRetryOnCaptureSuccess(meta.missionId);
+    CHECK(PortMissionRetryArmLoadPending(PORT_MISSION_RETRY_SAVE_BYTES));
+    CTheScripts::MultiScriptArray[meta.missionId].StartOfScriptIndex =
+        (Int32)(meta.seekPosition + 4u);
+    CHECK(!CGenericGameStorage::GenericLoad(wrongVersion));
+    CHECK(!PortMissionRetryAvailable());
+    CHECK(!Exists(retryPath));
+    CTheScripts::MultiScriptArray[meta.missionId].StartOfScriptIndex =
+        (Int32)meta.seekPosition;
+
+    // Mismatched starterThreadIndex fails without falling back to a name scan.
+    CHECK(CGenericGameStorage::SaveMissionRetrySnapshot(meta));
+    PortMissionRetryOnCaptureSuccess(meta.missionId);
+    CHECK(PortMissionRetryArmLoadPending(PORT_MISSION_RETRY_SAVE_BYTES));
+    CRunningScript &otherStarter = CTheScripts::ScriptsArray[6];
+    memset(&otherStarter, 0, sizeof(otherStarter));
+    otherStarter.bActive = TRUE;
+    otherStarter.bIsThisAStreamedScript = FALSE;
+    otherStarter.ScriptBrainType = -1;
+    memcpy(otherStarter.ScriptName, "smoke1\0\0", 8);
+    otherStarter.BaseAddressOfThisScript = CTheScripts::ScriptSpace;
+    otherStarter.PCPointer = CTheScripts::ScriptSpace + 0x12050u;
+    otherStarter.ActivateTime = 99999u;
+    starter.bActive = FALSE;
+    CTheScripts::pActiveScripts = &otherStarter;
+    CHECK(!CGenericGameStorage::GenericLoad(wrongVersion));
+    CHECK(!PortMissionRetryAvailable());
+    CHECK(!Exists(retryPath));
+    otherStarter.bActive = FALSE;
+    starter.bActive = TRUE;
+    CTheScripts::pActiveScripts = &starter;
 
     // Manual safehouse save clears any leftover pre-save retry.bin snapshot.
     CHECK(CGenericGameStorage::SaveMissionRetrySnapshot(meta));

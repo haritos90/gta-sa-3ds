@@ -24,8 +24,9 @@ RwBool _rwSkyNativeTextureIsNext(RwStream *stream) {
   RwUInt32 type, platform;
 
   if (stream->type != rwSTREAMMEMORY ||
-      stream->Type.memory.position + SKYCHUNKHEADERSIZE + 4 >
-          stream->Type.memory.nSize)
+      stream->Type.memory.nSize < SKYCHUNKHEADERSIZE + 4 ||
+      stream->Type.memory.position >
+          stream->Type.memory.nSize - (SKYCHUNKHEADERSIZE + 4))
     return FALSE;
 
   next = stream->Type.memory.memBlock + stream->Type.memory.position;

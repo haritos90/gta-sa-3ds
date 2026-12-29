@@ -127,6 +127,7 @@ void PortPrintFitInBox(float x, float y, char *text, PortUiFrontendTier tier, fl
 void PortFrontendInitScreens();
 void PortFrontendOnLoadSettings(CMenuManager *menu);
 bool PortFrontendHandleOption(CMenuManager *menu, uint8 action, int8 leftRight);
+bool PortFrontendConsumeSuppressSelect();
 void PortFrontendResetDisplayHudDefaults();
 void PortFrontendResetGraphicsDefaults();
 void PortFrontendResetControlsDefaults();

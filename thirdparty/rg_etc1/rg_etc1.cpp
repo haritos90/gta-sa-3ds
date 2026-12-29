@@ -19,6 +19,12 @@
 #include <stdint.h>  // gtasa-3ds: C++98 header in place of <cstdint>
 #include <stdlib.h>  // gtasa-3ds: malloc/free for dynamic inverse lookup table
 #include <cstring>
+#if defined(__3DS__)
+#include <3ds/types.h>
+#include <3ds/svc.h>
+#elif defined(__unix__) || defined(__APPLE__)
+#include <sched.h>
+#endif
 
 
 
@@ -388,6 +394,32 @@ namespace rg_etc1
    static uint16_t (*g_etc1_inverse_lookup)[256] = NULL;      // [diff/inten_table/selector][desired_color]
    static uint32_t g_etc1_scope_count = 0;
    static bool g_etc1_manual_hold = false;
+   // gtasa-3ds: serialize dynamic lookup table allocation and lifetime across threads.
+   static unsigned char g_etc1_state_lock = 0;
+
+   struct etc1_state_guard
+   {
+      etc1_state_guard()
+      {
+         int spins = 0;
+         while (__atomic_test_and_set(&g_etc1_state_lock, __ATOMIC_ACQUIRE))
+         {
+            if (++spins >= 20)
+            {
+               spins = 0;
+#if defined(__3DS__)
+               svcSleepThread(100000LL);
+#elif defined(__unix__) || defined(__APPLE__)
+               sched_yield();
+#endif
+            }
+         }
+      }
+      ~etc1_state_guard()
+      {
+         __atomic_clear(&g_etc1_state_lock, __ATOMIC_RELEASE);
+      }
+   };
 
    // g_color8_to_etc_block_config[color][table_index] = Supplies for each 8-bit color value a list of packed ETC1 diff/intensity table/selectors/packed_colors that map to that color.
    // To pack: diff | (inten << 1) | (selector << 4) | (packed_c << 8)
@@ -1966,6 +1998,7 @@ done:
 
    void pack_etc1_block_init()
    {
+      etc1_state_guard guard;
       if (!ensure_etc1_lookup_table())
          return;
       g_etc1_manual_hold = true;
@@ -1973,12 +2006,14 @@ done:
 
    void pack_etc1_block_shutdown()
    {
+      etc1_state_guard guard;
       g_etc1_manual_hold = false;
       free_etc1_lookup_table_if_unused();
    }
 
    bool pack_etc1_block_acquire()
    {
+      etc1_state_guard guard;
       if (!ensure_etc1_lookup_table())
          return false;
       g_etc1_scope_count++;
@@ -1987,6 +2022,7 @@ done:
 
    void pack_etc1_block_release()
    {
+      etc1_state_guard guard;
       if (g_etc1_scope_count > 0)
          g_etc1_scope_count--;
       free_etc1_lookup_table_if_unused();

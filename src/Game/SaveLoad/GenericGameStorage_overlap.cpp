@@ -84,6 +84,12 @@ static uint8 *NewWorkBuffer() {
 }
 
 static bool RewindMissionRetryStarter(const PortMissionRetryHeader &header) {
+  if (header.missionId >= NUM_MULTI_SCRIPTS || header.seekPosition == 0 ||
+      header.seekPosition !=
+          (uint32_t)CTheScripts::MultiScriptArray[header.missionId]
+              .StartOfScriptIndex)
+    return false;
+
   const UInt32 loadedPcOffset =
       CTheScripts::SavedScriptOffsetToLoaded(header.starterThreadPcOffset);
   if (loadedPcOffset >= SIZE_MAIN_SCRIPT)
@@ -96,31 +102,15 @@ static bool RewindMissionRetryStarter(const PortMissionRetryHeader &header) {
     expectedBase = CTheScripts::ScriptSpace + header.starterThreadBaseOffset;
   }
 
-  CRunningScript *pStarter = nullptr;
-  if (header.starterThreadIndex < NUM_SCRIPTS) {
-    CRunningScript *pCand = &CTheScripts::ScriptsArray[header.starterThreadIndex];
-    if (pCand->bActive && !pCand->bIsThisAStreamedScript &&
-        pCand->ScriptBrainType == -1 &&
-        memcmp(pCand->ScriptName, header.starterThreadName,
-               SCRIPT_TEXT_LABEL_LENGTH) == 0 &&
-        pCand->BaseAddressOfThisScript == expectedBase) {
-      pStarter = pCand;
-    }
-  }
-  if (!pStarter) {
-    for (CRunningScript *pCur = CTheScripts::pActiveScripts; pCur != nullptr;
-         pCur = pCur->pNext) {
-      if (pCur->bActive && !pCur->bIsThisAStreamedScript &&
-          pCur->ScriptBrainType == -1 &&
-          memcmp(pCur->ScriptName, header.starterThreadName,
-                 SCRIPT_TEXT_LABEL_LENGTH) == 0 &&
-          pCur->BaseAddressOfThisScript == expectedBase) {
-        pStarter = pCur;
-        break;
-      }
-    }
-  }
-  if (!pStarter)
+  if (header.starterThreadIndex >= NUM_SCRIPTS)
+    return false;
+
+  CRunningScript *pStarter = &CTheScripts::ScriptsArray[header.starterThreadIndex];
+  if (!pStarter->bActive || pStarter->bIsThisAStreamedScript ||
+      pStarter->ScriptBrainType != -1 ||
+      memcmp(pStarter->ScriptName, header.starterThreadName,
+             SCRIPT_TEXT_LABEL_LENGTH) != 0 ||
+      pStarter->BaseAddressOfThisScript != expectedBase)
     return false;
 
   pStarter->PCPointer = CTheScripts::ScriptSpace + loadedPcOffset;
@@ -1006,13 +996,16 @@ bool CGenericGameStorage::SaveWorkBuffer(bool bWithChecksum) {
 
     if (CFileMgr::GetErrorReadWrite(ms_FileHandle) ||
         (uint32)amountWritten != ms_WorkBufferPos) {
+#ifdef PLATFORM_3DS
+      const bool isRetryWrite = (s_pRetryWriteCrc != nullptr);
+#endif
       // the load codes, on the save path too
       PcSaveHelper.SetErrorCode(LOAD_NOT_SUCCESS_WRITE_ERR);
       if (!CloseFile())
         PcSaveHelper.SetErrorCode(LOAD_NOT_SUCCESS_CLOSE_ERR);
 
 #ifdef PLATFORM_3DS
-      if (!s_pRetryWriteCrc)
+      if (!isRetryWrite)
 #endif
         strncpy(ms_SaveFileNameJustSaved, ms_ValidSaveName, MAX_PATH - 1);
       ms_bFailed = true;
@@ -1166,7 +1159,13 @@ bool CGenericGameStorage::OpenFileForReading(char *FileName,
   s_pRetryWriteCrc = nullptr;
 #endif
 
-  ms_FileSize = CFileMgr::GetTotalSize(ms_FileHandle);
+  const int32 fileSize = CFileMgr::GetTotalSize(ms_FileHandle);
+  if (fileSize < 0) {
+    CloseFile();
+    PcSaveHelper.SetErrorCode(LOAD_NOT_SUCCESS_READ_ERR);
+    return false;
+  }
+  ms_FileSize = (UInt32)fileSize;
 
   ms_FilePos = 0;
   ms_WorkBufferPos = ms_WorkBufferSize = SAVE_WORK_BUFFER_SIZE;

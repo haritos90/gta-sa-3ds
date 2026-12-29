@@ -282,9 +282,12 @@ static inline bool PrepareMeshRange(PortWorldMesh &mesh, const GeometryInstance 
         mesh.numVertices = mesh.numVertices / instance->wheelCount * drawingWheels;
     }
     mesh.texture = textured ? material->texture : NULL;
-    // Unlit buildings skip material colour modulation.
-    if (unlitBuilding)
+    // Unlit buildings skip material colour modulation while preserving fade alpha.
+    if (unlitBuilding) {
         mesh.color = WHITE;
+        if (fadeAlpha >= 0 && fadeAlpha < (int)material->color.alpha)
+            mesh.color.alpha = (RwUInt8)fadeAlpha;
+    }
     if (unlitNotPrelit) {
         mesh.texture = NULL;
         mesh.color = OPAQUE_BLACK;

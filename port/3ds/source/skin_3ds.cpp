@@ -901,6 +901,7 @@ bool StartWorker()
         __atomic_store_n(&workerCtrl.core3Enabled, core3Wanted, __ATOMIC_RELEASE);
         farJob.state = FAR_JOB_FREE;
         PortMemoryWorkerStackPrepare(&workerWatermark, GTASA_3DS_SKIN_STACK_SIZE);
+        PortCore2JobsSetWorkerHooks(WakeCore2Worker, Core2WorkerAvail);
         // Capture the thread handle under the startup gate while the worker is alive.
         LightLock_Lock(&workerStartGate[0]);
         workerThread = PortThreadCreateCore2Only(PORT_THREAD_SKIN, Worker, (void *)(intptr_t)0,
@@ -924,7 +925,6 @@ bool StartWorker()
 #endif
     core0Jobs.joinAtDraw = PortTestSkinJoinDrawRequested();
     workerState = WORKER_RUNNING;
-    PortCore2JobsSetWorkerHooks(WakeCore2Worker, Core2WorkerAvail);
     PortSkinQueueSetActiveWorkers(&queue, 1);
     if (core3Wanted)
         StartWorker2();

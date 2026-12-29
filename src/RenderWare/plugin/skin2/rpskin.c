@@ -522,7 +522,7 @@ static RwStream *SkinGeometryReadPS2(RwStream *stream, RwInt32 binaryLength,
                          sizeof(platformData)) ||
       !_rpSkinSplitDataStreamRead(stream, skin)) {
     RwFree(indices);
-    RpSkinGeometrySetSkin(geometry, skin);
+    RpSkinDestroy(skin);
     return NULL;
   }
   skin->vertexMaps.maxWeights = maxWeights ? maxWeights : rpSKINMAXWEIGHTS;

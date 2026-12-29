@@ -656,14 +656,19 @@ void CPedScanner::ScanForPedsInRange(const CPed &ped) {
       const float dz = pos.z - camPos.z;
       distSqr = dx * dx + dy * dy + dz * dz;
       const float maxDist = 25.0f * TheCamera.LODDistMultiplier;
+      const float maxDistSqr = maxDist * maxDist;
       const int32 pedType = ped.GetPedType();
-      if (distSqr > maxDist * maxDist && ped.m_nPedFlags.bInVehicle &&
-          ped.m_pMyVehicle && !CGameLogic::LaRiotsActiveHere() &&
-          pedType != PEDTYPE_COP && pedType != PEDTYPE_CRIMINAL &&
-          pedType != PEDTYPE_SPECIAL && pedType != PEDTYPE_MEDIC &&
-          pedType != PEDTYPE_FIRE &&
+      if (distSqr > maxDistSqr && ped.m_nPedFlags.bInVehicle &&
+          ped.m_pMyVehicle && ped.m_pMyVehicle->GetStatus() != STATUS_WRECKED &&
+          !CGameLogic::LaRiotsActiveHere() && pedType != PEDTYPE_COP &&
+          pedType != PEDTYPE_CRIMINAL && pedType != PEDTYPE_SPECIAL &&
+          pedType != PEDTYPE_MEDIC && pedType != PEDTYPE_FIRE &&
           !(pedType >= PEDTYPE_GANG1 && pedType <= PEDTYPE_GANG10) &&
+          !(pedType >= PEDTYPE_MISSION1 && pedType <= PEDTYPE_MISSION8) &&
           CPedGroups::GetPedsGroup(&ped) == nullptr &&
+          (!ped.m_pMyVehicle->pDriver ||
+           (!ped.m_pMyVehicle->pDriver->IsPlayer() &&
+            ped.m_pMyVehicle->pDriver->GetCharCreatedBy() != MISSION_CHAR)) &&
           !ped.m_pMyVehicle->IsOpenTopCar() &&
           ped.m_pMyVehicle->GetBaseVehicleType() != VEHICLE_TYPE_BIKE &&
           ped.m_pMyVehicle->GetVehicleType() != VEHICLE_TYPE_QUADBIKE &&
@@ -675,7 +680,7 @@ void CPedScanner::ScanForPedsInRange(const CPed &ped) {
           Clear();
         return;
       }
-      m_timer.SetPeriod((distSqr > 25.0f * 25.0f) ? 24 : ms_iScanPeriod);
+      m_timer.SetPeriod((distSqr > maxDistSqr) ? 24 : ms_iScanPeriod);
     } else
       m_timer.SetPeriod(ms_iScanPeriod);
 #endif

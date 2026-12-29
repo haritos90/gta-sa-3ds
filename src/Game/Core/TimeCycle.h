@@ -324,10 +324,15 @@ public:
     return farClip * stereoScale;
   }
   static float GetFogStart() {
-    float fogStart = m_CurrentColours.m_fFogStart * PortDrawDistanceScale() *
-                     PortSettingsGetLiveDrawDistanceWorldScale() *
-                     (PortRenderStereoActive() ? 0.78f : 1.0f);
-    float farClip = GetFarClip();
+    const float farClip = GetFarClip();
+    float fogStart =
+        (m_fPortPs2FarClipPreBox > m_CurrentColours.m_fFarClip &&
+         m_CurrentColours.m_fFarClip > 0.0f)
+            ? m_CurrentColours.m_fFogStart *
+                  (farClip / m_CurrentColours.m_fFarClip)
+            : m_CurrentColours.m_fFogStart * PortDrawDistanceScale() *
+                  PortSettingsGetLiveDrawDistanceWorldScale() *
+                  (PortRenderStereoActive() ? 0.78f : 1.0f);
     if (fogStart >= farClip)
       fogStart = farClip * 0.9f;
     return fogStart;

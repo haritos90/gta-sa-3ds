@@ -234,7 +234,18 @@
 	mov r13, wzero
 	ifu envMap
 		ifu envNormal
-			mov r5.xyz, r4.xyz
+			; Unlit dual-layer pass projects camera-relative position into texcoord2.
+			mov r5, r0
+			ifu lit
+				ifu locals
+					mov r5.xyz, r4.xyz
+					mov r5.w, wone
+				.end
+			.end
+			ifu cameraNormal
+				mov r5.xyz, r4.xyz
+				mov r5.w, wone
+			.end
 		.else
 			; Second UV from the night bytes
 			mul r6, envLow, innight
@@ -242,8 +253,8 @@
 			add r5.y, r6.z, r6.w
 			add r5.xy, envBias, r5.xy
 			mov r5.z, wone
+			mov r5.w, wone
 		.end
-		mov r5.w, wone
 		dp4 r13.x, envU, r5
 		dp4 r13.y, envV, r5
 		dp4 r14.x, envW, r5

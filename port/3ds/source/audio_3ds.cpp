@@ -398,6 +398,8 @@ struct HwChannel {
 HwChannel hwChannels[NDSP_HW_COUNT];
 LightLock hwLock;
 
+bool IsActiveDevicePauseRequested();
+
 void HwReadFrameLocked(const HwChannel &slot, int ch, DWORD *frameOut, bool *finishedOut)
 {
     if (!slot.twoBuf) {
@@ -658,7 +660,8 @@ class Buffer : public IDirectSoundBuffer8 {
             slot.bufs[0].looping = looping;
             ndspChnWaveBufAdd(freeCh, &slot.bufs[0]);
         }
-        ndspChnSetPaused(freeCh, false);
+        if (!IsActiveDevicePauseRequested())
+            ndspChnSetPaused(freeCh, false);
         __atomic_store_n(&hwCh, freeCh, __ATOMIC_RELEASE);
         LightLock_Unlock(&hwLock);
         return true;
@@ -2113,6 +2116,11 @@ public:
         return frames > played ? frames - played : 0;
     }
 
+    bool IsPauseRequested() const
+    {
+        return __atomic_load_n(&pauseRequested, __ATOMIC_ACQUIRE);
+    }
+
     void SuspendMixer()
     {
         if (!mixerThread || __atomic_load_n(&quit, __ATOMIC_ACQUIRE))
@@ -2324,6 +2332,11 @@ public:
 unsigned int GetWaitingFrames(uint32_t mixedBlock)
 {
     return activeDevice ? activeDevice->GetWaitingFrames(mixedBlock) : 0;
+}
+
+bool IsActiveDevicePauseRequested()
+{
+    return activeDevice && activeDevice->IsPauseRequested();
 }
 
 HRESULT CreateDevice(LPDIRECTSOUND8 *out)

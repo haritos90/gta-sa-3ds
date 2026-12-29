@@ -117,8 +117,8 @@ RwBool _rpSkyGeometryNativeIsNext(RwStream *stream) {
   const RwUInt8 *next;
   RwUInt32 type, platform;
 
-  if (stream->type != rwSTREAMMEMORY ||
-      stream->Type.memory.position + 12 + 4 > stream->Type.memory.nSize)
+  if (stream->type != rwSTREAMMEMORY || stream->Type.memory.nSize < 16 ||
+      stream->Type.memory.position > stream->Type.memory.nSize - 16)
     return FALSE;
 
   next = stream->Type.memory.memBlock + stream->Type.memory.position;
@@ -280,7 +280,7 @@ static RwBool SkyParseMesh(SkyBatches *batches, const RwUInt8 *data,
                            RwUInt32 size) {
   RwUInt32 offset = 0;
 
-  while (offset + 16 <= size) {
+  while (size >= 16 && offset <= size - 16) {
     RwUInt32 tag[4];
     RwUInt32 qwc, id;
 
@@ -289,13 +289,15 @@ static RwBool SkyParseMesh(SkyBatches *batches, const RwUInt8 *data,
     id = (tag[0] >> 28) & 7;
 
     switch (id) {
-    case skyDMAIdCnt:
+    case skyDMAIdCnt: {
       /* the tag's two VIF words, then its quadwords, are one VIF stream */
-      if (offset + 16 + qwc * 16 > size)
+      RwUInt32 qwcBytes = qwc * 16;
+      if (qwcBytes > size - offset - 16)
         return FALSE;
-      SkyParseVIF(batches, data + offset + 8, data + offset + 16 + qwc * 16);
-      offset += 16 + qwc * 16;
+      SkyParseVIF(batches, data + offset + 8, data + offset + 16 + qwcBytes);
+      offset += 16 + qwcBytes;
       break;
+    }
     case skyDMAIdRef:
     case skyDMAIdRefs: {
       RwUInt32 qwcBytes = qwc * 16;
@@ -320,13 +322,15 @@ static RwBool SkyParseMesh(SkyBatches *batches, const RwUInt8 *data,
       break;
     }
     case skyDMAIdRet:
-    case skyDMAIdEnd:
+    case skyDMAIdEnd: {
       /* the last batch's program start in line, as a CNT's */
+      RwUInt32 qwcBytes = qwc * 16;
       SkyParseVIF(batches, data + offset + 8,
                   data + offset + 16 +
-                      (offset + 16 + qwc * 16 <= size ? qwc * 16 : 0));
+                      (qwcBytes <= size - offset - 16 ? qwcBytes : 0));
       SkyBatchEnd(batches);
       return TRUE;
+    }
     case skyDMAIdRefe:
       SkyParseVIF(batches, data + offset + 8, data + offset + 16);
       SkyBatchEnd(batches);
@@ -469,7 +473,11 @@ struct SkyDecoded {
 };
 
 static RwBool SkyGrow(void **array, RwUInt32 count, RwUInt32 size) {
-  void *grown = realloc(*array, (size_t)count * size);
+  void *grown;
+
+  if (size != 0 && (size_t)count > (~(size_t)0) / size)
+    return FALSE;
+  grown = realloc(*array, (size_t)count * size);
 
   if (grown == NULL)
     return FALSE;
@@ -479,8 +487,19 @@ static RwBool SkyGrow(void **array, RwUInt32 count, RwUInt32 size) {
 
 static RwBool SkyReserve(SkyDecoded *decoded, RwUInt32 vertices,
                          RwUInt32 triangles) {
+  const RwUInt32 maxU32 = ~(RwUInt32)0;
+
+  if (vertices > maxU32 - decoded->numVertices)
+    return FALSE;
   if (decoded->numVertices + vertices > decoded->capVertices) {
-    RwUInt32 cap = decoded->capVertices * 2 + vertices + 64;
+    RwUInt32 needed = decoded->numVertices + vertices;
+    RwUInt32 cap = decoded->capVertices;
+
+    if (cap <= maxU32 / 2 && vertices <= maxU32 - cap * 2 &&
+        64 <= maxU32 - (cap * 2 + vertices))
+      cap = cap * 2 + vertices + 64;
+    else
+      cap = needed;
 
     if (!SkyGrow((void **)&decoded->positions, cap, sizeof(RwV3d)) ||
         !SkyGrow((void **)&decoded->normals, cap, sizeof(RwV3d)) ||
@@ -494,8 +513,17 @@ static RwBool SkyReserve(SkyDecoded *decoded, RwUInt32 vertices,
     decoded->capVertices = cap;
   }
 
+  if (triangles > maxU32 - decoded->numTriangles)
+    return FALSE;
   if (decoded->numTriangles + triangles > decoded->capTriangles) {
-    RwUInt32 cap = decoded->capTriangles * 2 + triangles + 64;
+    RwUInt32 needed = decoded->numTriangles + triangles;
+    RwUInt32 cap = decoded->capTriangles;
+
+    if (cap <= maxU32 / 2 && triangles <= maxU32 - cap * 2 &&
+        64 <= maxU32 - (cap * 2 + triangles))
+      cap = cap * 2 + triangles + 64;
+    else
+      cap = needed;
 
     if (!SkyGrow((void **)&decoded->triangles, cap, sizeof(RpTriangle)))
       return FALSE;
@@ -555,6 +583,9 @@ static RwBool SkyDecodeBatch(SkyDecoded *decoded, const SkyBatch *batch,
   count = position->count;
   if (batch->numVertices && batch->numVertices < count)
     count = batch->numVertices;
+  if (decoded->numVertices >= SKYMAXVERTICES ||
+      count >= SKYMAXVERTICES - decoded->numVertices)
+    return FALSE;
   if (!SkyReserve(decoded, count, count))
     return FALSE;
 
@@ -576,10 +607,12 @@ static RwBool SkyDecodeBatch(SkyDecoded *decoded, const SkyBatch *batch,
 
     memset(&decoded->uv[0][v], 0, sizeof(RwTexCoords));
     memset(&decoded->uv[1][v], 0, sizeof(RwTexCoords));
-    if (texCoords && texCoords->bits == 32 && k < texCoords->count) {
+    if (texCoords && texCoords->bits == 32 && texCoords->components >= 2 &&
+        k < texCoords->count) {
       decoded->uv[0][v].u = SkyFloat(texCoords, k, 0);
       decoded->uv[0][v].v = SkyFloat(texCoords, k, 1);
-    } else if (texCoords && texCoords->bits == 16 && k < texCoords->count) {
+    } else if (texCoords && texCoords->bits == 16 &&
+               texCoords->components >= 2 && k < texCoords->count) {
       decoded->uv[0][v].u =
           (RwReal)SkyComponent(texCoords, k, 0) * SKYTEXCOORDSCALE;
       decoded->uv[0][v].v =

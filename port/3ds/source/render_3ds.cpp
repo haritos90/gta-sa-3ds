@@ -3208,6 +3208,7 @@ void ExitDirect(RenderContext &c)
         c.direct.bufferValid = false;
         c.direct.componentsValid = false;
         c.passTextureValid = false;
+        c.projectionProgram = PROGRAM_NONE;
         c.stateDirty = STATE_DIRTY_ALL;
         C3D_BoolUnifsDirty[GPU_VERTEX_SHADER] = true;
     }
@@ -3770,7 +3771,8 @@ void UseProgram(RenderContext &c, ShaderProgram program)
     if (program == c.activeProgram) {
         if (program != PROGRAM_IM2D && c.projectionProgram != PROGRAM_WORLD) {
             SetMatrixUniform(c, projectionUniform, &c.view.projection[0], 4);
-            c.projectionProgram = PROGRAM_WORLD;
+            if (!c.direct.lost)
+                c.projectionProgram = PROGRAM_WORLD;
             if (c.main)
                 PortCountersUniforms(4);
         }
@@ -4384,12 +4386,14 @@ void SetupView(RenderContext &c, RwCamera *camera)
                 farVerify.projectionDirty = true;
             } else {
                 SetMatrixUniform(c, projectionUniform, &c.view.projection[0], 4);
-                c.projectionProgram = PROGRAM_WORLD;
+                if (!c.direct.lost)
+                    c.projectionProgram = PROGRAM_WORLD;
                 PortCountersUniforms(4);
             }
         } else {
             SetMatrixUniform(c, projectionUniform, &c.view.projection[0], 4);
-            c.projectionProgram = PROGRAM_WORLD;
+            if (!c.direct.lost)
+                c.projectionProgram = PROGRAM_WORLD;
             if (c.main)
                 PortCountersUniforms(4);
         }
@@ -5187,7 +5191,8 @@ void PortRenderPartTail(int point)
 {
     if (point == PORT_PART_BEFORE_2D)
         PortRenderEnd3D();
-    if (!parts.frame || !parts.tailFrame || !frameActive || parts.count >= PARTS_MAX)
+    const int maxParts = stereoOutputActive ? STEREO_PARTS_MAX : PARTS_MAX;
+    if (!parts.frame || !parts.tailFrame || !frameActive || parts.count >= maxParts)
         return;
     gxCmdQueue_s *queue = &__C3D_Context.gxQueue;
     if (queue->numEntries + PartsQueueReserve() > queue->maxEntries)
@@ -5262,12 +5267,14 @@ void PortRenderUpdateCameraZShift(RwCamera *camera)
                 farVerify.projectionDirty = true;
             } else {
                 SetMatrixUniform(c, projectionUniform, &c.view.projection[0], 4);
-                c.projectionProgram = PROGRAM_WORLD;
+                if (!c.direct.lost)
+                    c.projectionProgram = PROGRAM_WORLD;
                 PortCountersUniforms(4);
             }
         } else {
             SetMatrixUniform(c, projectionUniform, &c.view.projection[0], 4);
-            c.projectionProgram = PROGRAM_WORLD;
+            if (!c.direct.lost)
+                c.projectionProgram = PROGRAM_WORLD;
             if (c.main)
                 PortCountersUniforms(4);
         }

@@ -249,7 +249,7 @@ uint32_t ComputeTextureDataBytes(uint16_t width, uint16_t height, PortBannerText
 }
 
 bool SwizzlePica200(uint16_t width, uint16_t height, const uint8_t *rgba, PortBannerTextureFormat fmt,
-                    std::vector<uint8_t> &out)
+                    std::vector<uint8_t> &out, bool (*shouldCancel)(void *) = nullptr, void *cancelUser = nullptr)
 {
     const uint32_t tilesX = width / 8u;
     const uint32_t tilesY = height / 8u;
@@ -275,6 +275,10 @@ bool SwizzlePica200(uint16_t width, uint16_t height, const uint8_t *rgba, PortBa
         uint8_t *dst = out.data();
         for (uint32_t ty = 0; ty < tilesY; ++ty) {
             for (uint32_t tx = 0; tx < tilesX; ++tx) {
+                if (shouldCancel && shouldCancel(cancelUser)) {
+                    out.clear();
+                    return false;
+                }
                 for (uint32_t block = 0; block < 4u; ++block) {
                     const uint32_t bx = tx * 8u + (block & 1u) * 4u;
                     const uint32_t by = ty * 8u + (block >> 1u) * 4u;
@@ -309,6 +313,10 @@ bool SwizzlePica200(uint16_t width, uint16_t height, const uint8_t *rgba, PortBa
     out.resize(static_cast<size_t>(width) * height * bpp);
 
     for (uint32_t ty = 0; ty < tilesY; ++ty) {
+        if (shouldCancel && shouldCancel(cancelUser)) {
+            out.clear();
+            return false;
+        }
         for (uint32_t tx = 0; tx < tilesX; ++tx) {
             const size_t tileBase = static_cast<size_t>(ty * tilesX + tx) * 64u * bpp;
             for (uint32_t y = 0; y < 8u; ++y) {
@@ -1054,12 +1062,13 @@ bool EmitSkeleton(CgfxWriter &w, uint32_t label, PortBannerResult *outError)
     return true;
 }
 
-bool EmitTxob(CgfxWriter &w, uint32_t label, const char *name, const PortBannerTexture &tex)
+bool EmitTxob(CgfxWriter &w, uint32_t label, const char *name, const PortBannerTexture &tex,
+              bool (*shouldCancel)(void *) = nullptr, void *cancelUser = nullptr)
 {
     TextureFormatInfo info = {};
     GetTextureFormatInfo(tex.format, info);
     std::vector<uint8_t> swizzled;
-    if (!SwizzlePica200(tex.width, tex.height, tex.rgba, tex.format, swizzled)) {
+    if (!SwizzlePica200(tex.width, tex.height, tex.rgba, tex.format, swizzled, shouldCancel, cancelUser)) {
         return false;
     }
     const uint32_t swizzledBytes = static_cast<uint32_t>(swizzled.size());
@@ -1358,7 +1367,8 @@ bool PortBannerComputeSceneBounds(const PortBannerScene &scene, float outCenter[
     return SetResult(outError, PORT_BANNER_CGFX_OK);
 }
 
-bool PortBannerBuildCgfx(const PortBannerScene &scene, std::vector<uint8_t> &outCgfx, PortBannerResult *outError)
+bool PortBannerBuildCgfxCancelable(const PortBannerScene &scene, std::vector<uint8_t> &outCgfx,
+                                   PortBannerResult *outError, bool (*shouldCancel)(void *), void *cancelUser)
 {
     outCgfx.clear();
     if (scene.textures == nullptr || scene.textureCount == 0u || scene.materials == nullptr ||
@@ -1572,27 +1582,47 @@ bool PortBannerBuildCgfx(const PortBannerScene &scene, std::vector<uint8_t> &out
     }
 
     for (uint32_t i = 0; i < scene.meshCount; ++i) {
+        if (shouldCancel && shouldCancel(cancelUser)) {
+            return SetResult(outError, PORT_BANNER_CGFX_ERR_INVALID_ARG);
+        }
         const uint16_t matIdx = scene.meshes[i].materialIndex;
         EmitMesh(w, meshLabels[i], meshNames[i].text, i, matIdx, cmdlLbl, scene.materials[matIdx].translucent);
     }
     for (uint32_t i = 0; i < scene.materialCount; ++i) {
+        if (shouldCancel && shouldCancel(cancelUser)) {
+            return SetResult(outError, PORT_BANNER_CGFX_ERR_INVALID_ARG);
+        }
         const PortBannerMaterial &mat = scene.materials[i];
         const bool isEtc1 = scene.textures[mat.textureIndex].format == PORT_BANNER_TEX_ETC1;
         EmitMtob(w, mtobLabels[i], i, matNamePtrs[i], texNamePtrs[mat.textureIndex], mat, isEtc1);
     }
     for (uint32_t i = 0; i < scene.meshCount; ++i) {
+        if (shouldCancel && shouldCancel(cancelUser)) {
+            return SetResult(outError, PORT_BANNER_CGFX_ERR_INVALID_ARG);
+        }
         EmitShape(w, shapeLabels[i], meshNames[i].text, scene.meshes[i], meshBounds[i].center, meshBounds[i].size);
     }
     if (!EmitSkeleton(w, skeletonLbl, outError)) {
         return false;
     }
     for (uint32_t i = 0; i < scene.textureCount; ++i) {
-        if (!EmitTxob(w, txobLabels[i], texNamePtrs[i], scene.textures[i])) {
+        if (shouldCancel && shouldCancel(cancelUser)) {
+            return SetResult(outError, PORT_BANNER_CGFX_ERR_INVALID_ARG);
+        }
+        if (!EmitTxob(w, txobLabels[i], texNamePtrs[i], scene.textures[i], shouldCancel, cancelUser)) {
             return SetResult(outError, PORT_BANNER_CGFX_ERR_INVALID_ARG);
         }
     }
 
+    if (shouldCancel && shouldCancel(cancelUser)) {
+        return SetResult(outError, PORT_BANNER_CGFX_ERR_INVALID_ARG);
+    }
     return w.Finalize(outCgfx, outError);
+}
+
+bool PortBannerBuildCgfx(const PortBannerScene &scene, std::vector<uint8_t> &outCgfx, PortBannerResult *outError)
+{
+    return PortBannerBuildCgfxCancelable(scene, outCgfx, outError, nullptr, nullptr);
 }
 
 bool PortBannerLz11Compress(const uint8_t *input, size_t inputSize, std::vector<uint8_t> &outCompressed,
@@ -1942,13 +1972,19 @@ bool PortBannerBuildCbmd(const uint8_t *cgfxData, size_t cgfxSize, const uint8_t
     return SetResult(outError, PORT_BANNER_CGFX_OK);
 }
 
-bool PortBannerBuildSceneCbmd(const PortBannerScene &scene, std::vector<uint8_t> &outCbmd,
-                              PortBannerResult *outError)
+bool PortBannerBuildSceneCbmdCancelable(const PortBannerScene &scene, std::vector<uint8_t> &outCbmd,
+                                        PortBannerResult *outError, bool (*shouldCancel)(void *), void *cancelUser)
 {
     outCbmd.clear();
+    if (shouldCancel && shouldCancel(cancelUser)) {
+        return SetResult(outError, PORT_BANNER_CGFX_ERR_INVALID_ARG);
+    }
     std::vector<uint8_t> cgfx;
-    if (!PortBannerBuildCgfx(scene, cgfx, outError)) {
+    if (!PortBannerBuildCgfxCancelable(scene, cgfx, outError, shouldCancel, cancelUser)) {
         return false;
+    }
+    if (shouldCancel && shouldCancel(cancelUser)) {
+        return SetResult(outError, PORT_BANNER_CGFX_ERR_INVALID_ARG);
     }
 
     std::vector<uint8_t> cwav;
@@ -1959,9 +1995,18 @@ bool PortBannerBuildSceneCbmd(const PortBannerScene &scene, std::vector<uint8_t>
             return false;
         }
     }
+    if (shouldCancel && shouldCancel(cancelUser)) {
+        return SetResult(outError, PORT_BANNER_CGFX_ERR_INVALID_ARG);
+    }
 
     return PortBannerBuildCbmd(cgfx.data(), cgfx.size(), cwav.empty() ? nullptr : cwav.data(), cwav.size(), outCbmd,
                                outError);
+}
+
+bool PortBannerBuildSceneCbmd(const PortBannerScene &scene, std::vector<uint8_t> &outCbmd,
+                              PortBannerResult *outError)
+{
+    return PortBannerBuildSceneCbmdCancelable(scene, outCbmd, outError, nullptr, nullptr);
 }
 
 bool PortBannerBuildSmdh(const char *shortTitle, const char *longTitle, const char *publisher,

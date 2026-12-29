@@ -4417,7 +4417,16 @@ bool CStreaming::DeleteLeastUsedEntityRwObject(bool bVisibleOnly,
     if (!pEntity->m_nFlags.bImBeingRendered &&
         !pEntity->m_nFlags.bStreamingDontDelete) {
       int32 index = pEntity->GetModelIndex();
-      float lodDist = CModelInfo::GetModelInfo(index)->GetLodDistance();
+      CBaseModelInfo *pModelInfo = CModelInfo::GetModelInfo(index);
+      CEntity *pLod = pEntity->GetLod();
+#ifdef PLATFORM_3DS
+      float lodDist = (!pLod && pEntity->m_nFlags.bIsBIGBuilding)
+                          ? pModelInfo->GetLodDistanceUnscaled() *
+                                CRenderer::GetBigLodDistMultiplier()
+                          : pModelInfo->GetLodDistance();
+#else
+      float lodDist = pModelInfo->GetLodDistance();
+#endif
       if (pEntity->m_nFlags.bIsBIGBuilding)
         lodDist *= CRenderer::GetLowLodDistanceScale();
       // #5729: drawn to the far clip with DrawDistanceToFog
@@ -4426,7 +4435,6 @@ bool CStreaming::DeleteLeastUsedEntityRwObject(bool bVisibleOnly,
                                          pEntity, pEntity->GetBoundRadius()));
 
       CVector distV;
-      CEntity *pLod = pEntity->GetLod();
       if (pLod)
         distV = pLod->GetPosition();
       else

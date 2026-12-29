@@ -222,11 +222,14 @@ Int16 CMessages::CutString(Int16 CharNum, char *pInString,
     ppCutStrings[NumStrings] = &pInString[Pos];
     NumStrings++;
 
-    if (Pos + CharNum < TotalLength) {
+    if (CharNum > 0 && Pos + CharNum < TotalLength) {
+      Int16 start = Pos;
       Pos += CharNum;
-      while (pInString[Pos] != ' ') {
+      while (Pos > start && pInString[Pos] != ' ') {
         Pos--;
       }
+      if (Pos == start)
+        Pos = start + CharNum;
 
       pInString[Pos] = 0;
       Pos++;
@@ -445,9 +448,9 @@ void CMessages::InsertNumberInString(
     char *pOriginalString, Int32 NumberToInsert, Int32 NumberToInsert2,
     Int32 NumberToInsert3, Int32 NumberToInsert4, Int32 NumberToInsert5,
     Int32 NumberToInsert6, char *pNewString) {
-  char NumberAsAsciiString[10];
-  char NumberAsGxtString[10];
-  UInt32 NumberStringLength, OriginalStringLength, UpdatedStringLength;
+  char NumberAsAsciiString[16];
+  char NumberAsGxtString[16];
+  UInt32 NumberStringLength, OriginalStringLength;
   UInt32 CharLoop, NewCharLoop, NumberCharLoop;
   char *pCurrChar;
   UInt8 NumberOfNumbersInserted;
@@ -458,7 +461,8 @@ void CMessages::InsertNumberInString(
   }
 
   NumberOfNumbersInserted = 0;
-  sprintf(NumberAsAsciiString, "%d", NumberToInsert);
+  snprintf(NumberAsAsciiString, sizeof(NumberAsAsciiString), "%d",
+           NumberToInsert);
   NumberStringLength = (UInt32)strlen(NumberAsAsciiString);
   AsciiToGxtChar(NumberAsAsciiString, NumberAsGxtString);
 
@@ -469,16 +473,17 @@ void CMessages::InsertNumberInString(
     pCurrChar++;
   }
 
-  UpdatedStringLength = OriginalStringLength;
-
   NewCharLoop = 0;
   CharLoop = 0;
-  while (CharLoop < UpdatedStringLength) {
-    if (pOriginalString[CharLoop] == '~' &&
+  while (CharLoop < OriginalStringLength &&
+         NewCharLoop < MAX_MESSAGE_LENGTH - 1) {
+    if (CharLoop + 2 < OriginalStringLength &&
+        pOriginalString[CharLoop] == '~' &&
         pOriginalString[CharLoop + 1] == '1' &&
         pOriginalString[CharLoop + 2] == '~') {
       CharLoop += 3;
-      for (NumberCharLoop = 0; NumberCharLoop < NumberStringLength;
+      for (NumberCharLoop = 0; NumberCharLoop < NumberStringLength &&
+                               NewCharLoop < MAX_MESSAGE_LENGTH - 1;
            NumberCharLoop++) {
         pNewString[NewCharLoop++] = NumberAsGxtString[NumberCharLoop];
       }
@@ -487,19 +492,24 @@ void CMessages::InsertNumberInString(
 
       switch (NumberOfNumbersInserted) {
       case 1:
-        sprintf(NumberAsAsciiString, "%d", NumberToInsert2);
+        snprintf(NumberAsAsciiString, sizeof(NumberAsAsciiString), "%d",
+                 NumberToInsert2);
         break;
       case 2:
-        sprintf(NumberAsAsciiString, "%d", NumberToInsert3);
+        snprintf(NumberAsAsciiString, sizeof(NumberAsAsciiString), "%d",
+                 NumberToInsert3);
         break;
       case 3:
-        sprintf(NumberAsAsciiString, "%d", NumberToInsert4);
+        snprintf(NumberAsAsciiString, sizeof(NumberAsAsciiString), "%d",
+                 NumberToInsert4);
         break;
       case 4:
-        sprintf(NumberAsAsciiString, "%d", NumberToInsert5);
+        snprintf(NumberAsAsciiString, sizeof(NumberAsAsciiString), "%d",
+                 NumberToInsert5);
         break;
       case 5:
-        sprintf(NumberAsAsciiString, "%d", NumberToInsert6);
+        snprintf(NumberAsAsciiString, sizeof(NumberAsAsciiString), "%d",
+                 NumberToInsert6);
         break;
       }
 
@@ -515,7 +525,7 @@ void CMessages::InsertNumberInString(
 
 void CMessages::InsertStringInString(char *pBigString, char *pSmallString) {
   char TotalString[MAX_MESSAGE_LENGTH];
-  UInt16 BigStringLength, SmallStringLength, TotalLength;
+  UInt16 BigStringLength, SmallStringLength;
   UInt16 CharLoop, NewCharLoop, SmallStringCharLoop;
   char *pCurrChar;
 
@@ -536,18 +546,15 @@ void CMessages::InsertStringInString(char *pBigString, char *pSmallString) {
     pCurrChar++;
   }
 
-  TotalLength = (BigStringLength + SmallStringLength);
-
   CharLoop = 0;
   NewCharLoop = 0;
-  while (NewCharLoop < TotalLength) {
-    // the string ends with a terminator before TotalLength
-    // NOLINTNEXTLINE(clang-analyzer-core.UndefinedBinaryOperatorResult)
-    if (pBigString[CharLoop] == '~' && pBigString[CharLoop + 1] == 'a' &&
-        pBigString[CharLoop + 2] == '~') {
+  while (CharLoop < BigStringLength && NewCharLoop < MAX_MESSAGE_LENGTH - 1) {
+    if (CharLoop + 2 < BigStringLength && pBigString[CharLoop] == '~' &&
+        pBigString[CharLoop + 1] == 'a' && pBigString[CharLoop + 2] == '~') {
       CharLoop += 3;
 
-      for (SmallStringCharLoop = 0; SmallStringCharLoop < SmallStringLength;
+      for (SmallStringCharLoop = 0; SmallStringCharLoop < SmallStringLength &&
+                                    NewCharLoop < MAX_MESSAGE_LENGTH - 1;
            SmallStringCharLoop++) {
         TotalString[NewCharLoop++] = pSmallString[SmallStringCharLoop];
       }
@@ -558,7 +565,8 @@ void CMessages::InsertStringInString(char *pBigString, char *pSmallString) {
 
   TotalString[NewCharLoop] = 0;
 
-  for (NewCharLoop = 0; NewCharLoop < TotalLength; NewCharLoop++) {
+  const UInt16 CopyLength = NewCharLoop;
+  for (NewCharLoop = 0; NewCharLoop <= CopyLength; NewCharLoop++) {
     pBigString[NewCharLoop] = TotalString[NewCharLoop];
   }
 

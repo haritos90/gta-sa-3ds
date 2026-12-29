@@ -1086,6 +1086,8 @@ bool PortMemoryReserveRelease()
 bool PortMemoryDecoderRefuses(size_t bytes)
 {
 #if PORT_MEMORY_USE_HEADER
+    if (bytes > (size_t)-1 - sizeof(AllocationHeader))
+        return decoderDepth != 0;
     bytes += sizeof(AllocationHeader);
 #endif
     uint32_t used = allocCounters.decoderCurrent;

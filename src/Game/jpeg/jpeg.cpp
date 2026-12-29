@@ -17,6 +17,7 @@
 #ifdef PLATFORM_3DS
 #include "diag_hooks_3ds.h"
 #include <errno.h>
+#include <jerror.h>
 #include <setjmp.h>
 #include <stdlib.h>
 #include <windows.h>
@@ -57,11 +58,8 @@ void TermSource(j_decompress_ptr cinfo) {}
 
 void BufferInitDestination(j_compress_ptr cinfo) {
 #ifdef PLATFORM_3DS
-  if (!g_jpegBuffer) {
-    cinfo->dest->next_output_byte = nullptr;
-    cinfo->dest->free_in_buffer = 0;
-    return;
-  }
+  if (!g_jpegBuffer)
+    ERREXIT(cinfo, JERR_OUT_OF_MEMORY);
   cinfo->dest->next_output_byte = g_jpegBuffer;
   cinfo->dest->free_in_buffer = JPEG_BUFFER_SIZE;
 #else
@@ -179,9 +177,7 @@ void InitDestination(j_compress_ptr cinfo) {
   g_jpegWriteErrno = 0;
   if (!g_jpegBuffer) {
     g_jpegWriteFailed = true;
-    cinfo->dest->next_output_byte = nullptr;
-    cinfo->dest->free_in_buffer = 0;
-    return;
+    ERREXIT(cinfo, JERR_OUT_OF_MEMORY);
   }
   cinfo->dest->next_output_byte = g_jpegBuffer;
   cinfo->dest->free_in_buffer = JPEG_BUFFER_SIZE;
@@ -245,13 +241,29 @@ void HDTermDestination(j_compress_ptr cinfo) {
 
 void JPegCompressScreen(RwCamera *pCamera, jpeg_destination_mgr &dest_mgr) {
   jpeg_compress_struct cinfo;
+#ifdef PLATFORM_3DS
+  PortJpegErrorMgr jerr;
+#else
   jpeg_error_mgr jerr;
+#endif
 
   RwImage *pImage = RsGrabScreen(pCamera);
   if (!pImage)
     return;
 
+#ifdef PLATFORM_3DS
+  memset(&cinfo, 0, sizeof(cinfo));
+  memset(&jerr, 0, sizeof(jerr));
+  cinfo.err = jpeg_std_error(&jerr.pub);
+  jerr.pub.error_exit = PortJpegErrorExit;
+  if (setjmp(jerr.env) != 0) {
+    jpeg_destroy_compress(&cinfo);
+    RwImageDestroy(pImage);
+    return;
+  }
+#else
   cinfo.err = jpeg_std_error(&jerr);
+#endif
 
   jpeg_create_compress(&cinfo);
 
@@ -304,9 +316,26 @@ bool CopyCameraRasterScanlineToTexture(RwRaster *pRaster, int32 scanline,
 
 bool8 JPegDecompressToRaster(RwRaster *pRaster, jpeg_source_mgr &src_mgr) {
   jpeg_decompress_struct cinfo;
+#ifdef PLATFORM_3DS
+  PortJpegErrorMgr jerr;
+  memset(&cinfo, 0, sizeof(cinfo));
+  memset(&jerr, 0, sizeof(jerr));
+  pDst = nullptr;
+  cinfo.err = jpeg_std_error(&jerr.pub);
+  jerr.pub.error_exit = PortJpegErrorExit;
+  if (setjmp(jerr.env) != 0) {
+    if (pDst) {
+      RwRasterUnlock(pRaster);
+      pDst = nullptr;
+    }
+    jpeg_destroy_decompress(&cinfo);
+    return false;
+  }
+#else
   jpeg_error_mgr jerr;
 
   cinfo.err = jpeg_std_error(&jerr);
+#endif
   jpeg_create_decompress(&cinfo);
 
   cinfo.src = &src_mgr;
@@ -575,7 +604,6 @@ void JPegCompressScreenToFile(RwCamera *pCamera, const char *pFilename) {
 // Provide C-linkage libjpeg memory hooks bridging to CMemoryMgr for C-compiled
 // libjpeg.
 extern "C" {
-#include <jerror.h>
 #include <jmemsys.h>
 
 GLOBAL(void *)

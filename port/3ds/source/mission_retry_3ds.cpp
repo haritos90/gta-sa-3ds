@@ -174,6 +174,7 @@ void PortMissionRetryStateOnCaptureSuccess(PortMissionRetryState *state, uint32_
     state->replaying = false;
     state->skippedInVehicle = false;
     state->hasLastMission = true;
+    state->postMissionSawIdle = false;
     state->snapshotMissionId = missionId;
     state->lastMissionId = missionId;
     state->promptState = PORT_MISSION_RETRY_PROMPT_HIDDEN;
@@ -222,6 +223,7 @@ void PortMissionRetryStateOnRelaunchLoaded(PortMissionRetryState *state, uint32_
     state->replaying = true;
     state->skippedInVehicle = false;
     state->hasLastMission = true;
+    state->postMissionSawIdle = false;
     state->snapshotMissionId = missionId;
     state->lastMissionId = missionId;
     state->promptState = PORT_MISSION_RETRY_PROMPT_HIDDEN;
@@ -233,6 +235,7 @@ bool PortMissionRetryStateConsumeReplayLaunch(PortMissionRetryState *state, uint
     if (!state || !state->replaying)
         return false;
     state->replaying = false;
+    state->postMissionSawIdle = false;
     if (state->hasSnapshot && state->snapshotMissionId == missionId) {
         state->missionActive = true;
         state->missionPassedDuringRun = false;
@@ -249,6 +252,7 @@ void PortMissionRetryStateOnFailCommand(PortMissionRetryState *state)
     if (!state || !state->hasSnapshot || !state->missionActive || state->missionPassedDuringRun)
         return;
     state->missionFailedDuringRun = true;
+    state->postMissionSawIdle = false;
     if (state->promptState == PORT_MISSION_RETRY_PROMPT_HIDDEN)
         state->promptState = PORT_MISSION_RETRY_PROMPT_ARMED;
 }
@@ -258,6 +262,7 @@ void PortMissionRetryStateOnDeatharrestUnwind(PortMissionRetryState *state)
     if (!state || state->loadPending)
         return;
     state->skippedInVehicle = false;
+    state->postMissionSawIdle = false;
     if (!state->hasSnapshot || !state->missionActive || state->missionPassedDuringRun)
         return;
     state->missionFailedDuringRun = true;
@@ -273,6 +278,7 @@ void PortMissionRetryStateOnMissionCleanup(PortMissionRetryState *state)
     state->skippedInVehicle = false;
     if (!state->hasSnapshot)
         return;
+    state->postMissionSawIdle = false;
     if (state->missionPassedDuringRun) {
         PortMissionRetryStateInit(state);
         return;
@@ -299,6 +305,32 @@ void PortMissionRetryStateOnNewGameOrManualLoad(PortMissionRetryState *state)
     if (!state)
         return;
     PortMissionRetryStateInit(state);
+}
+
+void PortMissionRetryStateClearSkippedInVehicle(PortMissionRetryState *state)
+{
+    if (!state || state->loadPending)
+        return;
+    state->skippedInVehicle = false;
+}
+
+bool PortMissionRetryStateUpdateOtherActivity(PortMissionRetryState *state, bool activityActive)
+{
+    if (!state)
+        return false;
+    if (!PortMissionRetryStateCanShowPauseEntry(*state) || state->missionActive || state->replaying) {
+        state->postMissionSawIdle = false;
+        return false;
+    }
+    if (!activityActive) {
+        state->postMissionSawIdle = true;
+        return false;
+    }
+    if (state->postMissionSawIdle) {
+        PortMissionRetryStateOnNewGameOrManualLoad(state);
+        return true;
+    }
+    return false;
 }
 
 void PortMissionRetryStateOnPauseMenuOpened(PortMissionRetryState *state)
@@ -613,6 +645,19 @@ void PortMissionRetryClearSnapshot()
 {
     PortMissionRetryStateOnNewGameOrManualLoad(&GlobalState());
     PortMissionRetryRemoveFiles();
+}
+
+void PortMissionRetryClearSkippedInVehicle()
+{
+    PortMissionRetryStateClearSkippedInVehicle(&GlobalState());
+}
+
+bool PortMissionRetryUpdateOtherActivity(bool activityActive)
+{
+    if (!PortMissionRetryStateUpdateOtherActivity(&GlobalState(), activityActive))
+        return false;
+    PortMissionRetryRemoveFiles();
+    return true;
 }
 
 void PortMissionRetryOnPauseMenuOpened()

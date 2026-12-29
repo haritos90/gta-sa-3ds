@@ -123,7 +123,8 @@ RwStream *_rpSkinSplitDataStreamRead(RwStream *stream, RpSkin *skin) {
       return NULL;
 
     streamSize = (RwInt32)totalSize;
-    if (!RwStreamRead(stream, skinSplitData->matrixRemapIndices, streamSize)) {
+    if (RwStreamRead(stream, skinSplitData->matrixRemapIndices,
+                     (RwUInt32)streamSize) != (RwUInt32)streamSize) {
       /* A fix of PC's own bug (#4427): PC freed the split data's address,
          inside the skin's free-list block, rather than its buffer, so a skinned
          DFF whose split data can't be read corrupted the heap (the C library

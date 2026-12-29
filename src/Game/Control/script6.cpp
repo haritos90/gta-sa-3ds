@@ -304,79 +304,11 @@ Int8 CRunningScript::ProcessCommands1000To1099(Int32 CurrCommand) {
     SeekPosition =
         CTheScripts::MultiScriptArray[ScriptParams[0]].StartOfScriptIndex;
 #ifdef PLATFORM_3DS
-    {
+    if (!PortMissionRetryIsLoadPending() && CGame::bMissionPackGame) {
       const Int32 missionId = ScriptParams[0];
-      if (!PortMissionRetryIsLoadPending()) {
-        if (!CGame::bMissionPackGame &&
-            CTheScripts::NumberOfExclusiveMissionScripts == 0) {
-          if (!PortMissionRetryConsumeReplayLaunch((uint32_t)missionId)) {
-            CPlayerPed *pRetryPed = FindPlayerPed();
-            const bool baseEligible =
-                !CTheScripts::bAlreadyRunningAMissionScript &&
-                !CGameLogic::IsCoopGameGoingOn() && missionId >= 0 &&
-                missionId < NUM_MULTI_SCRIPTS && SeekPosition > 0 &&
-                !bIsThisAStreamedScript && ScriptBrainType == -1 &&
-                pPreCommandPC >= CTheScripts::ScriptSpace &&
-                pPreCommandPC < CTheScripts::ScriptSpace + SIZE_MAIN_SCRIPT &&
-                pRetryPed != nullptr;
-            const bool eligible =
-                baseEligible && !pRetryPed->m_nPedFlags.bInVehicle;
-            if (eligible) {
-              PortMissionRetryMeta meta;
-              memset(&meta, 0, sizeof(meta));
-              meta.missionId = (uint32_t)missionId;
-              meta.seekPosition = (uint32_t)SeekPosition;
-              meta.starterThreadPcOffset =
-                  (uint32_t)CTheScripts::LoadedScriptOffsetToSaved(
-                      (UInt32)(pPreCommandPC - CTheScripts::ScriptSpace));
-              meta.starterThreadIndex =
-                  (uint32_t)CTheScripts::GetScriptIndexFromPointer(this);
-              if (BaseAddressOfThisScript != nullptr &&
-                  BaseAddressOfThisScript >= CTheScripts::ScriptSpace &&
-                  BaseAddressOfThisScript <
-                      CTheScripts::ScriptSpace + SIZE_SCRIPT_SPACE) {
-                meta.starterThreadBaseOffset =
-                    (uint32_t)(BaseAddressOfThisScript -
-                               CTheScripts::ScriptSpace);
-              } else {
-                meta.starterThreadBaseOffset =
-                    PORT_MISSION_RETRY_BASE_OFFSET_NULL;
-              }
-              memcpy(meta.starterThreadName, ScriptName,
-                     PORT_MISSION_RETRY_THREAD_NAME_LEN);
-              const int fadeStatus = TheCamera.GetScreenFadeStatus();
-              if (fadeStatus == DARK_SCREEN ||
-                  (TheCamera.GetFading() &&
-                   TheCamera.GetFadingDirection() == FADING_OUT))
-                meta.flags |= PORT_MISSION_RETRY_FLAG_WAS_FADED_OUT;
-
-              UInt8 *const pPostCommandPC = PCPointer;
-              PCPointer = pPreCommandPC;
-              const bool saved =
-                  CGenericGameStorage::SaveMissionRetrySnapshot(meta);
-              PCPointer = pPostCommandPC;
-
-              if (saved)
-                PortMissionRetryOnCaptureSuccess((uint32_t)missionId);
-              else {
-                PortMissionRetryOnCaptureFailed();
-                PortMissionRetryRecordLastMission((uint32_t)missionId);
-              }
-            } else if (baseEligible && pRetryPed->m_nPedFlags.bInVehicle) {
-              PortMissionRetryOnCaptureSkippedInVehicle();
-              PortMissionRetryRecordLastMission((uint32_t)missionId);
-            } else {
-              PortMissionRetryOnCaptureSkipped();
-              if (missionId >= 0 && missionId < NUM_MULTI_SCRIPTS)
-                PortMissionRetryRecordLastMission((uint32_t)missionId);
-            }
-          }
-        } else {
-          PortMissionRetryOnCaptureSkipped();
-          if (missionId >= 0 && missionId < NUM_MULTI_SCRIPTS)
-            PortMissionRetryRecordLastMission((uint32_t)missionId);
-        }
-      }
+      PortMissionRetryOnCaptureSkipped();
+      if (missionId >= 0 && missionId < NUM_MULTI_SCRIPTS)
+        PortMissionRetryRecordLastMission((uint32_t)missionId);
     }
 #endif
 
@@ -450,6 +382,89 @@ Int8 CRunningScript::ProcessCommands1000To1099(Int32 CurrCommand) {
         CTimer::Resume();
         return 0;
       }
+#ifdef PLATFORM_3DS
+      if (!PortMissionRetryIsLoadPending()) {
+        const Int32 missionId = ScriptParams[0];
+        if (CTheScripts::NumberOfExclusiveMissionScripts == 0) {
+          if (!PortMissionRetryConsumeReplayLaunch((uint32_t)missionId)) {
+            CPlayerPed *pRetryPed = FindPlayerPed();
+            const bool baseEligible =
+                !CTheScripts::bAlreadyRunningAMissionScript &&
+                !CGameLogic::IsCoopGameGoingOn() && missionId >= 0 &&
+                missionId < NUM_MULTI_SCRIPTS && SeekPosition > 0 &&
+                !bIsThisAStreamedScript && ScriptBrainType == -1 &&
+                pPreCommandPC >= CTheScripts::ScriptSpace &&
+                pPreCommandPC < CTheScripts::ScriptSpace + SIZE_MAIN_SCRIPT &&
+                pRetryPed != nullptr;
+            const bool eligible =
+                baseEligible && !pRetryPed->m_nPedFlags.bInVehicle;
+            if (eligible) {
+              // Close main.scm before saving retry.bin to avoid holding extra handles.
+              CFileMgr::CloseFile(id);
+              PortMissionRetryMeta meta;
+              memset(&meta, 0, sizeof(meta));
+              meta.missionId = (uint32_t)missionId;
+              meta.seekPosition = (uint32_t)SeekPosition;
+              meta.starterThreadPcOffset =
+                  (uint32_t)CTheScripts::LoadedScriptOffsetToSaved(
+                      (UInt32)(pPreCommandPC - CTheScripts::ScriptSpace));
+              meta.starterThreadIndex =
+                  (uint32_t)CTheScripts::GetScriptIndexFromPointer(this);
+              if (BaseAddressOfThisScript != nullptr &&
+                  BaseAddressOfThisScript >= CTheScripts::ScriptSpace &&
+                  BaseAddressOfThisScript <
+                      CTheScripts::ScriptSpace + SIZE_SCRIPT_SPACE) {
+                meta.starterThreadBaseOffset =
+                    (uint32_t)(BaseAddressOfThisScript -
+                               CTheScripts::ScriptSpace);
+              } else {
+                meta.starterThreadBaseOffset =
+                    PORT_MISSION_RETRY_BASE_OFFSET_NULL;
+              }
+              memcpy(meta.starterThreadName, ScriptName,
+                     PORT_MISSION_RETRY_THREAD_NAME_LEN);
+              const int fadeStatus = TheCamera.GetScreenFadeStatus();
+              if (fadeStatus == DARK_SCREEN ||
+                  (TheCamera.GetFading() &&
+                   TheCamera.GetFadingDirection() == FADING_OUT))
+                meta.flags |= PORT_MISSION_RETRY_FLAG_WAS_FADED_OUT;
+
+              UInt8 *const pPostCommandPC = PCPointer;
+              PCPointer = pPreCommandPC;
+              const bool saved =
+                  CGenericGameStorage::SaveMissionRetrySnapshot(meta);
+              PCPointer = pPostCommandPC;
+
+              id = CFileMgr::OpenFile("data\\script\\main.scm", "rb");
+              if (id <= 0) {
+                PortMissionRetryOnCaptureFailed();
+                PortDiagFailure("mission read without open",
+                                "data\\script\\main.scm", 0);
+                CTimer::Resume();
+                return 0;
+              }
+              if (saved)
+                PortMissionRetryOnCaptureSuccess((uint32_t)missionId);
+              else {
+                PortMissionRetryOnCaptureFailed();
+                PortMissionRetryRecordLastMission((uint32_t)missionId);
+              }
+            } else if (baseEligible && pRetryPed->m_nPedFlags.bInVehicle) {
+              PortMissionRetryOnCaptureSkippedInVehicle();
+              PortMissionRetryRecordLastMission((uint32_t)missionId);
+            } else {
+              PortMissionRetryOnCaptureSkipped();
+              if (missionId >= 0 && missionId < NUM_MULTI_SCRIPTS)
+                PortMissionRetryRecordLastMission((uint32_t)missionId);
+            }
+          }
+        } else {
+          PortMissionRetryOnCaptureSkipped();
+          if (missionId >= 0 && missionId < NUM_MULTI_SCRIPTS)
+            PortMissionRetryRecordLastMission((uint32_t)missionId);
+        }
+      }
+#endif
       CFileMgr::Seek(id, SeekPosition, 0);
       CFileMgr::Read(id, (char *)&CTheScripts::ScriptSpace[SIZE_MAIN_SCRIPT],
                      SIZE_MISSION_SCRIPT);

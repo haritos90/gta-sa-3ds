@@ -640,8 +640,9 @@ struct WheelGroup {
 WheelGroup wheelGroup;
 // The leader drawing its group now, else NULL
 RpAtomic *wheelLeader;
+int wheelSetBypassDepth;
 
-// Cache gathered wheel atomics and static exactness per clump across frames.
+// Cache static wheel-set exactness per clump using full atomic list signature.
 const unsigned WHEEL_CACHE_SETS = 16;
 const unsigned WHEEL_CACHE_WAYS = 2;
 const unsigned WHEEL_CACHE_SLOTS = WHEEL_CACHE_SETS * WHEEL_CACHE_WAYS;
@@ -652,11 +653,13 @@ struct WheelClumpCacheEntry {
     RpAtomicCallBackRender callback;
     RwLLLink *firstLink;
     RwLLLink *lastLink;
+    RwUInt32 atomicCount;
+    RwUInt32 atomicHash;
+    RwUInt32 renderMask;
     RwUInt16 serialNumber;
     RwUInt32 geomFlags;
     int count;
     bool staticExact;
-    RpAtomic *atomics[PORT_MAX_WHEEL_SET];
     RwUInt32 lastUseTick;
 };
 WheelClumpCacheEntry wheelClumpCache[WHEEL_CACHE_SLOTS];
@@ -694,15 +697,6 @@ bool WheelSetMaterialsOpaque(const GeometryInstance *instance)
             return false;
     }
     return true;
-}
-
-RpAtomic *GatherWheel(RpAtomic *atomic, void *data)
-{
-    WheelGroup *group = (WheelGroup *)data;
-    if (RpAtomicGetGeometry(atomic) == group->geometry && RpAtomicGetRenderCallBack(atomic) == group->callback &&
-        (RpAtomicGetFlags(atomic) & rpATOMICRENDER) && group->count <= PORT_MAX_WHEEL_SET)
-        group->atomics[group->count++] = atomic;
-    return atomic;
 }
 
 // Return true if static material and texture properties support batched wheel-set rendering:
@@ -1694,6 +1688,16 @@ bool PortPipeGpuSkinFailed(const RpGeometry *geometry)
     return instance->gpuSkinTried && !instance->gpuSkin;
 }
 
+void PortVehicleWheelSetSetBypass(bool bypass)
+{
+    if (bypass) {
+        wheelSetBypassDepth++;
+        wheelLeader = NULL;
+    } else if (wheelSetBypassDepth > 0) {
+        wheelSetBypassDepth--;
+    }
+}
+
 // Group matching vehicle wheels so the leader atomic draws them together:
 // - matches two to six atomics with identical materials
 // - first atomic draws the set and returns true
@@ -1701,7 +1705,7 @@ bool PortPipeGpuSkinFailed(const RpGeometry *geometry)
 bool PortVehicleWheelSetBegin(RpAtomic *atomic)
 {
     wheelLeader = NULL;
-    if (!PortVehicleLodWheelSets() || !PortRenderWheelSetsReady())
+    if (wheelSetBypassDepth > 0 || !PortVehicleLodWheelSets() || !PortRenderWheelSetsReady())
         return true;
     RpClump *clump = RpAtomicGetClump(atomic);
     RpGeometry *geometry = RpAtomicGetGeometry(atomic);
@@ -1714,46 +1718,65 @@ bool PortVehicleWheelSetBegin(RpAtomic *atomic)
     bool first = group.clump != clump || group.geometry != geometry || group.frame != frame ||
                  group.callback != callback;
     WheelClumpCacheEntry *cached = NULL;
+    RwLLLink *firstLink = NULL;
+    RwLLLink *lastLink = NULL;
+    RwUInt32 atomicCount = 0u;
+    RwUInt32 atomicHash = 2166136261u;
+    RwUInt32 renderMask = 0u;
+    bool maskOverflow = false;
     if (first) {
-        RwLLLink *firstLink = rwLinkListGetFirstLLLink(&clump->atomicList);
-        RwLLLink *lastLink = rwLinkListGetLastLLLink(&clump->atomicList);
-        const unsigned base = WheelCacheBase(clump, geometry);
-        for (unsigned w = 0; w < WHEEL_CACHE_WAYS; w++) {
-            WheelClumpCacheEntry &e = wheelClumpCache[base + w];
-            if (e.clump == clump && e.geometry == geometry && e.callback == callback &&
-                e.firstLink == firstLink && e.lastLink == lastLink && e.count >= 2 &&
-                e.count <= PORT_MAX_WHEEL_SET) {
-                bool atomicsOk = true;
-                for (int k = 0; k < e.count; k++) {
-                    RpAtomic *wa = e.atomics[k];
-                    if (RpAtomicGetClump(wa) != clump || RpAtomicGetGeometry(wa) != geometry ||
-                        RpAtomicGetRenderCallBack(wa) != callback || !(RpAtomicGetFlags(wa) & rpATOMICRENDER)) {
-                        atomicsOk = false;
-                        break;
-                    }
-                }
-                if (atomicsOk) {
-                    cached = &e;
-                    break;
-                }
-                e.clump = NULL;
-                e.geometry = NULL;
-            }
-        }
         group.clump = clump;
         group.geometry = geometry;
         group.frame = frame;
         group.callback = callback;
         group.exact = false;
         group.ready = false;
-        if (cached) {
-            group.count = cached->count;
-            for (int k = 0; k < cached->count; k++)
-                group.atomics[k] = cached->atomics[k];
-            cached->lastUseTick = ++wheelClumpCacheTick;
-        } else {
-            group.count = 0;
-            RpClumpForAllAtomics(clump, GatherWheel, &group);
+        group.count = 0;
+        // Walk live clump links once to collect wheel atomics and build the cache signature.
+        RwLLLink *endLink = rwLinkListGetTerminator(&clump->atomicList);
+        firstLink = rwLinkListGetFirstLLLink(&clump->atomicList);
+        lastLink = rwLinkListGetLastLLLink(&clump->atomicList);
+        RwUInt32 matchIndex = 0u;
+        for (RwLLLink *cur = firstLink; cur != endLink; cur = rwLLLinkGetNext(cur)) {
+            const uintptr_t p = (uintptr_t)cur;
+            atomicHash = (atomicHash ^ (RwUInt32)((p >> 3) ^ (p >> 19))) * 16777619u;
+            atomicCount++;
+            RpAtomic *wa = rwLLLinkGetData(cur, RpAtomic, inClumpLink);
+            const RpGeometry *wg = RpAtomicGetGeometry(wa);
+            const RpAtomicCallBackRender wc = RpAtomicGetRenderCallBack(wa);
+            const uintptr_t gp = (uintptr_t)wg;
+            const uintptr_t cp = (uintptr_t)wc;
+            atomicHash = (atomicHash ^ (RwUInt32)((gp >> 3) ^ (gp >> 19))) * 16777619u;
+            atomicHash = (atomicHash ^ (RwUInt32)((cp >> 2) ^ (cp >> 18))) * 16777619u;
+            if (wg == geometry && wc == callback) {
+                const bool visible = (RpAtomicGetFlags(wa) & rpATOMICRENDER) != 0;
+                if (matchIndex < 32u) {
+                    if (visible)
+                        renderMask |= 1u << matchIndex;
+                    matchIndex++;
+                } else {
+                    maskOverflow = true;
+                }
+                if (visible && group.count <= PORT_MAX_WHEEL_SET)
+                    group.atomics[group.count++] = wa;
+            }
+        }
+        if (!maskOverflow) {
+            const unsigned base = WheelCacheBase(clump, geometry);
+            for (unsigned w = 0; w < WHEEL_CACHE_WAYS; w++) {
+                WheelClumpCacheEntry &e = wheelClumpCache[base + w];
+                if (e.clump == clump && e.geometry == geometry) {
+                    if (e.callback == callback && e.firstLink == firstLink && e.lastLink == lastLink &&
+                        e.atomicCount == atomicCount && e.atomicHash == atomicHash && e.renderMask == renderMask &&
+                        e.count == group.count && e.count >= 2 && e.count <= PORT_MAX_WHEEL_SET) {
+                        cached = &e;
+                        cached->lastUseTick = ++wheelClumpCacheTick;
+                        break;
+                    }
+                    e.clump = NULL;
+                    e.geometry = NULL;
+                }
+            }
         }
     }
     if (group.count < 2 || group.count > PORT_MAX_WHEEL_SET)
@@ -1770,31 +1793,34 @@ bool PortVehicleWheelSetBegin(RpAtomic *atomic)
     } else {
         const bool staticExact = WheelSetStaticExact(instance, geometry->flags);
         group.exact = staticExact && WheelSetMaterialsOpaque(instance);
-        const unsigned base = WheelCacheBase(clump, geometry);
-        unsigned slot = base;
-        if (wheelClumpCache[base].clump == clump && wheelClumpCache[base].geometry == geometry)
-            slot = base;
-        else if (wheelClumpCache[base + 1].clump == clump && wheelClumpCache[base + 1].geometry == geometry)
-            slot = base + 1;
-        else if (wheelClumpCache[base].clump == NULL)
-            slot = base;
-        else if (wheelClumpCache[base + 1].clump == NULL)
-            slot = base + 1;
-        else if (wheelClumpCache[base + 1].lastUseTick < wheelClumpCache[base].lastUseTick)
-            slot = base + 1;
-        WheelClumpCacheEntry &dst = wheelClumpCache[slot];
-        dst.clump = clump;
-        dst.geometry = geometry;
-        dst.callback = callback;
-        dst.firstLink = rwLinkListGetFirstLLLink(&clump->atomicList);
-        dst.lastLink = rwLinkListGetLastLLLink(&clump->atomicList);
-        dst.serialNumber = geometry->mesh->serialNum;
-        dst.geomFlags = geometry->flags;
-        dst.count = group.count;
-        dst.staticExact = staticExact;
-        for (int k = 0; k < group.count; k++)
-            dst.atomics[k] = group.atomics[k];
-        dst.lastUseTick = ++wheelClumpCacheTick;
+        if (first && !maskOverflow) {
+            const unsigned base = WheelCacheBase(clump, geometry);
+            unsigned slot = base;
+            if (wheelClumpCache[base].clump == clump && wheelClumpCache[base].geometry == geometry)
+                slot = base;
+            else if (wheelClumpCache[base + 1].clump == clump && wheelClumpCache[base + 1].geometry == geometry)
+                slot = base + 1;
+            else if (wheelClumpCache[base].clump == NULL)
+                slot = base;
+            else if (wheelClumpCache[base + 1].clump == NULL)
+                slot = base + 1;
+            else if (wheelClumpCache[base + 1].lastUseTick < wheelClumpCache[base].lastUseTick)
+                slot = base + 1;
+            WheelClumpCacheEntry &dst = wheelClumpCache[slot];
+            dst.clump = clump;
+            dst.geometry = geometry;
+            dst.callback = callback;
+            dst.firstLink = firstLink;
+            dst.lastLink = lastLink;
+            dst.atomicCount = atomicCount;
+            dst.atomicHash = atomicHash;
+            dst.renderMask = renderMask;
+            dst.serialNumber = geometry->mesh->serialNum;
+            dst.geomFlags = geometry->flags;
+            dst.count = group.count;
+            dst.staticExact = staticExact;
+            dst.lastUseTick = ++wheelClumpCacheTick;
+        }
     }
     if (!group.exact)
         return true;

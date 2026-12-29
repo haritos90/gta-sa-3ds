@@ -38,7 +38,7 @@ void WaitSlotDone(PortCore2JobQueue *queue, int slot, unsigned char kind)
 
 void EnsureGlobalInit()
 {
-    if (!gQueue.initialized)
+    if (!__atomic_load_n(&gQueue.initialized, __ATOMIC_ACQUIRE))
         PortCore2QueueInit(&gQueue);
 }
 
@@ -51,12 +51,12 @@ void PortCore2QueueInit(PortCore2JobQueue *queue)
         queue->slots[i].state = PORT_CORE2_STATE_FREE;
     LightEvent_Init(&queue->done, RESET_ONESHOT);
     queue->nextGeneration = 1u;
-    queue->initialized = true;
+    __atomic_store_n(&queue->initialized, true, __ATOMIC_RELEASE);
 }
 
 void PortCore2QueueSetHooks(PortCore2JobQueue *queue, PortCore2WakeFn wake, PortCore2AvailFn avail)
 {
-    if (!queue->initialized)
+    if (!__atomic_load_n(&queue->initialized, __ATOMIC_ACQUIRE))
         PortCore2QueueInit(queue);
     queue->wake = wake;
     queue->avail = avail;
@@ -64,7 +64,7 @@ void PortCore2QueueSetHooks(PortCore2JobQueue *queue, PortCore2WakeFn wake, Port
 
 bool PortCore2QueueAvailable(const PortCore2JobQueue *queue)
 {
-    return queue && queue->initialized && queue->avail && queue->avail();
+    return queue && __atomic_load_n(&queue->initialized, __ATOMIC_ACQUIRE) && queue->avail && queue->avail();
 }
 
 int PortCore2QueueSubmit(PortCore2JobQueue *queue, PortCore2JobKind kind, PortCore2JobFn fn, void *arg)
@@ -100,7 +100,7 @@ int PortCore2QueueSubmit(PortCore2JobQueue *queue, PortCore2JobKind kind, PortCo
 
 bool PortCore2QueueRunOne(PortCore2JobQueue *queue)
 {
-    if (!queue || !queue->initialized)
+    if (!queue || !__atomic_load_n(&queue->initialized, __ATOMIC_ACQUIRE))
         return false;
     for (int i = 0; i < PORT_CORE2_QUEUE_SLOTS; i++) {
         PortCore2JobSlot &entry = queue->slots[i];
@@ -129,7 +129,8 @@ void PortCore2QueueJoin(PortCore2JobQueue *queue, int handle)
 {
     const int slot = handle & 0x0F;
     const int gen = handle >> 4;
-    if (!queue || !queue->initialized || handle < 0 || slot >= PORT_CORE2_QUEUE_SLOTS || gen <= 0)
+    if (!queue || !__atomic_load_n(&queue->initialized, __ATOMIC_ACQUIRE) || handle < 0 ||
+        slot >= PORT_CORE2_QUEUE_SLOTS || gen <= 0)
         return;
     PortCore2JobSlot &entry = queue->slots[slot];
     if (entry.state == PORT_CORE2_STATE_FREE || entry.generation != gen)
@@ -155,7 +156,8 @@ void PortCore2QueueCancelOrJoin(PortCore2JobQueue *queue, int handle)
 {
     const int slot = handle & 0x0F;
     const int gen = handle >> 4;
-    if (!queue || !queue->initialized || handle < 0 || slot >= PORT_CORE2_QUEUE_SLOTS || gen <= 0)
+    if (!queue || !__atomic_load_n(&queue->initialized, __ATOMIC_ACQUIRE) || handle < 0 ||
+        slot >= PORT_CORE2_QUEUE_SLOTS || gen <= 0)
         return;
     PortCore2JobSlot &entry = queue->slots[slot];
     if (entry.state == PORT_CORE2_STATE_FREE || entry.generation != gen)
@@ -176,7 +178,7 @@ void PortCore2QueueCancelOrJoin(PortCore2JobQueue *queue, int handle)
 
 void PortCore2QueueCancelAll(PortCore2JobQueue *queue)
 {
-    if (!queue || !queue->initialized)
+    if (!queue || !__atomic_load_n(&queue->initialized, __ATOMIC_ACQUIRE))
         return;
     for (int i = 0; i < PORT_CORE2_QUEUE_SLOTS; i++) {
         if (queue->slots[i].state == PORT_CORE2_STATE_FREE)
@@ -235,7 +237,7 @@ void PortCore2JobsEndFrame()
 void PortCore2JobsReport()
 {
 #ifdef GTASA_3DS_RUN_REPORTS
-    if (!gQueue.initialized)
+    if (!__atomic_load_n(&gQueue.initialized, __ATOMIC_ACQUIRE))
         return;
     unsigned any = 0;
     char detail[256];

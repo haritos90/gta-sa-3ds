@@ -887,7 +887,8 @@ void CAEBankLoader::UpdateVirtualChannels(tVirtualChannelSettings *pSettings,
                 (curSound < NumSounds || NumSounds < 0)) {
               const tSound &sound = slot.Sounds[curSound];
               int SoundBytes;
-              if (curSound == NumSounds - 1)
+              if (curSound == NumSounds - 1 ||
+                  (NumSounds > 0 && curSound == SFX_BANK_MAX_SOUNDS - 1))
                 SoundBytes =
                     m_pBankLookupData[Bank].NumBytes - sound.BankOffset;
               else

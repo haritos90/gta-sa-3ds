@@ -463,7 +463,12 @@ void CTimeCycle::FindTimeCycleBox(CVector vec, CTimeCycleBox **ppCurrentTCB,
 
 void CTimeCycle::Shutdown() {}
 
-void CTimeCycle::InitForRestart() { StopExtraColour(false); }
+void CTimeCycle::InitForRestart() {
+  StopExtraColour(false);
+#ifdef PLATFORM_3DS
+  m_fPortPs2FarClipPreBox = 0.0f;
+#endif
+}
 
 void CTimeCycle::SetConstantParametersForPostFX() {
   if (CPostEffects::IsVisionFXActive()) {
@@ -1109,6 +1114,13 @@ void CTimeCycle::CalcColoursForPoint(CVector Coors, CColourSet *pResult) {
     UnderWater.m_fAmbientRed_Obj *= DarknessMult;
     UnderWater.m_fAmbientGreen_Obj *= DarknessMult;
     UnderWater.m_fAmbientBlue_Obj *= DarknessMult;
+#ifdef PLATFORM_3DS
+    if (pResult == &m_CurrentColours && m_fPortPs2FarClipPreBox > 0.0f) {
+      m_fPortPs2FarClipPreBox = InterpValFloat(
+          m_fPortPs2FarClipPreBox, 1.0f - CWeather::UnderWaterness,
+          UnderWater.m_fFarClip, CWeather::UnderWaterness);
+    }
+#endif
     pResult->Interpolate(pResult, &UnderWater, 1.0f - CWeather::UnderWaterness,
                          CWeather::UnderWaterness, false);
   }
@@ -1123,6 +1135,13 @@ void CTimeCycle::CalcColoursForPoint(CVector Coors, CColourSet *pResult) {
     Int32 ExtraColourWeather =
         TUNNEL_EXTRA_COLOUR / NUM_TIMECYCLE_HOURS + WEATHER_EXTRACOLOURS_1;
     CColourSet Temp(ExtraColour, ExtraColourWeather);
+#ifdef PLATFORM_3DS
+    if (pResult == &m_CurrentColours && m_fPortPs2FarClipPreBox > 0.0f) {
+      m_fPortPs2FarClipPreBox =
+          InterpValFloat(m_fPortPs2FarClipPreBox, Inter, Temp.m_fFarClip,
+                         CWeather::InTunnelness);
+    }
+#endif
     pResult->Interpolate(pResult, &Temp, Inter, CWeather::InTunnelness,
                          !(m_nSkyTopRed[ExtraColour][ExtraColourWeather] ||
                            m_nSkyTopGreen[ExtraColour][ExtraColourWeather] ||

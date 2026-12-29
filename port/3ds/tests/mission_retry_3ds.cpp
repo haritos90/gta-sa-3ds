@@ -463,7 +463,7 @@ void CheckStateMachineLifecycle()
     CHECK(!PortMissionRetryStateCanShowPauseEntry(s));
     CHECK(!PortMissionRetryStateHeaderMatches(s, matchHdr));
 
-    // 7b. loadPending blocks capture, skip, fail, pass, and cleanup mutations.
+    // 7b. loadPending blocks capture, skip, fail, pass, cleanup, and skipped-in-vehicle clears.
     PortMissionRetryStateOnCaptureSuccess(&s, 14u);
     CHECK(PortMissionRetryStateRequestLoad(&s));
     PortMissionRetryStateOnCaptureSuccess(&s, 99u);
@@ -472,11 +472,97 @@ void CheckStateMachineLifecycle()
     PortMissionRetryStateOnCaptureFailed(&s);
     PortMissionRetryStateOnMissionPassed(&s);
     PortMissionRetryStateOnMissionCleanup(&s);
+    PortMissionRetryStateClearSkippedInVehicle(&s);
     CHECK(s.loadPending);
     CHECK(s.hasSnapshot);
     CHECK(!s.skippedInVehicle);
     CHECK(s.snapshotMissionId == 14u);
     CHECK(PortMissionRetryStateConsumeLoadPending(&s));
+
+    // 7c. ClearSkippedInVehicle clears flag when idle, but respects loadPending.
+    PortMissionRetryStateOnCaptureSkippedInVehicle(&s);
+    CHECK(PortMissionRetryStateIsSkippedInVehicle(s));
+    PortMissionRetryStateClearSkippedInVehicle(&s);
+    CHECK(!PortMissionRetryStateIsSkippedInVehicle(s));
+    s.skippedInVehicle = true;
+    s.loadPending = true;
+    PortMissionRetryStateClearSkippedInVehicle(&s);
+    CHECK(s.skippedInVehicle);
+    s.loadPending = false;
+    s.skippedInVehicle = false;
+
+    // 7d. Idle-gated other-activity tracking preserves unwinding snapshots until idle then active.
+    PortMissionRetryStateOnCaptureSuccess(&s, 17u);
+    CHECK(!PortMissionRetryStateUpdateOtherActivity(&s, true));
+    CHECK(PortMissionRetryStateCanShowPauseEntry(s));
+    CHECK(!s.postMissionSawIdle);
+
+    // Unwinding immediately after deatharrest keeps snapshot and armed prompt while activityActive stays true.
+    PortMissionRetryStateOnDeatharrestUnwind(&s);
+    CHECK(s.promptState == PORT_MISSION_RETRY_PROMPT_ARMED);
+    CHECK(!PortMissionRetryStateUpdateOtherActivity(&s, true));
+    CHECK(PortMissionRetryStateCanShowPauseEntry(s));
+    CHECK(s.promptState == PORT_MISSION_RETRY_PROMPT_ARMED);
+    // Once idle is observed, a subsequent activity clears the snapshot.
+    CHECK(!PortMissionRetryStateUpdateOtherActivity(&s, false));
+    CHECK(s.postMissionSawIdle);
+    CHECK(PortMissionRetryStateCanShowPauseEntry(s));
+    CHECK(PortMissionRetryStateUpdateOtherActivity(&s, true));
+    CHECK(!PortMissionRetryStateCanShowPauseEntry(s));
+    CHECK(!s.postMissionSawIdle);
+
+    // Unwinding after mission cleanup likewise waits for idle before clearing on a new activity.
+    PortMissionRetryStateOnCaptureSuccess(&s, 18u);
+    PortMissionRetryStateOnFailCommand(&s);
+    PortMissionRetryStateOnMissionCleanup(&s);
+    CHECK(s.promptState == PORT_MISSION_RETRY_PROMPT_ARMED);
+    CHECK(!PortMissionRetryStateUpdateOtherActivity(&s, true));
+    CHECK(PortMissionRetryStateCanShowPauseEntry(s));
+    CHECK(s.promptState == PORT_MISSION_RETRY_PROMPT_ARMED);
+    CHECK(!PortMissionRetryStateUpdateOtherActivity(&s, false));
+    CHECK(PortMissionRetryStateUpdateOtherActivity(&s, true));
+    CHECK(!PortMissionRetryStateCanShowPauseEntry(s));
+
+    // Active mission, replay launch, and loadPending never clear on activity updates.
+    PortMissionRetryStateOnCaptureSuccess(&s, 19u);
+    s.postMissionSawIdle = true;
+    CHECK(!PortMissionRetryStateUpdateOtherActivity(&s, true));
+    CHECK(PortMissionRetryStateCanShowPauseEntry(s));
+    CHECK(!s.postMissionSawIdle);
+
+    PortMissionRetryStateOnRelaunchLoaded(&s, 19u);
+    s.postMissionSawIdle = true;
+    CHECK(!PortMissionRetryStateUpdateOtherActivity(&s, true));
+    CHECK(s.replaying);
+    CHECK(PortMissionRetryStateCanShowPauseEntry(s));
+    CHECK(!s.postMissionSawIdle);
+    CHECK(PortMissionRetryStateConsumeReplayLaunch(&s, 19u));
+    PortMissionRetryStateOnMissionCleanup(&s);
+    CHECK(!PortMissionRetryStateUpdateOtherActivity(&s, false));
+    CHECK(s.postMissionSawIdle);
+    CHECK(PortMissionRetryStateRequestLoad(&s));
+    CHECK(!PortMissionRetryStateUpdateOtherActivity(&s, true));
+    CHECK(s.loadPending);
+    CHECK(s.hasSnapshot);
+    CHECK(!s.postMissionSawIdle);
+    CHECK(PortMissionRetryStateConsumeLoadPending(&s));
+
+    // 7e. Runtime wrapper clears files only after idle followed by new activity.
+    {
+        char retryPath[260];
+        CHECK(PortMissionRetryBuildPath(retryPath, sizeof(retryPath)));
+        std::vector<unsigned char> payload(64u, 0xABu);
+        CHECK(WriteSnapshotFile(retryPath, SampleMeta(22u), payload, true));
+        PortMissionRetryOnCaptureSuccess(22u);
+        PortMissionRetryOnMissionCleanup();
+        CHECK(!PortMissionRetryUpdateOtherActivity(true));
+        CHECK(PortMissionRetryAvailable());
+        CHECK(access(retryPath, F_OK) == 0);
+        CHECK(!PortMissionRetryUpdateOtherActivity(false));
+        CHECK(PortMissionRetryUpdateOtherActivity(true));
+        CHECK(!PortMissionRetryAvailable());
+        CHECK(access(retryPath, F_OK) != 0);
+    }
 
     // 8. Wrap-around timestamp safety near UINT32_MAX.
     PortMissionRetryStateOnCaptureSuccess(&s, 15u);

@@ -48,6 +48,7 @@
 #ifdef PLATFORM_3DS
 #include "../Animation/AnimBlendAssociation.h"
 #include "../Animation/RpAnimBlend.h"
+#include "../Renderer/specialfx.h"
 #include "cheat_pad_3ds.h"
 #include "replay.h"
 #endif
@@ -573,6 +574,10 @@ bool padCheatButtonsHeld[MAX_CHEAT_PADS][NUM_PAD_CHEAT_BUTTONS];
 uint32 padCheatsFrame; // the frame DoPadCheats last ran on
 } // namespace
 
+#ifdef PLATFORM_3DS
+uint32_t Port3dsGetSuppressedCheatPadButtons();
+#endif
+
 void CCheat::DoPadCheats() {
   // presses only from one frame to the next: a frame DoCheats didn't run on (a
   // pause, the menu) only takes the buttons held, so a button pressed to leave
@@ -587,11 +592,14 @@ void CCheat::DoPadCheats() {
     takePresses = false;
 #endif
 #ifdef PLATFORM_3DS
-  // Read raw physical button states so remapping cannot alter button sequences.
+  // Sync held states from unmasked inputs while suppressing chord and overlay edges.
   const uint32 rawMask = Port3dsGetRawCheatPadButtons();
+  const uint32 suppressedMask = Port3dsGetSuppressedCheatPadButtons();
   for (int32 i = 0; i < NUM_PAD_CHEAT_BUTTONS; i++) {
-    const bool held = (rawMask & Port3dsPadCheatButtonBit(i)) != 0;
-    if (held && !padCheatButtonsHeld[0][i] && takePresses)
+    const uint32 bit = Port3dsPadCheatButtonBit(i);
+    const bool held = (rawMask & bit) != 0;
+    const bool suppressed = (suppressedMask & bit) != 0;
+    if (held && !padCheatButtonsHeld[0][i] && takePresses && !suppressed)
       AddToPadCheatString(Port3dsPadCheatButtonCode(i));
     padCheatButtonsHeld[0][i] = held;
   }
@@ -1506,20 +1514,24 @@ void CCheat::AdrenalineCheat() {
     CPickups::GivePlayerGoodiesWithPickUpMI(MI_PICKUP_ADRENALINE, 0);
   } else {
 #ifdef PLATFORM_3DS
-    // Clear flag, end time, timescale, and movement rates without lag.
+    // Clear flag, end time, timescale, and movement rates only when active.
     if (CPlayerPed *pPlayer = FindPlayerPed()) {
       if (CPlayerPedData *pData = pPlayer->GetPlayerData()) {
+        const bool wasAdrenaline = pData->m_bAdrenaline != 0;
         pData->m_bAdrenaline = false;
         pData->m_AdrenalineEndTime = 0;
-      }
-      CTimer::SetTimeScale(1.0f);
-      if (pPlayer->m_pRwObject) {
-        const AnimationId moveAnims[] = {ANIM_STD_STARTWALK, ANIM_STD_WALK,
-                                         ANIM_STD_RUN, ANIM_STD_RUNFAST};
-        for (int i = 0; i < 4; i++) {
-          if (CAnimBlendAssociation *pAnim = RpAnimBlendClumpGetAssociation(
-                  (RpClump *)pPlayer->m_pRwObject, moveAnims[i]))
-            pAnim->SetSpeed(1.0f);
+        if (wasAdrenaline) {
+          if (!CSpecialFX::bSnapShotActive)
+            CTimer::SetTimeScale(1.0f);
+          if (pPlayer->m_pRwObject) {
+            const AnimationId moveAnims[] = {ANIM_STD_STARTWALK, ANIM_STD_WALK,
+                                             ANIM_STD_RUN, ANIM_STD_RUNFAST};
+            for (int i = 0; i < 4; i++) {
+              if (CAnimBlendAssociation *pAnim = RpAnimBlendClumpGetAssociation(
+                      (RpClump *)pPlayer->m_pRwObject, moveAnims[i]))
+                pAnim->SetSpeed(1.0f);
+            }
+          }
         }
       }
     }

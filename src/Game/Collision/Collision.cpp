@@ -5165,8 +5165,8 @@ bool CCollision::PortCheckPedGroundClearance(
 
   CColSphere envSphere;
   envSphere.m_vecCentre = PortInvTransformPoint(
-      bldgMat, CVector(pedMat.tx, pedMat.ty, pedMat.tz + 0.05f));
-  envSphere.m_fRadius = 1.05f + safeMargin;
+      bldgMat, CVector(pedMat.tx, pedMat.ty, pedMat.tz - 0.05f));
+  envSphere.m_fRadius = 1.15f + safeMargin;
   if (!PortTestSphereBox(envSphere, bldgColModel.GetBoundBox()))
     return true;
 
@@ -5177,12 +5177,12 @@ bool CCollision::PortCheckPedGroundClearance(
         (envSphere.m_vecCentre - s.m_vecCentre).MagnitudeSqr();
     if (distSqr < maxDist * maxDist) {
       const float allowed =
-          CMaths::Sqrt(distSqr) - s.m_fRadius - 1.05f - 0.002f;
+          CMaths::Sqrt(distSqr) - s.m_fRadius - 1.15f - 0.002f;
       if (allowed < minMargin)
         return false;
       if (allowed < safeMargin) {
         safeMargin = allowed;
-        envSphere.m_fRadius = 1.05f + safeMargin;
+        envSphere.m_fRadius = 1.15f + safeMargin;
       }
     }
   }
@@ -5203,12 +5203,12 @@ bool CCollision::PortCheckPedGroundClearance(
       else if (envSphere.m_vecCentre.z > b.m_vecMax.z)
         dz = envSphere.m_vecCentre.z - b.m_vecMax.z;
       const float allowed =
-          CMaths::Sqrt(dx * dx + dy * dy + dz * dz) - 1.05f - 0.002f;
+          CMaths::Sqrt(dx * dx + dy * dy + dz * dz) - 1.15f - 0.002f;
       if (allowed < minMargin)
         return false;
       if (allowed < safeMargin) {
         safeMargin = allowed;
-        envSphere.m_fRadius = 1.05f + safeMargin;
+        envSphere.m_fRadius = 1.15f + safeMargin;
       }
     }
   }
@@ -5249,7 +5249,7 @@ bool CCollision::PortCheckPedGroundClearance(
     const CColTrianglePlane &skipPlane =
         pColData->m_pTrianglePlaneArray[skipTriIdx];
     skipPlane.GetNormal(skipNormal);
-    if (DotProduct(skipNormal, localUp) > 0.85f) {
+    if (skipPlane.m_nPortFits && DotProduct(skipNormal, localUp) > 0.85f) {
       skipOffset = skipPlane.GetNormalOffset();
       bHasSkipPlane = true;
     }
@@ -5322,7 +5322,7 @@ bool CCollision::PortCheckPedGroundClearance(
             aBodySph[1].m_fRadius = bodyR;
             aBodySph[2].m_fRadius = bodyR;
             footSph.m_fRadius = footR;
-            envSphere.m_fRadius = 1.05f + safeMargin;
+            envSphere.m_fRadius = 1.15f + safeMargin;
           }
         }
       }
@@ -5343,7 +5343,7 @@ bool CCollision::PortCheckPedGroundClearance(
           aBodySph[1].m_fRadius = bodyR;
           aBodySph[2].m_fRadius = bodyR;
           footSph.m_fRadius = footR;
-          envSphere.m_fRadius = 1.05f + safeMargin;
+          envSphere.m_fRadius = 1.15f + safeMargin;
         }
       }
     }

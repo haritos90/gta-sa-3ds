@@ -412,6 +412,7 @@ static const PortScreenOverride kScreenOverrides[] = {
 };
 
 bool gScreensInitialized = false;
+bool gSuppressNextSelectAudio = false;
 PortCheatKbLayout gCheatKbLayout;
 PortCheatKbState gCheatKbState;
 bool gCheatKbInitialized = false;
@@ -780,10 +781,12 @@ bool8 GetStereo3D()
 
 void SetStereo3D(bool8 on)
 {
-    if (PortFrontendConsoleModel() == PORT_CONSOLE_OLD_3DS)
+    const bool isOld3ds = PortFrontendConsoleModel() == PORT_CONSOLE_OLD_3DS;
+    if (isOld3ds)
         on = false;
     gChosenStereo3D = on ? 1 : 0;
-    WriteRegistryString("Stereo3D", on ? "1" : "0");
+    if (!isOld3ds)
+        WriteRegistryString("Stereo3D", on ? "1" : "0");
     PortRenderSetStereoEnabled(on != 0);
     // Keep 800x240 top mode disabled while Stereoscopic 3D is enabled.
     PortVfxSetTop2DMode(on ? PORT_TOP_2D_NORMAL : GetTop2DMode());
@@ -2091,8 +2094,16 @@ void PortFrontendOnLoadSettings(CMenuManager *menu)
     ImportLegacyInversions(menu);
 }
 
+bool PortFrontendConsumeSuppressSelect()
+{
+    const bool suppress = gSuppressNextSelectAudio;
+    gSuppressNextSelectAudio = false;
+    return suppress;
+}
+
 bool PortFrontendHandleOption(CMenuManager *menu, uint8 action, int8 leftRight)
 {
+    gSuppressNextSelectAudio = false;
     switch (action)
     {
     case MENUOPT_ONOFF_FPS_COUNTER:
@@ -2103,6 +2114,7 @@ bool PortFrontendHandleOption(CMenuManager *menu, uint8 action, int8 leftRight)
         {
             if (GetStereo3D())
                 SetStereo3D(false);
+            gSuppressNextSelectAudio = (leftRight == 0);
             return true;
         }
         SetStereo3D(!GetStereo3D());
@@ -2224,7 +2236,10 @@ bool PortFrontendHandleOption(CMenuManager *menu, uint8 action, int8 leftRight)
         return true;
     case MENUOPT_3DS_TOP_2D:
         if (GetStereo3D())
+        {
+            gSuppressNextSelectAudio = (leftRight == 0);
             return true;
+        }
         SetTop2DMode(GetTop2DMode() == PORT_TOP_2D_WIDE_800 ? PORT_TOP_2D_NORMAL : PORT_TOP_2D_WIDE_800);
         return true;
     case MENUOPT_3DS_GFX_CANCEL:
@@ -2405,6 +2420,10 @@ bool PortFrontendHandleOption(CMenuManager *menu, uint8 action, int8 leftRight)
             if (status.state == PORT_UPDATE_IDLE)
                 PortUpdateCheckNow();
         }
+        else
+        {
+            gSuppressNextSelectAudio = (leftRight == 0);
+        }
         return true;
     case MENUOPT_CHEATS_OPEN:
         if (!menu->m_MainMenu && !CCutsceneMgr::IsCutsceneRunning() && !CCutsceneMgr::IsCutsceneProcessing() &&
@@ -2423,7 +2442,14 @@ bool PortFrontendHandleOption(CMenuManager *menu, uint8 action, int8 leftRight)
         if (!menu->m_MainMenu)
         {
             if (!PortMissionRetryRequest())
+            {
                 AudioEngine.ReportFrontendAudioEvent(AUDIO_EVENT_FRONTEND_ERROR, 0.0f, 1.0f);
+                gSuppressNextSelectAudio = (leftRight == 0);
+            }
+        }
+        else
+        {
+            gSuppressNextSelectAudio = (leftRight == 0);
         }
         return true;
     default:
@@ -2484,7 +2510,14 @@ bool PortFrontendDrawHelperText(CMenuManager *menu, char *passedHelper)
         if (menu->DefaultsFadeCounter < 1)
         {
             menu->ResetHelperText();
-            if (!UserSettingsSaveFailed())
+            const bool hoveringRetry = menu->CurrentScreen == SCR_PAUSEMENU &&
+                                       menu->CurrentOption >= 0 && menu->CurrentOption < NUM_MENU_ENTRIES &&
+                                       aScreens[menu->CurrentScreen].m_aEntries[menu->CurrentOption].m_nAction ==
+                                           MENUOPT_3DS_RETRY_MISSION;
+            const bool noIdleHint = menu->CurrentScreen == SCR_MAINMENU ||
+                                    (menu->CurrentScreen == SCR_PAUSEMENU && !hoveringRetry) ||
+                                    menu->CurrentScreen == SCR_OPTIONS;
+            if (!UserSettingsSaveFailed() && noIdleHint)
                 return true;
         }
 
@@ -2598,6 +2631,10 @@ bool PortFrontendDrawHelperText(CMenuManager *menu, char *passedHelper)
                 break;
             case MENUOPT_3DS_TOP_HUD:
                 hint = PortLocGet("hint.cycle_top_hud_back");
+                break;
+            case MENUOPT_ONOFF_STEREO_3D:
+                hint = PortLocGet(PortFrontendConsoleModel() == PORT_CONSOLE_OLD_3DS ? "hint.new_3ds_only"
+                                                                                      : "hint.toggle_lr_back");
                 break;
             case MENUOPT_3DS_TOP_2D:
                 hint = PortLocGet(GetStereo3D() ? "hint.top2d_locked_3d" : "hint.cycle_2d_mode_back");
@@ -3869,6 +3906,13 @@ void CMenuManager::SyncPauseMenuCheatsEntry()
 
     if (layoutChanged)
     {
+        const uint8 prevAction = (CurrentScreen == SCR_PAUSEMENU && CurrentOption >= 0 &&
+                                  CurrentOption < NUM_MENU_ENTRIES)
+                                     ? pause.m_aEntries[CurrentOption].m_nAction
+                                     : MENUOPT_NONE;
+        const int8 prevTarget = (prevAction != MENUOPT_NONE)
+                                    ? pause.m_aEntries[CurrentOption].m_nTargetMenu
+                                    : 0;
         for (int i = 1; i <= 9; i++)
         {
             pause.m_aEntries[i].m_nX = 0;
@@ -3894,6 +3938,21 @@ void CMenuManager::SyncPauseMenuCheatsEntry()
             pause.m_aEntries[i].m_szName[0] = '\0';
             pause.m_aEntries[i].m_nX = 0;
             pause.m_aEntries[i].m_nY = 0;
+        }
+        if (CurrentScreen == SCR_PAUSEMENU && prevAction != MENUOPT_NONE)
+        {
+            // Match both action and target menu because several rows share MENUOPT_JUMP.
+            int8 newOption = 0;
+            for (int i = 0; i <= quitIdx; i++)
+            {
+                if (pause.m_aEntries[i].m_nAction == prevAction &&
+                    pause.m_aEntries[i].m_nTargetMenu == prevTarget)
+                {
+                    newOption = (int8)i;
+                    break;
+                }
+            }
+            CurrentOption = newOption;
         }
     }
 

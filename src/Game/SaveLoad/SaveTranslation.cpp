@@ -188,7 +188,8 @@ void BeginLoad(const char *pFilename, size_t simpleVariablesSize) {
   if (file <= 0)
     return;
   const int32 fileSize = CFileMgr::GetTotalSize(file);
-  if (fileSize <= 0) {
+  const int32 maxFileSize = 16 * 1024 * 1024;
+  if (fileSize <= 0 || fileSize > maxFileSize) {
     CFileMgr::CloseFile(file);
     return;
   }

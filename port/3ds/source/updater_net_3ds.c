@@ -126,6 +126,10 @@ static int BioSend(void *ctx, const unsigned char *buf, size_t len)
         return MBEDTLS_ERR_NET_SEND_FAILED;
     }
     ssize_t sent = send(bio->sock, buf, len, 0);
+    if (sent == 0 && len > 0) {
+        bio->lastErrno = EPIPE;
+        return MBEDTLS_ERR_NET_SEND_FAILED;
+    }
     if (sent < 0) {
         bio->lastErrno = errno;
         if (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR)
@@ -507,7 +511,9 @@ int PortUpdateNetHttpsRequest(const char *host, uint16_t port, const char *path,
         rc = mbedtls_ssl_write(&ssl, (const unsigned char *)request + written, (size_t)(reqLen - written));
         if (rc > 0) {
             written += rc;
-        } else if (rc != MBEDTLS_ERR_SSL_WANT_READ && rc != MBEDTLS_ERR_SSL_WANT_WRITE) {
+        } else if (rc == MBEDTLS_ERR_SSL_WANT_READ || rc == MBEDTLS_ERR_SSL_WANT_WRITE) {
+            continue;
+        } else {
             unsigned absRc = rc < 0 ? (unsigned)(-rc) : (unsigned)rc;
             char diag[128];
             snprintf(diag, sizeof(diag), "host=%s write rc=-0x%04X errno=%d", host, absRc, bio.lastErrno);

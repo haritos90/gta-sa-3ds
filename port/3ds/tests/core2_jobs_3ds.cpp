@@ -752,8 +752,6 @@ void ReferenceShadows(const PortShadowJobInput &in, PortShadowJobOutput &out)
                 for (int32_t ti = t0; ti < t1; ti++) {
                     if (sh.shadowType == 3 && maskEmitted >= in.maskColorMaxIndices)
                         goto next_shadow;
-                    if (!(c.planes[ti].nz > 409 || c.planes[ti].nz < -409))
-                        continue;
                     const PortShadowColTri &tri = c.tris[ti];
                     RefVec v1 = {c.verts[tri.idx1].x / 128.0f, c.verts[tri.idx1].y / 128.0f, c.verts[tri.idx1].z / 128.0f};
                     RefVec v2 = {c.verts[tri.idx2].x / 128.0f, c.verts[tri.idx2].y / 128.0f, c.verts[tri.idx2].z / 128.0f};
@@ -761,6 +759,15 @@ void ReferenceShadows(const PortShadowJobInput &in, PortShadowJobOutput &out)
                     if (!((v1.x > minX || v2.x > minX || v3.x > minX) && (v1.x < maxX || v2.x < maxX || v3.x < maxX) &&
                           (v1.y > minY || v2.y > minY || v3.y > minY) && (v1.y < maxY || v2.y < maxY || v3.y < maxY) &&
                           (v1.z < sz || v2.z < sz || v3.z < sz) && (v1.z > szMin || v2.z > szMin || v3.z > szMin)))
+                        continue;
+                    const float e1x = v3.x - v1.x, e1y = v3.y - v1.y, e1z = v3.z - v1.z;
+                    const float e2x = v2.x - v1.x, e2y = v2.y - v1.y, e2z = v2.z - v1.z;
+                    const float rnx = e1y * e2z - e1z * e2y;
+                    const float rny = e1z * e2x - e1x * e2z;
+                    const float rnz = e1x * e2y - e1y * e2x;
+                    const float lenSq = rnx * rnx + rny * rny + rnz * rnz;
+                    const float minRatio = 409.0f / 4096.0f;
+                    if (!(lenSq > 1e-12f) || !(rnz * rnz > lenSq * (minRatio * minRatio)))
                         continue;
                     RefVec l0[10], l1[10], t0u[10], t1u[10];
                     for (int k = 0; k < 4; k++) l0[k] = pts[k];
@@ -778,9 +785,10 @@ void ReferenceShadows(const PortShadowJobInput &in, PortShadowJobOutput &out)
                         out.numPolys = sp; out.numVerts = sv; res.numPolys = 0; res.overflow = 1; out.overflow = 1;
                         goto next_shadow;
                     }
-                    const float nx = c.planes[ti].nx / 4096.0f;
-                    const float ny = c.planes[ti].ny / 4096.0f;
-                    const float nz = c.planes[ti].nz / 4096.0f;
+                    const float invLen = 1.0f / sqrtf(lenSq);
+                    const float nx = rnx * invLen;
+                    const float ny = rny * invLen;
+                    const float nz = rnz * invLen;
                     const float noff = nx * v1.x + ny * v1.y + nz * v1.z;
                     uint8_t cr = sh.red, cg = sh.green, cb = sh.blue;
                     if (sh.shadowType != 2) {
@@ -1060,22 +1068,17 @@ void CheckShadowParityAndOverflow()
         {512, -512, 0},
         {512, 512, 128},
         {-512, 512, 128},
-        {-512, 0, -256},
-        {512, 0, -256},
+        {-512, -512, -256},
+        {512, -512, -256},
     };
     PortShadowColTri tris[3] = {
         {0, 2, 1, 0, 0x8a},
         {0, 3, 2, 0, 0x5c},
         {0, 4, 5, 0, 0x33},
     };
-    PortShadowColPlane planes[3] = {
-        {0, -989, 3975, 0, 4, 1},
-        {0, -989, 3975, 0, 4, 1},
-        {0, 4096, 100, 0, 2, 1}, // rejected steep normalZ
-    };
     PortShadowSection sections[2] = {
         {-5.0f, -5.0f, -1.0f, 5.0f, 5.0f, 2.0f, 0, 1},
-        {-5.0f, -5.0f, -3.0f, 5.0f, 1.0f, -1.0f, 2, 2},
+        {-5.0f, -5.0f, -3.0f, 5.0f, 1.0f, 1.0f, 2, 2},
     };
 
     PortShadowCandidate cands[2];
@@ -1089,7 +1092,7 @@ void CheckShadowParityAndOverflow()
     cands[0].useSections = 1;
     cands[0].numSections = 2;
     cands[0].firstSection = 0;
-    cands[0].verts = verts; cands[0].tris = tris; cands[0].planes = planes; cands[0].numTris = 3;
+    cands[0].verts = verts; cands[0].tris = tris; cands[0].planes = NULL; cands[0].numTris = 3;
 
     // Heading-only transform
     cands[1].entRight[0] = 0.8f; cands[1].entRight[1] = 0.6f;
@@ -1098,7 +1101,7 @@ void CheckShadowParityAndOverflow()
     cands[1].entPos[0] = 10.0f; cands[1].entPos[1] = 20.0f; cands[1].entPos[2] = 5.0f;
     cands[1].hasFullMat = 0;
     cands[1].useSections = 0;
-    cands[1].verts = verts; cands[1].tris = tris; cands[1].planes = planes; cands[1].numTris = 3;
+    cands[1].verts = verts; cands[1].tris = tris; cands[1].planes = NULL; cands[1].numTris = 3;
 
     PortShadowSpec specs[3];
     memset(specs, 0, sizeof(specs));

@@ -172,6 +172,8 @@ static bool AmInstallEnsureStarted(AmInstallWriteCtx *ctx)
     }
     if (!buf) {
         AM_CancelCIAInstall(handle);
+        if (ctx->havePendingTitleId)
+            AM_DeletePendingTitle(MEDIATYPE_SD, ctx->pendingTitleId);
         ctx->failStatus = PORT_BANNER_ERR_OUT_OF_MEMORY;
         return false;
     }

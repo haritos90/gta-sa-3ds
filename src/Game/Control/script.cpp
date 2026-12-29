@@ -2562,8 +2562,12 @@ Int8 CRunningScript::ProcessCommands0To99(Int32 CurrCommand) {
       UpdatePC(ScriptParams[0]);
     return 0;
   case COMMAND_TERMINATE_THIS_SCRIPT:
-    if (ThisMustBeTheOnlyMissionRunning)
+    if (ThisMustBeTheOnlyMissionRunning) {
       CTheScripts::bAlreadyRunningAMissionScript = FALSE;
+#ifdef PLATFORM_3DS
+      PortMissionRetryClearSkippedInVehicle();
+#endif
+    }
     RemoveScriptFromList(&CTheScripts::pActiveScripts);
     AddScriptToList(&CTheScripts::pIdleScripts);
     ShutdownThisScript();
@@ -3634,6 +3638,9 @@ Int8 CRunningScript::ProcessCommands200To299(Int32 CurrCommand) {
       return 1;
     }
     CollectParameters(1);
+#ifdef PLATFORM_3DS
+    PortMissionRetryClearSkippedInVehicle();
+#endif
     CTheScripts::StartNewScript(&CTheScripts::ScriptSpace[ScriptParams[0]]);
     return 0;
   }

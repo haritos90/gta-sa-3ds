@@ -87,6 +87,7 @@ extern "C" void sincosf(float, float *, float *);
 #include "update_stage_3ds.h"
 #include "vehicle_batch_3ds.h"
 #include "vehicle_lod_3ds.h"
+extern void PortVehicleWheelSetSetBypass(bool bypass);
 #else
 #define PORT_COLL_SCOPE(stage)
 #define PORT_UPDATE_PART(stage, statement) statement
@@ -6273,6 +6274,7 @@ void CAutomobile::Render() {
   if (CCheat::IsCheatActive(CCheat::ONLYRENDERWHEELS_CHEAT)) {
 #ifdef PLATFORM_3DS
     PortVehiclePanelBatchPrepare(NULL, 0u);
+    PortVehicleWheelSetSetBypass(true);
 #endif
     RpAtomicRender((RpAtomic *)GetFirstObject(m_aCarNodes[CAR_WHEEL_RR]));
     RpAtomicRender((RpAtomic *)GetFirstObject(m_aCarNodes[CAR_WHEEL_LR]));
@@ -6284,6 +6286,9 @@ void CAutomobile::Render() {
       RpAtomicRender((RpAtomic *)GetFirstObject(m_aCarNodes[CAR_WHEEL_RM]));
     if (m_aCarNodes[CAR_WHEEL_LM])
       RpAtomicRender((RpAtomic *)GetFirstObject(m_aCarNodes[CAR_WHEEL_LM]));
+#ifdef PLATFORM_3DS
+    PortVehicleWheelSetSetBypass(false);
+#endif
   } else {
 #ifdef PLATFORM_3DS
     PortVehiclePanelBatchPrepare((RpClump *)GetRwObject(),
@@ -6308,6 +6313,9 @@ void CAutomobile::Render() {
         aLineRatios[RHINO_RIGHT_ROAD_WHEEL_LINE + 2],
         aLineRatios[RHINO_RIGHT_ROAD_WHEEL_LINE + 3]);
 
+#ifdef PLATFORM_3DS
+    PortVehicleWheelSetSetBypass(true);
+#endif
     for (int nExtraWheel = MAX_WHEELS; nExtraWheel < RHINO_NUM_SUSPENSION_LINES;
          nExtraWheel++) {
       float ratio =
@@ -6343,6 +6351,9 @@ void CAutomobile::Render() {
         RwFrameUpdateObjects(m_aCarNodes[CAR_WHEEL_RR]);
       }
     }
+#ifdef PLATFORM_3DS
+    PortVehicleWheelSetSetBypass(false);
+#endif
   }
 
   RwRenderStateSet(rwRENDERSTATEALPHATESTFUNCTIONREF,

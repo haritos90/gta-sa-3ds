@@ -452,15 +452,17 @@ void CAEStaticChannel::Service() {
     if (m_bNeedData) {
       if (CTimer::GetTimeInMilliseconds() - m_dwPlayStartTime >
           m_dwPreLoopTime) {
-        m_pDirectSoundBuffer->Lock(m_plOffset, m_dwLoopLength, &pAudioPtr,
-                                   &dwAudioBytes, nullptr, nullptr, 0);
+        if (m_pDirectSoundBuffer->Lock(m_plOffset,
+                                       m_preLoopSlots * m_dwLoopLength,
+                                       &pAudioPtr, &dwAudioBytes, nullptr,
+                                       nullptr, 0) >= 0) {
+          for (int c = 0; c < m_preLoopSlots; c++)
+            memcpy((void *)((u_native)pAudioPtr + c * m_dwLoopLength),
+                   (void *)((u_native)m_pAudioData + m_dwLoopStart),
+                   m_dwLoopLength);
 
-        for (int c = 0; c < m_preLoopSlots; c++)
-          memcpy((void *)((u_native)pAudioPtr + c * m_dwLoopLength),
-                 (void *)((u_native)m_pAudioData + m_dwLoopStart),
-                 m_dwLoopLength);
-
-        m_pDirectSoundBuffer->Unlock(pAudioPtr, dwAudioBytes, nullptr, 0);
+          m_pDirectSoundBuffer->Unlock(pAudioPtr, dwAudioBytes, nullptr, 0);
+        }
         m_bNeedData = false;
       }
     }

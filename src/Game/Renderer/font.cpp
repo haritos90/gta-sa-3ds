@@ -1106,7 +1106,7 @@ void CFont::RenderString(float x, float y, char *pCharacterStart,
 
       PS2Symbol = FO_PS2_NONE;
 
-      while (pCharacterStart != pTokenEnd)
+      while (pCharacterStart < pTokenEnd && pCharacterStart < pCharacterEnd)
         *pFontBufferPosn++ = *pCharacterStart++;
     } else
       *pFontBufferPosn++ = *pCharacterStart++;
@@ -1215,6 +1215,7 @@ Int16 CFont::ProcessCurrentString(bool8 PrintTheString, float x, float y,
   char NewTempChars[GXT_STRING_LENGTH + 8]; // a line's rest after a colour token
                                             // is put back at its start
   bool8 FirstWord;
+  bool8 HasVisibleContentOnLine = false;
   Int16 NumberSpaces = 0;
   float LastWordEndx;
   char *LineCharStart;
@@ -1265,7 +1266,9 @@ Int16 CFont::ProcessCurrentString(bool8 PrintTheString, float x, float y,
     } else
       TempLengthTest = Details.Centrex;
 
-    if ((fCurrentX + WordWidth > TempLengthTest && !FirstWord) || NewLine) {
+    if ((fCurrentX + WordWidth > TempLengthTest && !FirstWord &&
+         HasVisibleContentOnLine) ||
+        NewLine) {
       float PixelsToAdd = 0.0f;
       char *LastCharOfLine;
 
@@ -1300,8 +1303,36 @@ Int16 CFont::ProcessCurrentString(bool8 PrintTheString, float x, float y,
         const char *remainder = NewLine ? pAfterToken : LastCharOfLine;
         size_t remLen = GxtCharStrlen(remainder);
         const size_t maxRem = sizeof(NewTempChars) - 4;
-        if (remLen > maxRem)
+        if (remLen > maxRem) {
           remLen = maxRem;
+#ifdef PLATFORM_3DS
+          // Step back off any incomplete UTF-8 sequence at the cut point.
+          size_t back = remLen;
+          while (back > 0 && ((unsigned char)remainder[back] & 0xC0u) == 0x80u)
+            back--;
+          if (back > 0 && (unsigned char)remainder[back] >= 0xC0u) {
+            uint32_t cp = 0;
+            const int utf8Len = PortPixelFontDecodeUtf8(remainder + back, &cp);
+            if (utf8Len <= 1 || back + (size_t)utf8Len > remLen)
+              remLen = back;
+          }
+#endif
+          // Step back off any unclosed trailing tilde token.
+          size_t lastTilde = remLen;
+          bool inToken = false;
+          for (size_t k = 0; k < remLen; k++) {
+            if (remainder[k] == '~') {
+              if (!inToken) {
+                lastTilde = k;
+                inToken = true;
+              } else {
+                inToken = false;
+              }
+            }
+          }
+          if (inToken)
+            remLen = lastTilde;
+        }
         memmove(NewTempChars + 3, remainder, remLen);
         NewTempChars[0] = '~';
         NewTempChars[1] = PreviousColourTokenUsed;
@@ -1328,9 +1359,14 @@ Int16 CFont::ProcessCurrentString(bool8 PrintTheString, float x, float y,
       NumberSpaces = 0;
       LastWordEndx = 0.0f;
       FirstWord = true;
+      HasVisibleContentOnLine = false;
     } else {
-      fCurrentX += WordWidth;
       pNewStringChars = GetNextSpace(pNewStringChars);
+      // Wait for visible characters before advancing line state or adding width.
+      const bool8 consumedVisible =
+          (PS2Symbol != FO_PS2_NONE) || (pNewStringChars > pAfterToken);
+      if (consumedVisible)
+        fCurrentX += WordWidth;
 
       if (*pNewStringChars == '\0') {
         if (!Details.Centre) {
@@ -1355,8 +1391,11 @@ Int16 CFont::ProcessCurrentString(bool8 PrintTheString, float x, float y,
           pNewStringChars++;
         }
 
-        LastWordEndx = fCurrentX;
-        FirstWord = false;
+        if (consumedVisible) {
+          LastWordEndx = fCurrentX;
+          FirstWord = false;
+          HasVisibleContentOnLine = true;
+        }
       }
     }
 

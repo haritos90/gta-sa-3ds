@@ -235,6 +235,17 @@ static void jpeg_destroy_compress(j_compress_ptr cinfo)
     }
 }
 
+#ifndef JERR_OUT_OF_MEMORY
+#define JERR_OUT_OF_MEMORY 55
+#endif
+#ifndef ERREXIT
+#define ERREXIT(cinfo, code)                                                                                           \
+    do {                                                                                                               \
+        (cinfo)->err->msg_code = (code);                                                                               \
+        (*(cinfo)->err->error_exit)((j_common_ptr)(cinfo));                                                            \
+    } while (0)
+#endif
+
 #define PLATFORM_3DS
 #include "photo_save_source.inc"
 

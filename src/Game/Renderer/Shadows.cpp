@@ -1368,8 +1368,6 @@ typedef char PortShadowColVertSizeCheck
     [sizeof(CollisionVector) == sizeof(PortShadowColVert) ? 1 : -1];
 typedef char PortShadowColTriSizeCheck
     [sizeof(CColTriangle) == sizeof(PortShadowColTri) ? 1 : -1];
-typedef char PortShadowColPlaneSizeCheck
-    [sizeof(CColTrianglePlane) == sizeof(PortShadowColPlane) ? 1 : -1];
 
 static bool PortShadowCollectEntity(CEntity *pEntity, float XMin, float YMin,
                                     float XMax, float YMax, float shadowZ,
@@ -1401,7 +1399,6 @@ static bool PortShadowCollectEntity(CEntity *pEntity, float XMin, float YMin,
   if (!pColData || pColData->m_nNoOfTriangles == 0)
     return true;
 
-  CCollision::CalculateTrianglePlanes(pColModel);
   const int32 numSections =
       pColData->m_useColModelSections ? pColData->GetNoOfColModelSections() : 0;
   if (candCount >= buf->maxCandidates ||
@@ -1464,7 +1461,7 @@ static bool PortShadowCollectEntity(CEntity *pEntity, float XMin, float YMin,
   }
   cand.verts = (const PortShadowColVert *)pColData->m_pTriCompressedVectorArray;
   cand.tris = (const PortShadowColTri *)pColData->m_pTriangleArray;
-  cand.planes = (const PortShadowColPlane *)pColData->m_pTrianglePlaneArray;
+  cand.planes = NULL;
   cand.numTris = pColData->m_nNoOfTriangles;
   return true;
 }

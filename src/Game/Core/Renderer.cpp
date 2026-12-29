@@ -807,9 +807,7 @@ static inline bool PortSeenSetTryInsert(CEntity *pEntity, UInt16 nScanCode) {
   const bool wasOverflowed = gPortVisSeenEntity.overflowed;
   if (!gPortVisSeenEntity.TryInsert(pEntity, needFallback))
     return false;
-  if (!needFallback)
-    return true;
-  if (!wasOverflowed) {
+  if (needFallback && !wasOverflowed) {
     for (unsigned i = 0; i < PortVisSeenSet::SIZE; i++) {
       if (gPortVisSeenEntity.entries[i] != NULL)
         ((CEntity *)gPortVisSeenEntity.entries[i])->SetScanCode(nScanCode);
@@ -5788,7 +5786,7 @@ void CRenderer::ScanSectorList(Int32 BlockX, Int32 BlockY) {
         const PortVisHotSphere *pHotSphere = nullptr;
         const PortVisMeta *pMeta = nullptr;
         const uint8_t *pOrigIdx = nullptr;
-        if (PortGetVisCacheEnabled() &&
+        if (PortGetVisCacheEnabled() && ms_fFogDrawDist <= 0.0f &&
             PortGetNearVisSector(BlockX, BlockY, **ppPtrListArray, pSlot,
                                  pHotDist, pHotSphere, pMeta, pOrigIdx)) {
           PortRendererAccess::ScanCachedNearList(
@@ -5803,7 +5801,7 @@ void CRenderer::ScanSectorList(Int32 BlockX, Int32 BlockY) {
         const PortVisHotSphere *pHotSphere = nullptr;
         const PortVisMeta *pMeta = nullptr;
         const uint8_t *pOrigIdx = nullptr;
-        if (PortGetVisCacheEnabled() &&
+        if (PortGetVisCacheEnabled() && ms_fFogDrawDist <= 0.0f &&
             PortGetDummyVisSector(BlockX, BlockY, **ppPtrListArray, pSlot,
                                   pHotDist, pHotSphere, pMeta, pOrigIdx)) {
           PortRendererAccess::ScanCachedNearList(
@@ -6048,7 +6046,7 @@ void CRenderer::ScanBigBuildingList(Int32 BlockX, Int32 BlockY) {
     const PortVisHotSphere *pHotSphere = NULL;
     const PortVisMeta *pMeta = NULL;
     const uint8_t *pOrigIdx = NULL;
-    if (PortGetVisCacheEnabled() &&
+    if (PortGetVisCacheEnabled() && ms_fFogDrawDist <= 0.0f &&
         PortGetLodVisSector(BlockX, BlockY, *pList, pSlot, pHotDist, pHotSphere,
                             pMeta, pOrigIdx)) {
       PortRendererAccess::ScanCachedLodList(

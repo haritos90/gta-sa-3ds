@@ -5334,51 +5334,58 @@ bool CPhysical::CheckCollision() {
                 legRatio < 1.0f && legColPt.GetNormal().z > 0.85f) {
               const float fOldZ = pos.z;
               const float fNewZ = legColPt.GetPosition().z + 1.0f;
-              pPedCache->SetCollisionProcessed(true);
-              pPedCache->m_lightingFromCollision =
-                  CColTriangle::CalculateLighting(legColPt.GetLightingB(),
-                                                  0.5f);
-              pPedCache->m_nPedFlags.bTryingToReachDryLand = false;
-              pPedCache->m_nPedFlags.bOnBoat = false;
-              pPedCache->GetMatrix().GetTranslate().z = fNewZ;
-              pPedCache->m_LastMaterialToHaveBeenStandingOn =
-                  legColPt.GetSurfaceTypeB();
-              pPedCache->m_vecGroundNormal = legColPt.GetNormal();
-              if (g_surfaceInfos.IsSteepSlope(
-                      pPedCache->m_LastMaterialToHaveBeenStandingOn))
-                pPedCache->m_nPedFlags.bHitSteepSlope = true;
-              pPedCache->m_vecMoveSpeed.z = 0.0f;
-              pPedCache->SetIsStanding(true);
-              centre.z += (fNewZ - fOldZ);
-              gc.reuseFrames++;
+              const float newDz = fNewZ - gc.anchorPos.z;
+              if (!(dx * dx + dy * dy + newDz * newDz < gc.safeRadiusSqr &&
+                    CMaths::Abs(newDz) < 0.18f)) {
+                gc.groundBldg = NULL;
+              } else {
+                pPedCache->SetCollisionProcessed(true);
+                pPedCache->m_lightingFromCollision =
+                    CColTriangle::CalculateLighting(legColPt.GetLightingB(),
+                                                    0.5f);
+                pPedCache->m_nPedFlags.bTryingToReachDryLand = false;
+                pPedCache->m_nPedFlags.bOnBoat = false;
+                pPedCache->GetMatrix().GetTranslate().z = fNewZ;
+                pPedCache->m_LastMaterialToHaveBeenStandingOn =
+                    legColPt.GetSurfaceTypeB();
+                pPedCache->m_vecGroundNormal = legColPt.GetNormal();
+                if (g_surfaceInfos.IsSteepSlope(
+                        pPedCache->m_LastMaterialToHaveBeenStandingOn))
+                  pPedCache->m_nPedFlags.bHitSteepSlope = true;
+                pPedCache->m_vecMoveSpeed.z = 0.0f;
+                pPedCache->SetIsStanding(true);
+                centre.z += (fNewZ - fOldZ);
+                gc.reuseFrames++;
 
-              bool bDynHit = false;
-              if (nLeft == nRight && nBottom == nTop)
-                bDynHit = PortProcessCollisionSectorList(nLeft, nBottom, centre,
-                                                         radius, false, true);
-              else {
-                CVector vecOldPos = GetPosition();
-                for (int32 y = nBottom; y <= nTop && !bDynHit; y++) {
-                  for (int32 x = nLeft; x <= nRight; x++) {
-                    const CVector &vecCurPos = GetPosition();
-                    if (vecCurPos.x != vecOldPos.x ||
-                        vecCurPos.y != vecOldPos.y ||
-                        vecCurPos.z != vecOldPos.z) {
-                      GetBoundCentre(centre);
-                      vecOldPos = vecCurPos;
-                    }
-                    if (PortProcessCollisionSectorList(x, y, centre, radius,
-                                                       true, true)) {
-                      bDynHit = true;
-                      break;
+                bool bDynHit = false;
+                if (nLeft == nRight && nBottom == nTop)
+                  bDynHit = PortProcessCollisionSectorList(
+                      nLeft, nBottom, centre, radius, false, true);
+                else {
+                  CVector vecOldPos = GetPosition();
+                  for (int32 y = nBottom; y <= nTop && !bDynHit; y++) {
+                    for (int32 x = nLeft; x <= nRight; x++) {
+                      const CVector &vecCurPos = GetPosition();
+                      if (vecCurPos.x != vecOldPos.x ||
+                          vecCurPos.y != vecOldPos.y ||
+                          vecCurPos.z != vecOldPos.z) {
+                        GetBoundCentre(centre);
+                        vecOldPos = vecCurPos;
+                      }
+                      if (PortProcessCollisionSectorList(x, y, centre, radius,
+                                                         true, true)) {
+                        bDynHit = true;
+                        break;
+                      }
                     }
                   }
                 }
+                if (bDynHit ||
+                    pPedCache->m_pEntityStandingOn != gc.groundBldg ||
+                    pPedCache->m_pGroundPhysical != NULL)
+                  gc.groundBldg = NULL;
+                return bDynHit;
               }
-              if (bDynHit || pPedCache->m_pEntityStandingOn != gc.groundBldg ||
-                  pPedCache->m_pGroundPhysical != NULL)
-                gc.groundBldg = NULL;
-              return bDynHit;
             }
           }
         }

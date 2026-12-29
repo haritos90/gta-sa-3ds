@@ -1010,6 +1010,7 @@ void CAEStreamingChannel::Service() {
         UnlockState();
         return;
       }
+      const bool wasPaused = (m_trackStatus == STREAM_STATUS_PAUSED);
 #ifdef PLATFORM_3DS
       // The game restarts a paused stream every frame, which would play the
       // buffer while it is filled.
@@ -1029,8 +1030,15 @@ void CAEStreamingChannel::Service() {
       AESmoothFadeThread.CancelFade(m_pDirectSoundBuffer);
       m_pDirectSoundBuffer->Stop();
       UnlockState();
-      if (PrepareStream(tempStream, 0, false) == 0)
-        Play(0, 0, 1.0f);
+      if (PrepareStream(tempStream, 0, false) == 0) {
+        if (!wasPaused)
+          Play(0, 0, 1.0f);
+      } else {
+        delete tempStream;
+        LockState();
+        m_trackStatus = STREAM_STATUS_STOPPED;
+        UnlockState();
+      }
       return;
     } else if (!m_bNeedToFinish) {
 #if defined(PLATFORM_3DS) && defined(GTASA_3DS_RUN_REPORTS)

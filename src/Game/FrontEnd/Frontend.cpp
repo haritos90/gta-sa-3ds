@@ -59,6 +59,8 @@ int32 AntiAliasingInUse(); // Frontend_PC.cpp's: the Antialiasing row's value in
 #include "cutscene_pause_3ds.h"
 #include "loc_3ds.h"
 #include "settings_presets_3ds.h"
+extern void PortRadarSetLegendLayout(float maxIconH, float maxRightX,
+                                     float scaleX, float scaleY);
 #endif
 // Renderer.h isn't in the unit's precompiled header (precompiled_vtimer.h): its
 // line is where the original's run has CRenderer::SetLodDistanceScale's copy
@@ -1971,11 +1973,15 @@ void CMenuManager::DrawStandardMenus(bool8 DrawingCurrentScreen) {
       DisplayHelperText(nullptr);
     break;
 #ifdef PLATFORM_3DS
-  // No hint here, but leaving a settings page for one of these writes sa.ini.
+  // No hint here, except save errors and pause-menu retry availability.
   case SCR_MAINMENU:
   case SCR_PAUSEMENU:
   case SCR_OPTIONS:
-    if (UserSettingsSaveFailed() || CurrentHelperMessage != HELPER_NONE)
+    if (UserSettingsSaveFailed() || CurrentHelperMessage != HELPER_NONE ||
+        (CurrentScreen == SCR_PAUSEMENU && CurrentOption >= 0 &&
+         CurrentOption < NUM_MENU_ENTRIES &&
+         aScreens[CurrentScreen].m_aEntries[CurrentOption].m_nAction ==
+             MENUOPT_3DS_RETRY_MISSION))
       DisplayHelperText(NULL);
     break;
 #endif
@@ -2501,11 +2507,15 @@ void CMenuManager::PrintMap() {
           legSy *= ratio;
         }
         CFont::SetScale(legSx, legSy);
+        const float drawIconH = (rowPitch < iconH) ? rowPitch : iconH;
         float y_position = (float)legendStartY;
         Int32 x_position = StretchX(130.0f);
         for (i = 0; i < CRadar::MapLegendCounter; i++) {
-          CFont::SetWrapx((i <= halfy) ? StretchX(332.0f) : StretchX(550.0f));
-          if (y_position + iconH <= (float)(y_bottom - 1))
+          const float colWrapX =
+              (i <= halfy) ? StretchX(332.0f) : StretchX(550.0f);
+          CFont::SetWrapx(colWrapX);
+          PortRadarSetLegendLayout(drawIconH, colWrapX, legSx, legSy);
+          if (y_position + drawIconH <= (float)(y_bottom - 1))
             CRadar::DrawLegend(x_position, (Int32)(y_position + 0.5f),
                                CRadar::MapLegendList[i]);
           if (i == halfy) {
@@ -2514,6 +2524,7 @@ void CMenuManager::PrintMap() {
           } else
             y_position += rowPitch;
         }
+        PortRadarSetLegendLayout(0.0f, 0.0f, 0.0f, 0.0f);
         CFont::SetWrapx(StretchX(550.0f));
 #else
         Int32 y_position = StretchY(127.0f);
@@ -2803,6 +2814,9 @@ void CMenuManager::ProcessUserInput(bool8 GoDownMenu, bool8 GoUpMenu,
       MouseInBounds = NO_SELECTION;
     }
     ProcessMenuOptions(0, &GoBackOneMenu, EnterMenuOption);
+#ifdef PLATFORM_3DS
+    const bool suppressSelect = PortFrontendConsumeSuppressSelect();
+#endif
     if (!GoBackOneMenu) {
       if (!m_bSaveMenuFromScript &&
           aScreens[CurrentScreen].m_aEntries[CurrentOption].m_nTextType >=
@@ -2813,7 +2827,11 @@ void CMenuManager::ProcessUserInput(bool8 GoDownMenu, bool8 GoUpMenu,
               SLOT_FILLED) // #5738: the row's save
         AudioEngine.ReportFrontendAudioEvent(AUDIO_EVENT_FRONTEND_ERROR, 0.0f,
                                              1.0f);
+#ifdef PLATFORM_3DS
+      else if (!suppressSelect)
+#else
       else
+#endif
         AudioEngine.ReportFrontendAudioEvent(AUDIO_EVENT_FRONTEND_SELECT, 0.0f,
                                              1.0f);
     }
@@ -3547,8 +3565,17 @@ void CMenuManager::AdditionalOptionInput(bool8 *pGoUpMenu, bool8 *pGoDownMenu) {
       CVector2D screenPt;
       Int32 max_n = MAP_WINDOW_TOP;
       Int32 max_s = MAP_WINDOW_BOTTOM;
+#ifdef PLATFORM_3DS
+      // Invert MapScreenX so pan and cursor bounds match the 1:1 map viewport.
+      const float halfWinVirt =
+          (RsGlobal.screenWidth * 0.5f - StretchX(MAP_WINDOW_LEFT)) /
+          StretchY(1.0f);
+      float max_w = MAP_CENTRE_X - halfWinVirt;
+      float max_e = MAP_CENTRE_X + halfWinVirt;
+#else
       Int32 max_w = MAP_WINDOW_LEFT;
       Int32 max_e = MAP_WINDOW_RIGHT;
+#endif
 
       FrontEndMenuManager.DisplayingMap = true;
 
@@ -3600,6 +3627,8 @@ void CMenuManager::AdditionalOptionInput(bool8 *pGoUpMenu, bool8 *pGoDownMenu) {
             NEW_MAP_SCALE += MAP_ZOOM_STEP;
             if (CPad::GetPad(CurrentPadInUse)->GetMsWheelForward())
               NEW_MAP_SCALE += MAP_ZOOM_STEP_WHEEL;
+            if (NEW_MAP_SCALE > MAP_MAX_SCALE)
+              NEW_MAP_SCALE = MAP_MAX_SCALE;
             float amount_to_adjust_x =
                 percentage_x * NEW_MAP_SCALE - centre_pos_x;
             float amount_to_adjust_y =
@@ -3655,6 +3684,8 @@ void CMenuManager::AdditionalOptionInput(bool8 *pGoUpMenu, bool8 *pGoDownMenu) {
             NEW_MAP_SCALE -= MAP_ZOOM_STEP;
             if (CPad::GetPad(CurrentPadInUse)->GetMsWheelBackward())
               NEW_MAP_SCALE -= MAP_ZOOM_STEP_WHEEL;
+            if (NEW_MAP_SCALE < MAP_MIN_SCALE)
+              NEW_MAP_SCALE = MAP_MIN_SCALE;
             float amount_to_adjust_x =
                 percentage_x * NEW_MAP_SCALE - centre_pos_x;
             float amount_to_adjust_y =

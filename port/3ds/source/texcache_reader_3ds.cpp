@@ -94,9 +94,11 @@ uint64_t reportedLooseHashes[MAX_REPORTS];
 unsigned reportedLooseCount;
 // Loose dictionary stream handle and whether it retains mipmaps.
 RwStream *looseStream;
+FILE *looseFile;
 bool looseMipmaps;
 // Stream of a game file whose dictionary the cache should hold but does not
 RwStream *missedStream;
+FILE *missedFile;
 
 struct TxdBufferFrame {
     const void *buffer;
@@ -379,6 +381,15 @@ RwBool BufferedTxdClose(void *data)
     FILE *file = (FILE *)data;
     if (!file)
         return TRUE;
+    if (file == looseFile) {
+        looseStream = NULL;
+        looseFile = NULL;
+        looseMipmaps = false;
+    }
+    if (file == missedFile) {
+        missedStream = NULL;
+        missedFile = NULL;
+    }
     int result = fclose(file);
     PortReadBufferedEnd(file);
     return result == 0 ? TRUE : FALSE;
@@ -406,8 +417,10 @@ RwBool BufferedTxdSkip(void *data, RwUInt32 offset)
     return fseek(file, (long)offset, SEEK_CUR) == 0 ? TRUE : FALSE;
 }
 
-RwStream *OpenBufferedTxdStream(const char *path, uint64_t offset)
+RwStream *OpenBufferedTxdStream(const char *path, uint64_t offset, FILE **outFile = NULL)
 {
+    if (outFile)
+        *outFile = NULL;
     if (offset > 0x7fffffffu)
         return NULL;
     FILE *file = fopen(path, "rb");
@@ -431,6 +444,8 @@ RwStream *OpenBufferedTxdStream(const char *path, uint64_t offset)
         PortReadBufferedEnd(file);
         return NULL;
     }
+    if (outFile)
+        *outFile = file;
     return stream;
 }
 
@@ -504,6 +519,9 @@ const TexCache::PackSlot *FindLooseEntry(const char *full, const char *relative,
 RwStream *OpenCachedTxd(const char *path, bool *missed)
 {
     *missed = false;
+    looseStream = NULL;
+    looseFile = NULL;
+    looseMipmaps = false;
     if (!LoadTables())
         return NULL;
     char full[384];
@@ -527,7 +545,8 @@ RwStream *OpenCachedTxd(const char *path, bool *missed)
         return NULL;
     }
     uint64_t offset = (uint64_t)slot->nativeSector * TexCache::SECTOR_BYTES;
-    RwStream *stream = OpenBufferedTxdStream(PortTexCachePath(), offset);
+    FILE *file = NULL;
+    RwStream *stream = OpenBufferedTxdStream(PortTexCachePath(), offset, &file);
     if (!stream) {
         LooseFallback(relative, "cache open failed");
         return NULL;
@@ -535,6 +554,7 @@ RwStream *OpenCachedTxd(const char *path, bool *missed)
     *missed = false;
     looseHits++;
     looseStream = stream;
+    looseFile = file;
     looseMipmaps = TexCache::LooseUsesMipmaps(relative);
     return stream;
 }
@@ -687,7 +707,9 @@ bool PortTexCacheLeaveEntry(int txd, int *image, unsigned int *posn, unsigned in
 
 RwStream *PortTexCacheOpenArchive(const char *archive, unsigned int posn)
 {
-    missedStream = OpenBufferedTxdStream(archive, (uint64_t)posn * TexCache::SECTOR_BYTES);
+    FILE *file = NULL;
+    missedStream = OpenBufferedTxdStream(archive, (uint64_t)posn * TexCache::SECTOR_BYTES, &file);
+    missedFile = missedStream ? file : NULL;
     return missedStream;
 }
 
@@ -1039,10 +1061,15 @@ RwStream *PortTexCacheOpenTxd(const char *path)
 {
     bool missed = false;
     RwStream *stream = OpenCachedTxd(path, &missed);
-    if (stream)
+    if (stream) {
+        missedStream = NULL;
+        missedFile = NULL;
         return stream;
-    stream = OpenBufferedTxdStream(path, 0);
+    }
+    FILE *file = NULL;
+    stream = OpenBufferedTxdStream(path, 0, &file);
     missedStream = missed ? stream : NULL;
+    missedFile = (missed && stream) ? file : NULL;
     return stream;
 }
 
