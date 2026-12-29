@@ -1,3 +1,4 @@
+- Fix first-boot crash on fresh installs
 - Unstable 2.0 test track for N3DS and O3DS
 - Core 3, DSP audio & PICA200 speedups
 - Old 3DS touch layout & Retry Mission
