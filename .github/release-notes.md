@@ -1,6 +1,6 @@
-- Unstable 2.0 test track for N3DS and O3DS
-- Core 3, DSP audio & PICA200 speedups
-- Old 3DS touch layout & Retry Mission
-- Grove Street 3D HOME banner & fixed lighting
-- Full-screen pause map & 10 UI languages
-- Stable/Unstable update track picker added
+- PS2 disc data support (/3ds/gtasa-ps2)
+- PC/PS2 boot picker and save guard
+- Native PS2 ADPCM SFX & stream audio
+- Old 3DS Circle Pad Pro IR support
+- Swap C-Stick/D-Pad & ZL/ZR+Map layouts
+- Fix opaque 3D markers & menu track tag
