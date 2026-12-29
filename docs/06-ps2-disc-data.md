@@ -79,21 +79,21 @@ sdmc:/
         ├── texcache/
         │   └── textures.cache         # Precomputed ETC1/ETC1A4 cache (~283.5 MiB)
         ├── cache/                     # Created at runtime: collision.cache, geometry.cache, player/
-        └── user/                      # Created at runtime: sa.ini, saves (GTASAsf1.b–GTASAsf8.b), retry.bin
+        └── user/                      # Created at runtime: sa.ini, saves (GTASAsf<n>.b; slots 1–8 and scrolling slots above 8), retry.bin
 ```
 
 ## Switching between PC 1.0 and PS2 editions
 
 - **Single edition installed:** When only `sdmc:/3ds/gtasa/` or only `sdmc:/3ds/gtasa-ps2/` is present, the game boots straight into that dataset with no boot picker and does not create `gtasa-launcher.ini`.
 - **Both editions installed:** A startup boot picker lets you choose **PC 1.0** or **PS2** and optionally toggle **Remember choice** (`sdmc:/3ds/gtasa-launcher.ini`).
-- **Force the picker at boot:** Hold `SELECT` while launching the game to open the edition picker even when a default is remembered.
+- **Force the picker at boot:** Hold `L` or `SELECT` while launching the game to open the edition picker even when a default is remembered.
 - **Switch from in-game:** Open **Options -> Game Edition** to switch directly to the other installed edition (restarting the CIA title) or toggle the remembered default.
 
 ## Save compatibility
 
 PC 1.0 and PS2 `main.scm` mission scripts have different global variable layouts and mission table offsets. Saved games are **not** cross-compatible between PC 1.0 and PS2 datasets:
 
-- Each edition stores its save slots (`GTASAsf1.b`–`GTASAsf8.b`), Mission Retry snapshot (`retry.bin`), settings (`sa.ini`), and caches in its own folder (`sdmc:/3ds/gtasa/user/` vs `sdmc:/3ds/gtasa-ps2/user/`).
+- Each edition stores its save slots (`GTASAsf<n>.b`, supporting slots 1–8 and scrolling slots above 8), Mission Retry snapshot (`retry.bin`), settings (`sa.ini`), and caches in its own folder (`sdmc:/3ds/gtasa/user/` vs `sdmc:/3ds/gtasa-ps2/user/`).
 - The save loader validates script headers before modifying live state and refuses saves from the opposite edition cleanly with an on-screen error instead of crashing or corrupting progress.
 
 ## Technical differences from PC 1.0 data
@@ -102,4 +102,4 @@ PC 1.0 and PS2 `main.scm` mission scripts have different global variable layouts
 - **Native PS2 audio path:** SFX banks and speech play from native SPU2 ADPCM data, and radio/cutscene streams play from `P2AD` interleaved ADPCM containers rather than Ogg Vorbis.
 - **Memory rebalance on New 3DS:** When running the PS2 dataset on a full New 3DS grant, the engine rebalances pools to `26 MiB` texture / `28 MiB` streaming (versus `34 MiB` / `22 MiB` on PC 1.0) to match PS2's smaller textures and larger streaming footprint.
 - **Shadows and pickups:** Legacy stencil shadows are unavailable on PS2 geometry and automatically use the shadow atlas; 2-player free-roam and rampage pickups present in the PS2 script are hidden cleanly on the single-player 3DS port.
-- **Gameplay and graphics presets:** Graphics and Gameplay presets (PC / PS2 / Custom) remain selectable in **Options -> Display Setup** regardless of dataset; Old 3DS defaults to PS2 gameplay limits.
+- **Gameplay and graphics presets:** Graphics and Gameplay presets (PC / PS2 / Custom) remain selectable in **Options -> Graphics** regardless of dataset; Old 3DS defaults to the PS2 preset for both graphics and gameplay.

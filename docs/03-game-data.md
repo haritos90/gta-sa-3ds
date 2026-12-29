@@ -1,13 +1,14 @@
 # SD Card Game Data Layout
 
-This guide describes the required storage budget, the PC US 1.0 files to copy onto the New Nintendo 3DS SD card, the files to exclude, the `user/sa.ini` configuration file, and the resulting `sdmc:/` directory tree.
+This guide describes the required storage budget, the PC US 1.0 files to copy onto the Nintendo 3DS SD card, the files to exclude, the `user/sa.ini` configuration file, and the resulting `sdmc:/` directory tree. For converted PlayStation 2 disc data (`sdmc:/3ds/gtasa-ps2/`), see [`06-ps2-disc-data.md`](06-ps2-disc-data.md).
 
 In this guide, `sdmc:/` refers to the root of the Nintendo 3DS SD card (for example `E:\` when the SD card mounts as drive `E:` on Windows).
 
 ## Storage requirements
 
-- A FAT32-formatted SD card with at least `6 GiB` of free space is required.
-- Space breakdown: `4.64 GiB` across the 407 clean PC 1.0 asset files, plus `698.96 MiB` (`~699 MiB`) for `textures.cache`, runtime caches (`collision.cache`, `geometry.cache`, player outfit caches), configuration, and saves.
+- A FAT32-formatted SD card is required: at least `6 GiB` free for PC US 1.0, at least `4.5 GiB` free for a standalone converted PS2 disc dataset, or at least `10.5 GiB` free when storing both datasets side by side.
+- PC US 1.0 space breakdown (`sdmc:/3ds/gtasa/`): `4.64 GiB` across the 407 clean PC 1.0 asset files, plus `698.96 MiB` (`~699 MiB`) for `textures.cache`, runtime caches (`collision.cache`, `geometry.cache`, player outfit caches), configuration, and saves.
+- PS2 disc space breakdown (`sdmc:/3ds/gtasa-ps2/`): `~3.5 GiB` converted game data plus `~283.5 MiB` for `textures.cache`, runtime caches, configuration, and saves (see [`06-ps2-disc-data.md`](06-ps2-disc-data.md)).
 
 ## Files to copy
 
@@ -39,6 +40,7 @@ Do not copy any of the following to the SD card:
 sdmc:/
 ├── 3ds/
 │   ├── dspfirm.cdc                    # Optional dump via Rosalina or DSP1 (preferred; bundled OpenDSP fallback if absent)
+│   ├── gtasa-ps2/                     # Optional converted PS2 disc dataset (independent caches and saves; see 06-ps2-disc-data.md)
 │   └── gtasa/
 │       ├── anim/                      # Copied from PC 1.0 install
 │       ├── audio/                     # Copied from PC 1.0 install
@@ -49,12 +51,12 @@ sdmc:/
 │       ├── texcache/
 │       │   └── textures.cache         # Precomputed (recommended) or console-generated ETC1 cache (~699 MiB)
 │       ├── cache/                     # Created at runtime: collision.cache, geometry.cache, player/<hash>.cache, player/used.order
-│       └── user/                      # Created at runtime: sa.ini, saves (GTASAsf1.b–GTASAsf8.b), User Tracks/, Gallery/, optional cacert.pem
+│       └── user/                      # Created at runtime: sa.ini, saves (GTASAsf<n>.b; PC transfers use GTASAsf1.b–GTASAsf8.b), User Tracks/, Gallery/, optional cacert.pem
 └── cias/
     └── gtasa-3ds-<version>.cia        # Optional staging folder for manual FBI installation
 ```
 
-The `cache/` and `user/` directories are created automatically at runtime. Create `sdmc:/3ds/gtasa/texcache/` manually before copying a precomputed `textures.cache`.
+The `cache/` and `user/` directories are created automatically at runtime. Create `sdmc:/3ds/gtasa/texcache/` manually before copying a precomputed `textures.cache`. The port supports scrolling `GTASAsf<n>.b` save slots beyond slot 8, while PC-compatible save transfers use `GTASAsf1.b`–`GTASAsf8.b`.
 
 ## Custom radio tracks (`user/User Tracks/`)
 
@@ -76,7 +78,7 @@ All game and port settings (display, bottom-screen HUD, graphics toggles, audio,
 
 - [01 — Downgrade to clean PC 1.0](01-downgrade-pc-1.0.md)
 - [02 — Offline texture cache conversion (`texcache-convert`)](02-texcache-convert.md)
-- [04 — Install and update on New Nintendo 3DS](04-install-cia.md)
+- [04 — Install and update on Nintendo 3DS](04-install-cia.md)
 - [05 — Transfer PC 1.0 save games](05-save-transfer.md)
 - [06 — PlayStation 2 disc data setup](06-ps2-disc-data.md)
 - [Project overview](../README.md)

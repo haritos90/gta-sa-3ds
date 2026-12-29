@@ -1,12 +1,12 @@
 # Transferring PC 1.0 Save Games
 
-This optional guide explains how to copy compatible PC 1.0 save games onto the New Nintendo 3DS SD card.
+This optional guide explains how to copy compatible PC 1.0 save games onto the Nintendo 3DS SD card.
 
 ## Compatibility
 
-- The New Nintendo 3DS port uses the standard 32-bit PC 1.0 save format: slots `GTASAsf1.b` through `GTASAsf8.b`, each exactly `202,752` bytes in size.
+- The Nintendo 3DS port uses the standard 32-bit PC 1.0 save format (`202,752` bytes per slot). PC-compatible save transfers use slots `GTASAsf1.b` through `GTASAsf8.b`; the 3DS port also supports scrolling `GTASAsf<n>.b` save slots beyond slot 8.
 - Only unmodified **PC 1.0** save files matching the clean PC 1.0 `main.scm` script are compatible.
-- Save files produced with modified scripts (CLEO, story or mission mods), PC version `1.01`, or un-downgraded Steam or Rockstar Games Launcher scripts will fail to load or crash.
+- Save files produced with modified scripts (CLEO, story or mission mods), PC version `1.01`, un-downgraded Steam or Rockstar Games Launcher scripts, or the opposite dataset edition (PC 1.0 vs PS2) are rejected cleanly before tearing down live game state instead of crashing.
 
 ## Locating PC save files
 
@@ -25,7 +25,7 @@ The slot digit `1`–`8` in the filename maps directly to slots 1–8 under **St
 ## Safety notes
 
 - Back up any existing `GTASAsf*.b` files from `sdmc:/3ds/gtasa/user/` before overwriting them.
-- The 3DS port writes `GTASAsf1.b`–`GTASAsf8.b` and `user/sa.ini` atomically using `.bak` and `.tmp` sidecars and recovers incomplete writes at startup. When manually replacing or deleting a save slot while the game is closed, also delete any stale `GTASAsf<N>.b.bak` or `GTASAsf<N>.b.tmp` file for that same slot so startup recovery does not restore an older backup.
+- The 3DS port writes `GTASAsf<n>.b` (`GTASAsf1.b`–`GTASAsf8.b` and scrolling slots above 8) and `user/sa.ini` atomically using `.bak` and `.tmp` sidecars and recovers incomplete writes at startup. When manually replacing or deleting a save slot while the game is closed, also delete any stale `GTASAsf<N>.b.bak` or `GTASAsf<N>.b.tmp` file for that same slot so startup recovery does not restore an older backup.
 - Copy only `.b` save files. Do not overwrite `sdmc:/3ds/gtasa/user/sa.ini` (or legacy `gta_sa.set` and `settings.ini`) with desktop configuration files unless intentional, because display, bottom-screen HUD, control, and audio defaults differ between desktop and New 3DS builds.
 
 ## Related guides

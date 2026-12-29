@@ -108,10 +108,16 @@ In this guide, `sdmc:/` means the root of the Nintendo 3DS SD card (for example 
 
 - `-j N`, `--jobs N`: set the number of worker threads (default: every host CPU core).
 - `-i`, `--interactive`: open the guided interactive prompts even when command-line options are supplied.
+- `--prepare-sd`: copy or downgrade a PC source folder into `OUTPUT_DIR` (using `--patches` when required for non-1.0 editions), verify PC 1.0 integrity, and build `OUTPUT_DIR/texcache/textures.cache` (skip cache generation with `--no-texcache`).
+- `--patches PATH`: path to a local `JPD_WithPatches.zip` archive or extracted patches folder for downgrading non-1.0 PC installs (also accepts `--patches=PATH`).
+- `--no-texcache`: skip ETC1 `textures.cache` generation when converting a PS2 `.iso` or running `--prepare-sd`.
 - `--rebuild`: ignore an existing completed `textures.cache` in the output folder and reconvert every entry from scratch.
+- `--only PATH`: convert only the named source archive or path, such as `models/gta3.img` (repeatable; also accepts `--only=PATH`; applies only to plain PC 1.0 texture cache builds).
 - `--verify`: optional and slow; re-encodes every committed entry in an existing `textures.cache` at its recorded encoder setting and compares it byte-for-byte against the file:
   - Windows (PowerShell or Command Prompt): `.\texcache-convert.exe --verify "C:\gtasa-1.0" "C:\gtasa-texcache\textures.cache"`
   - macOS / Linux: `./texcache-convert --verify ~/gtasa-1.0 ~/gtasa-texcache/textures.cache`
+- `--plan GAME_DIR CACHE_DIR`: read-only inspection showing what the on-console texture cache generator would do (cannot be combined with conversion options).
+- `--dump GAME_DIR CACHE_DIR SECTION ENTRY PNG_DIR`: decode one entry's source image and native mip levels to PNG files (cannot be combined with conversion options).
 - `--no-progress`: disable the live progress bar (useful when redirecting output to a log file or non-interactive terminal).
 - `-v`, `--verbose`: print detailed per-archive progress lines.
 - `--encoder SETTING`: developer and benchmarking option only; selects the ETC1 encoder setting (`medium` is the default and matches on-console conversion; `low`, `fast-worst`, `fast-none`, and `fast-all` are also accepted).

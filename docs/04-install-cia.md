@@ -1,12 +1,12 @@
-# Installing and Updating on New Nintendo 3DS
+# Installing and Updating on Nintendo 3DS
 
-This guide covers installing the New Nintendo 3DS `.cia` title package, dumping optional DSP audio firmware, checking for updates in-game, and updating locally built custom-branded `.cia` packages. No game assets are distributed with releases; clean PC US 1.0 game data must be copied to the SD card separately.
+This guide covers installing the Nintendo 3DS `.cia` title package, dumping optional DSP audio firmware, checking for updates in-game, and updating locally built custom-branded `.cia` packages. No game assets are distributed with releases; clean PC US 1.0 game data (`sdmc:/3ds/gtasa/`) or converted PlayStation 2 disc data (`sdmc:/3ds/gtasa-ps2/`) must be copied to the SD card separately.
 
 ## Hardware prerequisite
 
-- **Supported consoles:** New Nintendo 3DS, New Nintendo 3DS XL, and New Nintendo 2DS XL running custom firmware (such as Luma3DS).
-- **Unsupported consoles:** Old Nintendo 3DS, Old Nintendo 3DS XL, and Old Nintendo 2DS models are not supported. Startup requires New 3DS `124 MiB` `SystemModeExt` memory, the `804 MHz` L2-cached ARM11 CPU, Core 2 worker access, and C-Stick / `ZL` / `ZR` controls.
-- **Installed title only (`.cia`):** The port is packaged and installed as a `.cia` title (Title ID `000400000F8A5A00`, product code `CTR-P-SA3D`), which grants the full `124 MiB` `SystemModeExt` memory budget, `804 MHz` clock with L2 cache, and Core 2 access.
+- **Supported consoles:** New Nintendo 3DS, New Nintendo 3DS XL, New Nintendo 2DS XL, Old Nintendo 3DS, Old Nintendo 3DS XL, and Old Nintendo 2DS running custom firmware (such as Luma3DS).
+- **Hardware modes:** New 3DS / New 2DS XL consoles run with `124 MiB` `SystemModeExt` memory, the `804 MHz` L2-cached ARM11 CPU, Core 2 worker access, and C-Stick / `ZL` / `ZR` controls. Old 3DS / Old 2DS consoles run in `80 MiB` Extended Memory Mode (`SystemMode: 80MB`) at `268 MHz` and default to the PS2 graphics and gameplay presets.
+- **Installed title only (`.cia`):** The port is packaged and installed as a `.cia` title (Title ID `000400000F8A5A00`, product code `CTR-P-SA3D`), which grants the extended memory mode on both New 3DS (`124 MiB`) and Old 3DS (`80 MiB`), plus `804 MHz` clock with L2 cache and Core 2 access on New 3DS.
 
 ## Primary method: FBI Remote Install (QR Code)
 

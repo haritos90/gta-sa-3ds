@@ -1,6 +1,6 @@
-# Grand Theft Auto: San Andreas — New Nintendo 3DS
+# Grand Theft Auto: San Andreas — Nintendo 3DS
 
-Native port of _Grand Theft Auto: San Andreas_ (PC US 1.0) to the **New Nintendo 3DS**, **New Nintendo 3DS XL**, and **New Nintendo 2DS XL**.
+Native port of _Grand Theft Auto: San Andreas_ to the **New Nintendo 3DS**, **New Nintendo 3DS XL**, **New Nintendo 2DS XL**, **Old Nintendo 3DS**, **Old Nintendo 3DS XL**, and **Old Nintendo 2DS**, supporting clean **PC US 1.0** or converted **PlayStation 2** disc data.
 
 > [!NOTE]
 >
@@ -8,9 +8,9 @@ Native port of _Grand Theft Auto: San Andreas_ (PC US 1.0) to the **New Nintendo
 
 This repository builds the reusable game code (`src/`), RenderWare 3.6 (`src/RenderWare/`), and vendored libraries (`thirdparty/`) natively for ARM11/VFP (`devkitARM`, `libctru`, `citro3d`, `mbedtls`), with native platform, renderer, audio, streaming, and persistence backends under [`port/3ds/`](port/3ds/).
 
-- **New 3DS hardware only:** Old Nintendo 3DS, Old 3DS XL, and Old 2DS consoles are not supported. The port installs as a `.cia` title (`Title ID 000400000F8A5A00`, product code `CTR-P-SA3D`) and requires the extra memory, faster multi-core CPU, and C-Stick / `ZL` / `ZR` controls of New 3DS hardware.
-- **No game assets included:** No game files are distributed in this repository; a downgraded **PC US 1.0** installation of _Grand Theft Auto: San Andreas_ is required.
-- **Repository lineage:** Downstream fork of [Almamu/sa_modern](https://github.com/Almamu/sa_modern). Branch `main` carries the verified New Nintendo 3DS port; branch `upstream` tracks `Almamu/sa_modern` `main`. Desktop builds (Windows, Linux, macOS) remain intact in the tree alongside `port/3ds/`.
+- **Supported consoles and title package:** Installs as a `.cia` title (`Title ID 000400000F8A5A00`, product code `CTR-P-SA3D`). Runs on New Nintendo 3DS / New 2DS XL (`124 MiB` `SystemModeExt`, `804 MHz` L2-cached CPU, Core 2 worker offload, C-Stick / `ZL` / `ZR`) and on Old Nintendo 3DS / Old 3DS XL / Old Nintendo 2DS in `80 MiB` Extended Memory Mode (`SystemMode: 80MB`, defaulting to the PS2 graphics and gameplay presets).
+- **No game assets included:** No game files are distributed in this repository; user-supplied clean **PC US 1.0** game files (`sdmc:/3ds/gtasa/`) or a converted **PlayStation 2** DVD `.iso` (`sdmc:/3ds/gtasa-ps2/`) is required.
+- **Repository lineage:** Downstream fork of [Almamu/sa_modern](https://github.com/Almamu/sa_modern). Branch `main` carries the verified Nintendo 3DS port; branch `upstream` tracks `Almamu/sa_modern` `main`. Desktop builds (Windows, Linux, macOS) remain intact in the tree alongside `port/3ds/`.
 
 ## Release trailer 1.0.0 Christmas update
 
@@ -53,10 +53,10 @@ Running a full PC open-world engine on New Nintendo 3DS hardware required some s
 
 ## Requirements
 
-1. **Console:** New Nintendo 3DS, New Nintendo 3DS XL, or New Nintendo 2DS XL running custom firmware (such as Luma3DS).
+1. **Console:** New Nintendo 3DS, New Nintendo 3DS XL, New Nintendo 2DS XL, Old Nintendo 3DS, Old Nintendo 3DS XL, or Old Nintendo 2DS running custom firmware (such as Luma3DS).
 2. **DSP firmware (recommended, optional):** `sdmc:/3ds/dspfirm.cdc` on the SD card, dumped once on the console via Luma3DS Rosalina (`L + Down + Select` → `Miscellaneous options` → `Dump DSP firmware`, or using the `DSP1` homebrew app). Preferred when present; if absent, the port automatically loads the bundled BSD-2-Clause OpenDSP firmware for audio output.
-3. **SD space:** At least `6 GiB` free on a FAT32 SD card (`4.64 GiB` across the 407 clean PC 1.0 asset files, plus `698.96 MiB` for `textures.cache`, runtime caches, configuration, and saves).
-4. **PC US 1.0 game data:** A downgraded **PC US 1.0** copy of _Grand Theft Auto: San Andreas_ (`1.01`, Rockstar Games Launcher, and un-downgraded Steam installs are not supported directly). Expected baseline digests:
+3. **SD space:** At least `6 GiB` free on a FAT32 SD card for PC US 1.0 (`4.64 GiB` across the 407 clean PC 1.0 asset files, plus `698.96 MiB` for `textures.cache`, runtime caches, configuration, and saves), at least `4.5 GiB` free for a standalone converted PS2 disc (`~3.5 GiB` data plus `~283.5 MiB` `textures.cache`), or at least `10.5 GiB` free for both datasets side by side.
+4. **Game data (PC US 1.0 or PS2 disc):** Either a downgraded **PC US 1.0** copy of _Grand Theft Auto: San Andreas_ (`1.01`, Rockstar Games Launcher, and un-downgraded Steam installs must be downgraded first; expected baseline digests below), or a supported **PlayStation 2** DVD `.iso` converted with `texcache-convert` (see [`06-ps2-disc-data.md`](docs/06-ps2-disc-data.md)).
 
 | File | Purpose | Expected Identifier |
 | --- | --- | --- |
@@ -77,18 +77,19 @@ Follow the guides for your source edition:
    - Precompute `textures.cache` (or prepare a full PC/PS2 SD folder) on Windows, macOS, or Linux with prebuilt [`texcache-convert`](https://github.com/haritos90/gta-sa-3ds-texcache-convert/releases)
    - Let console do the conversion (strongly NOT recommended: console generation **TAKES APPROXIMATELY 8.4–14 HOURS ON HARDWARE**).
 3. [SD card game data layout (`03-game-data.md`)](docs/03-game-data.md) — Copy PC US 1.0 folders and `textures.cache` onto the SD card and review the `sdmc:/3ds/gtasa/` tree and `user/sa.ini`.
-4. [Install and update on New Nintendo 3DS (`04-install-cia.md`)](docs/04-install-cia.md) — Install the `.cia` title via FBI Remote Install QR code or local `.cia`, dump optional `dspfirm.cdc`, and apply in-menu or custom-CIA updates.
+4. [Install and update on Nintendo 3DS (`04-install-cia.md`)](docs/04-install-cia.md) — Install the `.cia` title via FBI Remote Install QR code or local `.cia`, dump optional `dspfirm.cdc`, and apply in-menu or custom-CIA updates.
 5. [Transfer PC 1.0 save games (`05-save-transfer.md`)](docs/05-save-transfer.md) — Optional copy of unmodified `GTASAsf1.b`–`GTASAsf8.b` saves between PC and `sdmc:/3ds/gtasa/user/` (the 3DS port also supports scrolling `GTASAsf<n>.b` save slots).
 6. [PlayStation 2 disc data setup (`06-ps2-disc-data.md`)](docs/06-ps2-disc-data.md) — Convert a verified PS2 DVD `.iso` with `texcache-convert` into `sdmc:/3ds/gtasa-ps2/` (standalone or alongside PC 1.0 with the startup edition picker).
 
 ### SD card layout summary
 
-Copy `anim/`, `audio/`, `data/`, `models/`, `text/`, and `stream.ini` (plus `gta3.ini` if present) from a verified clean PC US 1.0 tree into `sdmc:/3ds/gtasa/`, and copy the precomputed `textures.cache` to `sdmc:/3ds/gtasa/texcache/textures.cache`. Exclude `movies/`, downgrade backups (`*.jpb`, `*.bak`, `*.orig`, `*.old`, `*~`), `gta_sa.exe`, and PC DLLs.
+Copy `anim/`, `audio/`, `data/`, `models/`, `text/`, and `stream.ini` (plus `gta3.ini` if present) from a verified clean PC US 1.0 tree into `sdmc:/3ds/gtasa/`, and copy the precomputed `textures.cache` to `sdmc:/3ds/gtasa/texcache/textures.cache`. For PlayStation 2 disc data, copy the converted output folder into `sdmc:/3ds/gtasa-ps2/` (standalone or alongside PC 1.0; see [`06-ps2-disc-data.md`](docs/06-ps2-disc-data.md)). Exclude `movies/`, downgrade backups (`*.jpb`, `*.bak`, `*.orig`, `*.old`, `*~`), `gta_sa.exe`, and PC DLLs.
 
 ```text
 sdmc:/
 ├── 3ds/
 │   ├── dspfirm.cdc                    # Optional dump via Rosalina or DSP1 (preferred; bundled OpenDSP fallback if absent)
+│   ├── gtasa-ps2/                     # Optional converted PS2 disc dataset (independent caches and saves; see 06-ps2-disc-data.md)
 │   └── gtasa/
 │       ├── anim/                      # Copied from PC 1.0 install
 │       ├── audio/                     # Copied from PC 1.0 install
