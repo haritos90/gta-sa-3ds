@@ -17,9 +17,7 @@
 
 // getDvdGamePath
 #include "../win/osw.h"
-#ifdef PLATFORM_3DS
-#include "AEPS2Adpcm.h"
-#endif
+#include <limits.h>
 
 // The numbers left bare in this file (#4452): the file names' room past the
 // pack's base name (47 and 21 characters, for the folders, the extension and
@@ -184,6 +182,10 @@ CAEDataStream *CAETrackLoader::GetDataStream(unsigned int TrackID) {
   if (m_pTrackLookupTable[TrackID].PackFile >= m_numPacks)
     return nullptr;
 
+  const unsigned int fileOffset = m_pTrackLookupTable[TrackID].FileOffset;
+  if (fileOffset > UINT_MAX - (unsigned int)sizeof(tTrackHeader))
+    return nullptr;
+
   unsigned int size;
 
   // A fix of PC's own bug (#4427). This runs on the stream thread
@@ -224,14 +226,36 @@ CAEDataStream *CAETrackLoader::GetDataStream(unsigned int TrackID) {
       m_pStreamPackTable[m_pTrackLookupTable[TrackID].PackFile].BaseFilename);
 
 #ifdef PLATFORM_3DS
-  const bool encrypted = !AEPS2AudioUsesAdpcmStreams();
-#else
-  const bool encrypted = true;
-#endif
+  const unsigned int payloadOffset =
+      fileOffset + (unsigned int)sizeof(tTrackHeader);
   CAEDataStream *stream = new CAEDataStream(
-      TrackID, fileName,
-      m_pTrackLookupTable[TrackID].FileOffset + sizeof(tTrackHeader),
-      m_pTrackLookupTable[TrackID].NumBytes, encrypted);
+      TrackID, fileName, (int)payloadOffset,
+      (int)m_pTrackLookupTable[TrackID].NumBytes, false);
+
+  if (!stream->Initialise()) {
+    delete stream;
+    return nullptr;
+  }
+
+  // Sniff raw payload magic so encryption matches P2AD or encrypted Vorbis.
+  bool isP2ad = false;
+  if (m_pTrackLookupTable[TrackID].NumBytes >= 4u) {
+    unsigned char magic[4];
+    if (stream->FillBuffer(magic, sizeof(magic)) == sizeof(magic) &&
+        magic[0] == 'P' && magic[1] == '2' && magic[2] == 'A' &&
+        magic[3] == 'D') {
+      isP2ad = true;
+    }
+    if (stream->Seek(0, FILE_BEGIN) < 0) {
+      delete stream;
+      return nullptr;
+    }
+  }
+  stream->SetEncrypted(!isP2ad);
+#else
+  CAEDataStream *stream = new CAEDataStream(
+      TrackID, fileName, fileOffset + (unsigned int)sizeof(tTrackHeader),
+      m_pTrackLookupTable[TrackID].NumBytes, true);
 
   if (!stream->Initialise()) {
     if (stream)
@@ -239,6 +263,7 @@ CAEDataStream *CAETrackLoader::GetDataStream(unsigned int TrackID) {
 
     stream = nullptr;
   }
+#endif
 
   return stream;
 }
@@ -250,6 +275,10 @@ tTrackHeader *CAETrackLoader::ReadTrackHeader(unsigned int TrackID) {
     return nullptr;
 
   if (m_pTrackLookupTable[TrackID].PackFile >= m_numPacks)
+    return nullptr;
+
+  const unsigned int fileOffset = m_pTrackLookupTable[TrackID].FileOffset;
+  if (fileOffset > UINT_MAX - (unsigned int)sizeof(tTrackHeader))
     return nullptr;
 
   int size;
@@ -276,29 +305,57 @@ tTrackHeader *CAETrackLoader::ReadTrackHeader(unsigned int TrackID) {
       m_pStreamPackTable[m_pTrackLookupTable[TrackID].PackFile].BaseFilename);
 
 #ifdef PLATFORM_3DS
-  const bool adpcmStreams = AEPS2AudioUsesAdpcmStreams();
-  const bool encrypted = !adpcmStreams;
+  const unsigned int numBytes = m_pTrackLookupTable[TrackID].NumBytes;
+  const bool canPeekMagic =
+      numBytes >= 4u &&
+      fileOffset <= UINT_MAX - (unsigned int)sizeof(tTrackHeader) - 4u;
   const unsigned int readSize =
-      adpcmStreams ? (unsigned int)sizeof(tTrackHeader)
-                   : m_pTrackLookupTable[TrackID].NumBytes;
-#else
-  const bool encrypted = true;
-  const unsigned int readSize = m_pTrackLookupTable[TrackID].NumBytes;
-#endif
-  CAEDataStream *stream = new CAEDataStream(
-      TrackID, fileName, m_pTrackLookupTable[TrackID].FileOffset, readSize,
-      encrypted);
+      (unsigned int)sizeof(tTrackHeader) + (canPeekMagic ? 4u : 0u);
+  CAEDataStream *stream = new CAEDataStream(TrackID, fileName, (int)fileOffset,
+                                            (int)readSize, false);
 
   if (!stream->Initialise()) {
     delete stream;
-    return NULL;
+    return nullptr;
   }
+
+  // Match header decryption to the raw payload magic immediately after it.
+  bool isP2ad = false;
+  if (canPeekMagic &&
+      stream->Seek((long)sizeof(tTrackHeader), FILE_BEGIN) >= 0) {
+    unsigned char magic[4];
+    if (stream->FillBuffer(magic, sizeof(magic)) == sizeof(magic) &&
+        magic[0] == 'P' && magic[1] == '2' && magic[2] == 'A' &&
+        magic[3] == 'D') {
+      isP2ad = true;
+    }
+  }
+  if (stream->Seek(0, FILE_BEGIN) < 0) {
+    delete stream;
+    return nullptr;
+  }
+  stream->SetEncrypted(!isP2ad);
+#else
+  const unsigned int readSize = m_pTrackLookupTable[TrackID].NumBytes;
+  CAEDataStream *stream =
+      new CAEDataStream(TrackID, fileName, fileOffset, readSize, true);
+
+  if (!stream->Initialise()) {
+    delete stream;
+    return nullptr;
+  }
+#endif
 
   tTrackHeader *header = new tTrackHeader;
   memset(header, 0, sizeof(tTrackHeader));
-  stream->FillBuffer(header, sizeof(tTrackHeader));
+  const size_t got = stream->FillBuffer(header, sizeof(tTrackHeader));
 
   delete stream;
+
+  if (got != sizeof(tTrackHeader)) {
+    delete header;
+    return nullptr;
+  }
 
   return header;
 }

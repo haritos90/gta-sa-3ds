@@ -770,8 +770,7 @@ Int8 CRunningScript::ProcessCommands1400To1499(Int32 CurrCommand) {
     CollectParameters(2);
     const int iPedID = ScriptParams[0];
 #ifdef PLATFORM_3DS
-    const int iSay =
-        (int)AEPS2TranslateScriptSpeechContext((int16_t)ScriptParams[1]);
+    const int iSay = (int)AEPS2TranslateScriptSpeechContext(ScriptParams[1]);
 #else
     const int iSay = ScriptParams[1];
 #endif

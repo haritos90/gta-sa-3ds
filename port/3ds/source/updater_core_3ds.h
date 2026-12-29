@@ -63,6 +63,8 @@ bool PortUpdateParseVersion(const char *text, PortUpdateVersion *out);
 int PortUpdateCompareVersion(const PortUpdateVersion *left, const PortUpdateVersion *right);
 bool PortUpdateIsNewer(const char *currentText, const char *candidateText);
 bool PortUpdateVersionIsPrerelease(const char *text);
+bool PortUpdateFormatVersionFooter(const char *version, const char *stableLabel, const char *unstableLabel,
+                                   char *out, size_t outSize);
 bool PortUpdateReleaseMatchesChannel(const PortUpdateReleaseInfo *rel, enum PortUpdateChannel channel);
 
 bool PortUpdateParseReleaseJson(const char *json, size_t length, PortUpdateReleaseInfo *out);
@@ -87,5 +89,6 @@ bool PortUpdateAutoRestartElapsed(uint64_t readyAtMs, uint64_t nowMs, uint64_t d
 // Manage the one-shot restart marker that skips the title banner after updates.
 bool PortUpdateWriteRestartSkipMarker(const char *userDir);
 bool PortUpdateConsumeRestartSkipMarker(const char *userDir);
+bool PortUpdateRequestEditionSwitch(bool targetPs2);
 
 #endif

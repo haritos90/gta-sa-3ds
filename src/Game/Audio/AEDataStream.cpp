@@ -1,5 +1,7 @@
 #include "AEDataStream.h"
 #include "AEStreamTransformer.h"
+#include <limits.h>
+#include <stdint.h>
 #if defined(PLATFORM_3DS) && defined(__3DS__)
 #include "audio_stats_3ds.h"
 #endif
@@ -31,13 +33,16 @@ CAEDataStream::~CAEDataStream() {
 }
 
 size_t CAEDataStream::FillBuffer(void *dest, size_t destSize) {
-  DWORD dwBytes;
+  DWORD dwBytes = 0;
 
 #ifdef PLATFORM_3DS
   // PC's wraps and reads the pack's rest
-  DWORD toRead = m_cur < m_start + m_size
-                     ? MIN((DWORD)destSize, m_start + m_size - m_cur)
-                     : 0;
+  const uint64_t endPos = (uint64_t)m_start + (uint64_t)m_size;
+  const uint64_t rem =
+      (uint64_t)m_cur < endPos ? endPos - (uint64_t)m_cur : 0ULL;
+  const uint64_t capped = (uint64_t)destSize < rem ? (uint64_t)destSize : rem;
+  DWORD toRead =
+      capped > (uint64_t)UINT32_MAX ? (DWORD)UINT32_MAX : (DWORD)capped;
 #else
   DWORD toRead = MIN((DWORD)destSize, m_cur - m_size - m_start);
 #endif
@@ -63,6 +68,28 @@ long CAEDataStream::GetCurrentPosition() {
 }
 
 int CAEDataStream::Seek(long pos, int whence) {
+#ifdef PLATFORM_3DS
+  int64_t target = 0;
+  switch (whence) {
+  case FILE_BEGIN:
+    target = (int64_t)m_start + (int64_t)pos;
+    break;
+  case FILE_CURRENT:
+    target = (int64_t)m_cur + (int64_t)pos;
+    whence = FILE_BEGIN;
+    break;
+  case FILE_END:
+    target = (int64_t)m_start + (int64_t)m_size - (int64_t)pos;
+    whence = FILE_BEGIN;
+    break;
+  default:
+    return -1;
+  }
+  if (target < (int64_t)m_start || target > (int64_t)INT_MAX ||
+      target > (int64_t)LONG_MAX)
+    return -1;
+  pos = (long)target;
+#else
   switch (whence) {
   case FILE_BEGIN:
     pos += m_start;
@@ -72,13 +99,24 @@ int CAEDataStream::Seek(long pos, int whence) {
     whence = FILE_BEGIN;
     break;
   }
+#endif
 
 #if defined(PLATFORM_3DS) && defined(__3DS__)
   PortAudioStreamReadScope audioReadScope;
 #endif
-  m_cur = SetFilePointer(m_File, pos, nullptr, whence);
+  DWORD nextCur = SetFilePointer(m_File, pos, nullptr, whence);
+  if (nextCur == INVALID_FILE_SIZE)
+    return -1;
+#ifdef PLATFORM_3DS
+  if (nextCur < m_start)
+    return -1;
+  const uint64_t rel = (uint64_t)nextCur - (uint64_t)m_start;
+  if (rel > (uint64_t)INT_MAX)
+    return -1;
+#endif
+  m_cur = nextCur;
 
-  return m_cur - m_start;
+  return (int)(m_cur - m_start);
 }
 
 void CAEDataStream::Close() {
@@ -99,13 +137,19 @@ bool CAEDataStream::Initialise() {
                        OPEN_EXISTING, 0, nullptr);
 
   if (m_File != INVALID_HANDLE_VALUE) {
-    Seek(0, FILE_BEGIN);
-    ret = true;
-    m_bInitialised = true;
+    if (m_size == 0) {
+      DWORD fileSize = GetFileSize(m_File, nullptr);
+      if (fileSize != INVALID_FILE_SIZE)
+        m_size = fileSize;
+    }
+    if (Seek(0, FILE_BEGIN) >= 0) {
+      ret = true;
+      m_bInitialised = true;
+    } else {
+      CloseHandle(m_File);
+      m_File = INVALID_HANDLE_VALUE;
+    }
   }
-
-  if (m_size == 0)
-    m_size = GetFileSize(m_File, nullptr);
 
   return ret;
 }

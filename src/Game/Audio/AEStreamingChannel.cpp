@@ -76,6 +76,56 @@ static CRITICAL_SECTION PlayTimeLock;
 #define AE_STREAM_ACQUIRE()
 #endif
 
+#ifdef PLATFORM_3DS
+extern void PortAudioInvalidateChannelVolumeCache(UInt16 channelID);
+
+#ifdef __3DS__
+static LightLock s_streamStateLock;
+static volatile int s_streamStateLockReady = 0;
+
+static void EnsureStreamStateLock() {
+  if (__atomic_load_n(&s_streamStateLockReady, __ATOMIC_ACQUIRE) == 2)
+    return;
+  int expected = 0;
+  if (__atomic_compare_exchange_n(&s_streamStateLockReady, &expected, 1, false,
+                                  __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
+    LightLock_Init(&s_streamStateLock);
+    __atomic_store_n(&s_streamStateLockReady, 2, __ATOMIC_RELEASE);
+    return;
+  }
+  while (__atomic_load_n(&s_streamStateLockReady, __ATOMIC_ACQUIRE) != 2)
+    svcSleepThread(1000000LL);
+}
+#endif
+
+void PortAudioLockStreamingChannelState() {
+#ifdef __3DS__
+  EnsureStreamStateLock();
+  LightLock_Lock(&s_streamStateLock);
+#endif
+}
+
+void PortAudioUnlockStreamingChannelState() {
+#ifdef __3DS__
+  LightLock_Unlock(&s_streamStateLock);
+#endif
+}
+
+static inline DWORD LoadBufferStatus(const DWORD *status) {
+  return __atomic_load_n(status, __ATOMIC_ACQUIRE);
+}
+
+static inline void StoreBufferStatus(DWORD *status, DWORD value) {
+  __atomic_store_n(status, value, __ATOMIC_RELEASE);
+}
+#else
+static inline DWORD LoadBufferStatus(const DWORD *status) { return *status; }
+
+static inline void StoreBufferStatus(DWORD *status, DWORD value) {
+  *status = value;
+}
+#endif
+
 static UInt16 ClampFrequency(float frequency) {
   if (!(frequency >= 1.0f))
     return 1u;
@@ -223,13 +273,13 @@ bool CAEStreamingChannel::IsPausedDuringSwitchLocked() const {
 
 void CAEStreamingChannel::LockState() {
 #if defined(PLATFORM_3DS) && defined(__3DS__)
-  LightLock_Lock(&m_stateLock);
+  PortAudioLockStreamingChannelState();
 #endif
 }
 
 void CAEStreamingChannel::UnlockState() {
 #if defined(PLATFORM_3DS) && defined(__3DS__)
-  LightLock_Unlock(&m_stateLock);
+  PortAudioUnlockStreamingChannelState();
 #endif
 }
 
@@ -425,6 +475,9 @@ void CAEStreamingChannel::Stop(bool bUpdateState) {
     if (!AESmoothFadeThread.RequestFade(m_pDirectSoundBuffer, AE_VOLUME_SILENT,
                                         STREAM_FADE_TIME, true))
       m_pDirectSoundBuffer->Stop();
+#ifdef PLATFORM_3DS
+    PortAudioInvalidateChannelVolumeCache(m_channelID);
+#endif
   }
 
   if (bUpdateState) {
@@ -457,7 +510,7 @@ bool CAEStreamingChannel::InitialiseEQLocked() {
   effects[1].guidDSFXClass = GUID_DSFX_STANDARD_PARAMEQ;
 
   UpdateStatus();
-  if (m_dwBufferStatus & DSBSTATUS_PLAYING) {
+  if (LoadBufferStatus(&m_dwBufferStatus) & DSBSTATUS_PLAYING) {
     m_pDirectSoundBuffer->Stop();
     bWasPlaying = true;
   }
@@ -510,7 +563,7 @@ void CAEStreamingChannel::RemoveEQLocked() {
   }
 
   UpdateStatus();
-  if (m_dwBufferStatus & DSBSTATUS_PLAYING) {
+  if (LoadBufferStatus(&m_dwBufferStatus) & DSBSTATUS_PLAYING) {
     m_pDirectSoundBuffer->Stop();
     bWasPlaying = true;
   }
@@ -610,7 +663,7 @@ int CAEStreamingChannel::PrepareStreamInternal(CAEStreamingDecoder *stream,
   if (bNeedStop) {
     AESmoothFadeThread.CancelFade(m_pDirectSoundBuffer);
     m_pDirectSoundBuffer->Stop();
-    m_dwBufferStatus = 0;
+    StoreBufferStatus(&m_dwBufferStatus, 0);
     m_trackStatus = STREAM_STATUS_STOPPED;
     ClearPendingStartLocked();
   }
@@ -698,7 +751,7 @@ int CAEStreamingChannel::PrepareStreamInternal(CAEStreamingDecoder *stream,
     if (lockFailed) {
       if (m_trackStatus != STREAM_STATUS_STOPPING)
         m_trackStatus = STREAM_STATUS_STOPPED;
-      m_dwBufferStatus = 0;
+      StoreBufferStatus(&m_dwBufferStatus, 0);
       UnlockState();
       return 0;
     }
@@ -712,8 +765,10 @@ int CAEStreamingChannel::PrepareStreamInternal(CAEStreamingDecoder *stream,
           m_bLoopTrack = false;
           AESmoothFadeThread.CancelFade(m_pDirectSoundBuffer);
           m_pDirectSoundBuffer->SetVolume((LONG)(m_fVol * 100.0f));
+          PortAudioInvalidateChannelVolumeCache(m_channelID);
           m_pDirectSoundBuffer->Play(0, 0, DSBPLAY_LOOPING);
-          m_dwBufferStatus = DSBSTATUS_PLAYING | DSBSTATUS_LOOPING;
+          StoreBufferStatus(&m_dwBufferStatus,
+                            DSBSTATUS_PLAYING | DSBSTATUS_LOOPING);
         }
       } else {
         m_trackStatus = STREAM_STATUS_PAUSED;
@@ -762,7 +817,7 @@ int CAEStreamingChannel::PublishPreparedStream(
   // buffer.
   AESmoothFadeThread.CancelFade(m_pDirectSoundBuffer);
   m_pDirectSoundBuffer->Stop();
-  m_dwBufferStatus = 0;
+  StoreBufferStatus(&m_dwBufferStatus, 0);
   if (bNeedStop) {
     m_trackStatus = STREAM_STATUS_STOPPED;
     ClearPendingStartLocked();
@@ -855,8 +910,11 @@ void CAEStreamingChannel::Play(Int16 StartOffsetMs, Int8 SoundFlags,
 
     AESmoothFadeThread.CancelFade(m_pDirectSoundBuffer);
     m_pDirectSoundBuffer->SetVolume((LONG)(m_fVol * 100.0f));
+#ifdef PLATFORM_3DS
+    PortAudioInvalidateChannelVolumeCache(m_channelID);
+#endif
     m_pDirectSoundBuffer->Play(0, 0, DSBPLAY_LOOPING);
-    m_dwBufferStatus = DSBSTATUS_PLAYING | DSBSTATUS_LOOPING;
+    StoreBufferStatus(&m_dwBufferStatus, DSBSTATUS_PLAYING | DSBSTATUS_LOOPING);
   }
   UnlockState();
 }
@@ -1019,7 +1077,10 @@ void CAEStreamingChannel::SetFrequencyScalingFactor(float fScalingFactor) {
         AESmoothFadeThread.CancelFade(m_pDirectSoundBuffer);
         m_pDirectSoundBuffer->Stop();
       }
-      m_dwBufferStatus = 0;
+#ifdef PLATFORM_3DS
+      PortAudioInvalidateChannelVolumeCache(m_channelID);
+#endif
+      StoreBufferStatus(&m_dwBufferStatus, 0);
       m_trackStatus = STREAM_STATUS_PAUSED;
 #ifdef PLATFORM_3DS
       m_bPendingUnpause = false;
@@ -1051,11 +1112,15 @@ void CAEStreamingChannel::SetFrequencyScalingFactor(float fScalingFactor) {
           AESmoothFadeThread.CancelFade(m_pDirectSoundBuffer);
           m_pDirectSoundBuffer->SetVolume(DSBVOLUME_MIN);
           m_pDirectSoundBuffer->Play(0, 0, m_bLooping ? DSBPLAY_LOOPING : 0);
-          m_dwBufferStatus =
-              DSBSTATUS_PLAYING | (m_bLooping ? DSBSTATUS_LOOPING : 0);
+          StoreBufferStatus(&m_dwBufferStatus,
+                            DSBSTATUS_PLAYING |
+                                (m_bLooping ? DSBSTATUS_LOOPING : 0));
           if (!AESmoothFadeThread.RequestFade(m_pDirectSoundBuffer, m_fVol,
                                               STREAM_FADE_TIME, false))
             m_pDirectSoundBuffer->SetVolume((LONG)(m_fVol * 100.0f));
+#ifdef PLATFORM_3DS
+          PortAudioInvalidateChannelVolumeCache(m_channelID);
+#endif
         }
         m_trackStatus = STREAM_STATUS_STARTING;
       }
@@ -1077,7 +1142,10 @@ void CAEStreamingChannel::Pause() {
       AESmoothFadeThread.CancelFade(m_pDirectSoundBuffer);
       m_pDirectSoundBuffer->Stop();
     }
-    m_dwBufferStatus = 0;
+#ifdef PLATFORM_3DS
+    PortAudioInvalidateChannelVolumeCache(m_channelID);
+#endif
+    StoreBufferStatus(&m_dwBufferStatus, 0);
     m_trackStatus = STREAM_STATUS_PAUSED;
 #ifdef PLATFORM_3DS
     m_bPendingUnpause = false;
@@ -1099,7 +1167,8 @@ void CAEStreamingChannel::Service() {
   LockState();
   UpdateStatus();
 
-  if (m_dwBufferStatus & DSBSTATUS_PLAYING) {
+  const DWORD bufferStatus = LoadBufferStatus(&m_dwBufferStatus);
+  if (bufferStatus & DSBSTATUS_PLAYING) {
     if (m_trackStatus == STREAM_STATUS_STARTING) {
       m_trackStatus = STREAM_STATUS_PLAYING;
 #ifdef PLATFORM_3DS
@@ -1121,7 +1190,7 @@ void CAEStreamingChannel::Service() {
   } else if (m_trackStatus == STREAM_STATUS_STOPPING)
     m_trackStatus = STREAM_STATUS_STOPPED;
 
-  if (m_trackStatus == STREAM_STATUS_PLAYING && !m_dwBufferStatus)
+  if (m_trackStatus == STREAM_STATUS_PLAYING && !bufferStatus)
     m_trackStatus = STREAM_STATUS_PAUSED;
 
   if (m_trackStatus != STREAM_STATUS_PLAYING &&
@@ -1176,7 +1245,7 @@ void CAEStreamingChannel::Service() {
       m_bNeedSwitch = false;
       if (!tempStream) {
         m_trackStatus = STREAM_STATUS_STOPPED;
-        m_dwBufferStatus = 0;
+        StoreBufferStatus(&m_dwBufferStatus, 0);
         ClearPendingStartLocked();
         AESmoothFadeThread.CancelFade(m_pDirectSoundBuffer);
         m_pDirectSoundBuffer->Stop();
@@ -1207,7 +1276,7 @@ void CAEStreamingChannel::Service() {
       // as Play and SetReady stop a stopping buffer
       AESmoothFadeThread.CancelFade(m_pDirectSoundBuffer);
       m_pDirectSoundBuffer->Stop();
-      m_dwBufferStatus = 0;
+      StoreBufferStatus(&m_dwBufferStatus, 0);
       UnlockState();
 #ifdef PLATFORM_3DS
       if (PrepareStreamInternal(tempStream, 0, false, true) != 0) {
@@ -1216,7 +1285,7 @@ void CAEStreamingChannel::Service() {
         ClearPendingStartLocked();
         if (m_trackStatus != STREAM_STATUS_STOPPING)
           m_trackStatus = STREAM_STATUS_STOPPED;
-        m_dwBufferStatus = 0;
+        StoreBufferStatus(&m_dwBufferStatus, 0);
         UnlockState();
       }
 #else
@@ -1228,7 +1297,7 @@ void CAEStreamingChannel::Service() {
         LockState();
         if (m_trackStatus != STREAM_STATUS_STOPPING)
           m_trackStatus = STREAM_STATUS_STOPPED;
-        m_dwBufferStatus = 0;
+        StoreBufferStatus(&m_dwBufferStatus, 0);
         UnlockState();
       }
 #endif
@@ -1274,7 +1343,7 @@ void CAEStreamingChannel::Service() {
     unsigned long long refillUs = PortAudioStatsElapsedUs(refillStart);
     PortAudioStatsStreamRefill(refillUs, read, STREAM_SLOT_SIZE);
     DWORD afterPos = 0;
-    if ((m_dwBufferStatus & DSBSTATUS_PLAYING) &&
+    if ((LoadBufferStatus(&m_dwBufferStatus) & DSBSTATUS_PLAYING) &&
         m_pDirectSoundBuffer->GetCurrentPosition(&afterPos, NULL) >= 0) {
       UInt8 afterSlot = (UInt8)(afterPos / STREAM_SLOT_SIZE);
       unsigned long long slotUs =

@@ -11,6 +11,8 @@ IMG_SECTOR = 2048
 IMG_MAGIC = b"VER2"
 IMG_ENTRY = struct.Struct("<IHH24s")
 DIRECTORY_FLAG = 2
+MULTI_EXTENT_FLAG = 0x80
+MAX_DIR_DEPTH = 64
 PAK_FILE_RECORD_SIZE = 52
 STRM_PAK_RECORD_SIZE = 16
 
@@ -90,6 +92,19 @@ class DiscError(Exception):
     """The image or an archive in it does not have the expected structure."""
 
 
+def resolve_output_path(output_root, rel_path):
+    """Resolve rel_path under output_root and reject paths escaping the root."""
+    root = Path(output_root).resolve()
+    target = (root / rel_path).resolve()
+    try:
+        rel = target.relative_to(root)
+    except ValueError:
+        raise DiscError(f"output path escapes destination directory: {rel_path!r}") from None
+    if not rel.parts:
+        raise DiscError(f"output path points to destination root: {rel_path!r}")
+    return target
+
+
 @dataclass(frozen=True)
 class DiscInfo:
     """Identification details parsed from a PlayStation 2 disc image."""
@@ -117,9 +132,24 @@ class DiscImage:
                 raise DiscError(f"{path} is not an ISO 9660 image")
             volume_sectors = struct.unpack_from("<I", volume, 80)[0]
             self.volume_size = volume_sectors * DISC_SECTOR
+            root_len = volume[156]
+            root_flags = volume[156 + 25]
+            root_sector, root_size = struct.unpack_from("<I4xI", volume, 156 + 2)
+            if root_len < 34 or 156 + root_len > DISC_SECTOR:
+                raise DiscError(
+                    f"corrupt primary volume descriptor: invalid root record length {root_len}"
+                )
+            if not (root_flags & DIRECTORY_FLAG):
+                raise DiscError("corrupt primary volume descriptor: root entry is not a directory")
+            if root_flags & MULTI_EXTENT_FLAG:
+                raise DiscError("unsupported multi-extent root directory")
+            if root_sector < 17:
+                raise DiscError(
+                    f"corrupt primary volume descriptor: root directory sector {root_sector} < 17"
+                )
             self.files = {}
-            self._walk(*struct.unpack_from("<I4xI", volume, 156 + 2), "", set())
-        except Exception:
+            self._walk(root_sector, root_size, "", set(), set(), 0)
+        except BaseException:
             self.file.close()
             raise
 
@@ -129,13 +159,24 @@ class DiscImage:
     def __exit__(self, exc_type, exc, tb):
         self.close()
 
-    def _walk(self, sector, size, prefix, visited=None):
+    def _walk(self, sector, size, prefix, visited=None, seen_paths=None, depth=0):
         if visited is None:
             visited = set()
+        if seen_paths is None:
+            seen_paths = set()
         label = prefix.rstrip("/") or "/"
-        if sector in visited:
-            raise DiscError(f"corrupt directory tree: cycle at directory {label} (sector {sector})")
-        visited.add(sector)
+        if depth > MAX_DIR_DEPTH:
+            raise DiscError(f"corrupt directory tree: recursion depth exceeds {MAX_DIR_DEPTH} at {label}")
+        if sector < 17:
+            raise DiscError(f"corrupt directory tree: directory {label} at invalid sector {sector}")
+        sector_count = max(1, (size + DISC_SECTOR - 1) // DISC_SECTOR)
+        extent = range(sector, sector + sector_count)
+        for sec in extent:
+            if sec in visited:
+                raise DiscError(
+                    f"corrupt directory tree: cycle or overlap at directory {label} (sector {sec})"
+                )
+        visited.update(extent)
         start_offset = sector * DISC_SECTOR
         if start_offset + size > self.size:
             raise DiscError(
@@ -163,12 +204,34 @@ class DiscImage:
                 raise DiscError(
                     f"corrupt directory {label}: name length {name_len} exceeds record length {length}"
                 )
+            flags = data[offset + 25]
+            if flags & MULTI_EXTENT_FLAG:
+                raise DiscError(f"unsupported multi-extent record in directory {label} at offset {offset}")
             start, bytes_ = struct.unpack_from("<I4xI", data, offset + 2)
             name = data[offset + 33 : offset + 33 + name_len]
             if name not in (b"\0", b"\1"):
-                path = prefix + name.decode("latin1").split(";")[0].rstrip(".").upper()
-                if data[offset + 25] & DIRECTORY_FLAG:
-                    self._walk(start, bytes_, path + "/", visited)
+                raw_name = name.decode("latin1")
+                if any(ord(ch) < 32 for ch in raw_name):
+                    raise DiscError(
+                        f"corrupt directory {label}: control character in entry name {raw_name!r}"
+                    )
+                base_name = raw_name.split(";", 1)[0]
+                segment = base_name.rstrip(".").upper()
+                if (
+                    not segment
+                    or segment in (".", "..")
+                    or base_name in (".", "..")
+                    or any(ch in segment for ch in ("/", "\\", ":"))
+                ):
+                    raise DiscError(
+                        f"corrupt directory {label}: invalid entry name {raw_name!r}"
+                    )
+                path = prefix + segment
+                if path in seen_paths:
+                    raise DiscError(f"corrupt directory {label}: duplicate path {path}")
+                seen_paths.add(path)
+                if flags & DIRECTORY_FLAG:
+                    self._walk(start, bytes_, path + "/", visited, seen_paths, depth + 1)
                 else:
                     self.files[path] = (start * DISC_SECTOR, bytes_)
             offset += length
@@ -355,13 +418,26 @@ def validate_disc(image, required_files=None, required_alternatives=None):
 class Archive:
     """The entries of an IMG archive that starts at an offset of a file."""
 
-    def __init__(self, path, offset=0):
+    def __init__(self, path, offset=0, size=None):
         self.path = Path(path)
         self.size = self.path.stat().st_size
+        if offset < 0:
+            raise DiscError(f"negative archive offset {offset} for {path}")
+        if size is not None:
+            if size < 0:
+                raise DiscError(f"negative archive size {size} for {path}")
+            end = offset + size
+            if end > self.size:
+                raise DiscError(
+                    f"archive span [{offset}, {end}) exceeds file size {self.size} of {path}"
+                )
+            self.end = end
+        else:
+            self.end = self.size
         self.file = self.path.open("rb")
         try:
             self.offset = offset
-            if offset < 0 or offset + 8 > self.size:
+            if offset + 8 > self.end:
                 raise DiscError(f"truncated archive header at {offset} of {path}")
             self.file.seek(offset)
             header = self.file.read(8)
@@ -371,29 +447,44 @@ class Archive:
             if magic != IMG_MAGIC:
                 raise DiscError(f"no archive at {offset} of {path}")
             dir_bytes = count * IMG_ENTRY.size
-            if offset + 8 + dir_bytes > self.size:
+            if offset + 8 + dir_bytes > self.end:
                 raise DiscError(
                     f"truncated archive directory at {offset} of {path}: "
-                    f"requires {offset + 8 + dir_bytes} bytes, file is {self.size} bytes"
+                    f"requires {offset + 8 + dir_bytes} bytes, archive ends at {self.end} bytes"
                 )
             directory = self.file.read(dir_bytes)
             if len(directory) != dir_bytes:
                 raise DiscError(f"truncated archive directory at {offset} of {path}")
+            header_end = 8 + dir_bytes
             self.entries = []
-            for sector, sectors, _, name in IMG_ENTRY.iter_unpack(directory):
-                self.entries.append((name.split(b"\0")[0].decode("latin1"), sector, sectors))
-        except Exception:
+            for sector, streaming_size, real_size, name in IMG_ENTRY.iter_unpack(directory):
+                sectors = real_size or streaming_size
+                entry_name = name.split(b"\0", 1)[0].decode("latin1")
+                if sector * IMG_SECTOR < header_end:
+                    raise DiscError(
+                        f"archive entry {entry_name} at sector {sector} overlaps header/directory"
+                    )
+                self.entries.append((entry_name, sector, sectors))
+        except BaseException:
             self.file.close()
             raise
 
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc, tb):
+        self.close()
+
     def read(self, entry):
         name, sector, sectors = entry
+        if sector < 0 or sectors < 0:
+            raise DiscError(f"archive entry {name} has negative span ({sector}, {sectors})")
         expected = sectors * IMG_SECTOR
         start = self.offset + sector * IMG_SECTOR
-        if start + expected > self.size:
+        if start + expected > self.end:
             raise DiscError(
                 f"archive entry {name} is truncated: requires {start + expected} bytes, "
-                f"file is {self.size} bytes"
+                f"archive ends at {self.end} bytes"
             )
         self.file.seek(start)
         data = self.file.read(expected)
@@ -411,33 +502,80 @@ class ArchiveWriter:
     """Writes an IMG archive entry by entry, in the order the entries are given."""
 
     def __init__(self, path, count):
-        self.file = Path(path).open("wb")
+        if count < 0:
+            raise DiscError(f"negative archive entry count {count}")
+        self.path = Path(path)
+        self._closed = False
+        self.file = self.path.open("wb")
         try:
             self.count = count
             self.directory = []
             self.sector = (8 + count * IMG_ENTRY.size + IMG_SECTOR - 1) // IMG_SECTOR
             self.file.write(bytes(self.sector * IMG_SECTOR))
-        except Exception:
+        except BaseException:
+            self._closed = True
             self.file.close()
+            self.path.unlink(missing_ok=True)
             raise
 
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc, tb):
+        if exc_type is not None:
+            self.abort()
+        else:
+            self.close()
+
+    def abort(self):
+        """Close the handle and remove the incomplete archive file."""
+        if not self._closed:
+            self._closed = True
+            self.file.close()
+            self.path.unlink(missing_ok=True)
+
     def add(self, name, data):
+        if "\0" in name:
+            raise DiscError(f"{name!r} contains a NUL byte")
+        try:
+            encoded = name.encode("latin1")
+        except UnicodeEncodeError:
+            raise DiscError(f"{name!r} cannot be encoded in Latin-1 for an archive entry") from None
+        if not encoded or len(encoded) > 23:
+            raise DiscError(f"{name} is too long for an archive entry")
+        if self._closed or self.file.closed:
+            raise DiscError("archive writer is already closed")
+        if len(self.directory) >= self.count:
+            raise DiscError(f"cannot add {name}: archive already has {self.count} entries")
         sectors = (len(data) + IMG_SECTOR - 1) // IMG_SECTOR
         if sectors > 0xFFFF:
             raise DiscError(f"{name} is too large for an archive entry")
-        encoded = name.encode("latin1")
-        if len(encoded) > 23:
-            raise DiscError(f"{name} is too long for an archive entry")
-        self.directory.append(IMG_ENTRY.pack(self.sector, sectors, 0, encoded))
-        self.file.write(data)
-        self.file.write(bytes(sectors * IMG_SECTOR - len(data)))
-        self.sector += sectors
+        if self.sector > 0xFFFFFFFF or self.sector + sectors > 0xFFFFFFFF:
+            raise DiscError(f"{name} exceeds 32-bit archive sector limit")
+        try:
+            self.directory.append(IMG_ENTRY.pack(self.sector, sectors, 0, encoded))
+            self.file.write(data)
+            self.file.write(bytes(sectors * IMG_SECTOR - len(data)))
+            self.sector += sectors
+        except BaseException:
+            self.abort()
+            raise
 
     def close(self):
+        if self._closed:
+            return
+        self._closed = True
+        failed = False
         try:
             if len(self.directory) != self.count:
+                failed = True
                 raise DiscError(f"{len(self.directory)} entries written, {self.count} announced")
             self.file.seek(0)
             self.file.write(struct.pack("<4sI", IMG_MAGIC, self.count) + b"".join(self.directory))
+        except BaseException:
+            failed = True
+            raise
         finally:
             self.file.close()
+            if failed:
+                self.path.unlink(missing_ok=True)

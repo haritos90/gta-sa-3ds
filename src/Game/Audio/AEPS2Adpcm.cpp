@@ -40,7 +40,42 @@ int32_t s_scriptNullBank = -1;
 int32_t s_scannerBankBase = -1;
 uint32_t s_removedCtxCount = 0u;
 int16_t s_removedCtxIds[PS2A_MAX_REMOVED_CTX];
+static const uint32_t kPS2AudioValidFlags =
+    PS2A_FLAG_SFX_ADPCM | PS2A_FLAG_STREAMS_ADPCM;
+static const int32_t kPS2MaxBankId = 32767;
+static const int32_t kPS2ScannerBankSpan = 5;
+static const int16_t kPS2MaxSoundId = 400;
+
 bool s_active = false;
+
+inline bool LoadActive() {
+#if defined(__GNUC__) || defined(__clang__)
+  return __atomic_load_n(&s_active, __ATOMIC_ACQUIRE);
+#else
+  return s_active;
+#endif
+}
+
+inline void StoreActive(bool active) {
+#if defined(__GNUC__) || defined(__clang__)
+  __atomic_store_n(&s_active, active, __ATOMIC_RELEASE);
+#else
+  s_active = active;
+#endif
+}
+
+inline bool IsSpuTerminatorBlock(const uint8_t block[16]) {
+  if (block[0] != 0x00u || block[1] != 0x07u)
+    return false;
+  const uint8_t fill = block[2];
+  if (fill != 0x77u && fill != 0x00u)
+    return false;
+  for (int i = 3; i < 16; i++) {
+    if (block[i] != fill)
+      return false;
+  }
+  return true;
+}
 
 struct PS2AudioCleanupGuard {
   ~PS2AudioCleanupGuard() { AEPS2AudioShutdown(); }
@@ -93,7 +128,8 @@ inline int16_t TranslateRawContext(int16_t ctx, const int16_t *removedIds,
 } // namespace
 
 void AEPS2AudioShutdown() {
-  delete s_tables;
+  StoreActive(false);
+  PS2AudioTables *tables = s_tables;
   s_tables = nullptr;
   s_flags = 0u;
   s_scriptNullBank = -1;
@@ -101,7 +137,7 @@ void AEPS2AudioShutdown() {
   s_removedCtxCount = 0u;
   for (uint32_t i = 0u; i < PS2A_MAX_REMOVED_CTX; i++)
     s_removedCtxIds[i] = -1;
-  s_active = false;
+  delete tables;
 }
 
 bool AEPS2AudioLoadFromMemory(const uint8_t *data, size_t size) {
@@ -125,7 +161,12 @@ bool AEPS2AudioLoadFromMemory(const uint8_t *data, size_t size) {
 
   if (version != kPS2AudioVersion || reserved != 0u)
     return false;
-  if (scriptNullBank < 0 || scannerBankBase < 0)
+  if ((flags & ~kPS2AudioValidFlags) != 0u)
+    return false;
+  if (scriptNullBank < 0 || scriptNullBank > kPS2MaxBankId)
+    return false;
+  if (scannerBankBase < 0 ||
+      scannerBankBase > kPS2MaxBankId - kPS2ScannerBankSpan)
     return false;
   if (removedCtxCount > PS2A_MAX_REMOVED_CTX)
     return false;
@@ -160,12 +201,16 @@ bool AEPS2AudioLoadFromMemory(const uint8_t *data, size_t size) {
     if (i > 0u && removedIds[i] <= removedIds[i - 1u])
       return false;
   }
+  for (uint32_t i = removedCtxCount; i < PS2A_MAX_REMOVED_CTX; i++) {
+    if (removedIds[i] != -1)
+      return false;
+  }
 
   int32_t scriptBanks[PS2A_SCRIPT_BANKS_COUNT];
   for (uint32_t i = 0u; i < PS2A_SCRIPT_BANKS_COUNT; i++) {
     scriptBanks[i] = ReadI32LE(data + off);
     off += sizeof(int32_t);
-    if (scriptBanks[i] < -1)
+    if (scriptBanks[i] < -1 || scriptBanks[i] > kPS2MaxBankId)
       return false;
   }
 
@@ -177,13 +222,26 @@ bool AEPS2AudioLoadFromMemory(const uint8_t *data, size_t size) {
   memcpy(tables->genSpeechLookup, data + off, genBytes);
   off += genBytes;
 
+  // Unused generic speech slots use FirstID == 255 and ignore LastID.
+  for (uint32_t r = 0u; r < PS2A_GEN_ROWS; r++) {
+    for (uint32_t v = 0u; v < PS2A_GEN_VOICES; v++) {
+      const uint8_t first = tables->genSpeechLookup[r][v][0];
+      const uint8_t last = tables->genSpeechLookup[r][v][1];
+      if (!(first == 255u || (first < 255u && last < 255u && first <= last))) {
+        delete tables;
+        return false;
+      }
+    }
+  }
+
   for (uint32_t r = 0u; r < PS2A_PLY_MAX_ROWS; r++) {
     for (uint32_t v = 0u; v < PS2A_PLY_VOICES; v++) {
       if (r < plyRows) {
         const int16_t first = ReadI16LE(data + off);
         const int16_t last = ReadI16LE(data + off + 2);
         off += 4u;
-        if (!((first == -1 && last == -1) || (first >= 0 && first <= last))) {
+        if (!((first == -1 && last == -1) ||
+              (first >= 0 && first <= last && last < kPS2MaxSoundId))) {
           delete tables;
           return false;
         }
@@ -202,7 +260,8 @@ bool AEPS2AudioLoadFromMemory(const uint8_t *data, size_t size) {
         const int16_t first = ReadI16LE(data + off);
         const int16_t last = ReadI16LE(data + off + 2);
         off += 4u;
-        if (!((first == -1 && last == -1) || (first >= 0 && first <= last))) {
+        if (!((first == -1 && last == -1) ||
+              (first >= 0 && first <= last && last < kPS2MaxSoundId))) {
           delete tables;
           return false;
         }
@@ -264,6 +323,12 @@ bool AEPS2AudioLoadFromMemory(const uint8_t *data, size_t size) {
           return false;
         }
       }
+      if (tables->speechContextLookup[dstRow][6] < 0 ||
+          (tables->speechContextLookup[dstRow][7] != 0 &&
+           tables->speechContextLookup[dstRow][7] != 1)) {
+        delete tables;
+        return false;
+      }
       srcRow++;
     }
   }
@@ -275,7 +340,7 @@ bool AEPS2AudioLoadFromMemory(const uint8_t *data, size_t size) {
   s_removedCtxCount = removedCtxCount;
   for (uint32_t i = 0u; i < PS2A_MAX_REMOVED_CTX; i++)
     s_removedCtxIds[i] = i < removedCtxCount ? removedIds[i] : -1;
-  s_active = true;
+  StoreActive(true);
   return true;
 }
 
@@ -327,50 +392,51 @@ bool AEPS2AudioLoad(const char *path) {
   return ok;
 }
 
-bool AEPS2AudioActive() { return s_active; }
+bool AEPS2AudioActive() { return LoadActive(); }
 
 bool AEPS2AudioUsesAdpcmSfx() {
-  return s_active && ((s_flags & PS2A_FLAG_SFX_ADPCM) != 0u);
+  return LoadActive() && ((s_flags & PS2A_FLAG_SFX_ADPCM) != 0u);
 }
 
 bool AEPS2AudioUsesAdpcmStreams() {
-  return s_active && ((s_flags & PS2A_FLAG_STREAMS_ADPCM) != 0u);
+  return LoadActive() && ((s_flags & PS2A_FLAG_STREAMS_ADPCM) != 0u);
 }
 
 const int32_t *AEPS2ScriptBanksLookup() {
-  return s_active && s_tables ? s_tables->scriptBanksLookup : nullptr;
+  return LoadActive() && s_tables ? s_tables->scriptBanksLookup : nullptr;
 }
 
-int32_t AEPS2ScriptNullBank() { return s_active ? s_scriptNullBank : -1; }
+int32_t AEPS2ScriptNullBank() { return LoadActive() ? s_scriptNullBank : -1; }
 
-int32_t AEPS2ScannerBankBase() { return s_active ? s_scannerBankBase : -1; }
+int32_t AEPS2ScannerBankBase() { return LoadActive() ? s_scannerBankBase : -1; }
 
 const uint8_t (*AEPS2GenSpeechLookup())[PS2A_GEN_VOICES][2] {
-  return s_active && s_tables ? s_tables->genSpeechLookup : nullptr;
+  return LoadActive() && s_tables ? s_tables->genSpeechLookup : nullptr;
 }
 
 const int16_t (*AEPS2PlySpeechLookup())[PS2A_PLY_VOICES][2] {
-  return s_active && s_tables ? s_tables->plySpeechLookup : nullptr;
+  return LoadActive() && s_tables ? s_tables->plySpeechLookup : nullptr;
 }
 
 const int16_t (*AEPS2GfdSpeechLookup())[PS2A_GFD_VOICES][2] {
-  return s_active && s_tables ? s_tables->gfdSpeechLookup : nullptr;
+  return LoadActive() && s_tables ? s_tables->gfdSpeechLookup : nullptr;
 }
 
 const int16_t (*AEPS2SpeechContextLookup())[PS2A_CTX_COLS] {
-  return s_active && s_tables ? s_tables->speechContextLookup : nullptr;
+  return LoadActive() && s_tables ? s_tables->speechContextLookup : nullptr;
 }
 
-int16_t AEPS2TranslateScriptSpeechContext(int16_t ctx) {
-  if (!s_active || ctx < 0)
+int32_t AEPS2TranslateScriptSpeechContext(int32_t ctx) {
+  if (!LoadActive() || ctx <= 0 || ctx >= (int32_t)CONTEXT_GLOBAL_END)
     return ctx;
-  return TranslateRawContext(ctx, s_removedCtxIds, s_removedCtxCount);
+  return (int32_t)TranslateRawContext((int16_t)ctx, s_removedCtxIds,
+                                      s_removedCtxCount);
 }
 
 void AEPS2DecodeAdpcmBlock(const uint8_t block[16], int16_t out[28],
                            int32_t &s1, int32_t &s2) {
   // Sony SPU2 terminator blocks mute the voice and reset predictor state to silence.
-  if (block[1] == 0x07u) {
+  if (IsSpuTerminatorBlock(block)) {
     memset(out, 0, 28u * sizeof(int16_t));
     s1 = 0;
     s2 = 0;
@@ -386,8 +452,8 @@ void AEPS2DecodeAdpcmBlock(const uint8_t block[16], int16_t out[28],
 
   const int32_t f0 = kSpuFilter0[filter];
   const int32_t f1 = kSpuFilter1[filter];
-  int32_t p1 = s1;
-  int32_t p2 = s2;
+  int32_t p1 = (int32_t)ClampS16(s1);
+  int32_t p2 = (int32_t)ClampS16(s2);
 
   for (int k = 0; k < 14; k++) {
     const uint8_t packed = block[2 + k];
@@ -424,7 +490,7 @@ size_t AEPS2DecodeAdpcmMono(const uint8_t *src, size_t srcBytes, int16_t *dst,
   size_t written = 0u;
   bool ended = false;
 
-  while (blocks > 0u && written + 28u <= dstSamples) {
+  while (blocks > 0u && dstSamples >= 28u && written <= dstSamples - 28u) {
     const uint8_t flags = src[1];
     AEPS2DecodeAdpcmBlock(src, dst + written, p1, p2);
     src += 16u;
@@ -457,4 +523,19 @@ size_t AEPS2DecodeAdpcmMono(const uint8_t *src, size_t srcBytes, int16_t *dst,
 size_t AEPS2AdpcmToPcmBytes(size_t adpcmBytes) {
   const size_t blocks = adpcmBytes / 16u;
   return blocks <= SIZE_MAX / 56u ? blocks * 56u : 0u;
+}
+
+bool AEPS2StripSilentAdpcmLeadIn(const uint8_t **src, size_t *srcBytes,
+                                 int *loopStartOffset) {
+  if (!src || !*src || !srcBytes || !loopStartOffset)
+    return false;
+  if (*loopStartOffset != 16 || *srcBytes < 32u)
+    return false;
+  static const uint8_t kZeroBlock[16] = {};
+  if (memcmp(*src, kZeroBlock, sizeof(kZeroBlock)) != 0)
+    return false;
+  *src += 16u;
+  *srcBytes -= 16u;
+  *loopStartOffset = 0;
+  return true;
 }

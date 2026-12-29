@@ -78,6 +78,7 @@ int drawCount;
 std::string lastSubtitle;
 bool sdmcSpaceKnown;
 uint64_t sdmcFreeBytes;
+bool testTexCacheOff;
 bool suspended, exiting;
 std::vector<std::string> events;
 bool (*pump)();
@@ -263,7 +264,7 @@ void PortDiagMeasureBegin(const char *) {}
 void PortDiagEvent(const char *event, const char *detail) { events.push_back(std::string(event) + ": " + detail); }
 bool PortTestTexCacheRequested() { return false; }
 bool PortTestTexCacheCore1Requested() { return false; }
-bool PortTestTexCacheOffRequested() { return false; }
+bool PortTestTexCacheOffRequested() { return testTexCacheOff; }
 bool PortTestCore0Requested() { return false; }
 
 void PortProgressScreenBegin(bool) {}
@@ -1059,6 +1060,83 @@ void TestDataSetSubtitles()
     CHECK(Launch(NULL));
     CHECK(PortTexCacheDetectedDataSet() == PORT_TEXCACHE_DATASET_UNKNOWN);
     CHECK(lastSubtitle == PortLocGet("prog.tex.sub_game"));
+
+    // TARGET_FOREIGN cache preserves detected PS2 dataset across both usable and notice paths.
+    MakeEmptyGame();
+    WriteFile(ARCHIVE, BuildArchiveFromTxds(ps2Txds));
+    CHECK(Launch(NULL));
+    CHECK(PortTexCacheDetectedDataSet() == PORT_TEXCACHE_DATASET_PS2);
+    {
+        FILE *file = fopen(CACHE.c_str(), "rb");
+        CHECK(file != NULL);
+        Bytes cacheBytes;
+        for (int c; file && (c = fgetc(file)) != EOF;)
+            cacheBytes.push_back((uint8_t)c);
+        if (file)
+            fclose(file);
+        TexCache::PackHeader hdr;
+        CHECK(TexCache::ReadHeader(&cacheBytes[0], cacheBytes.size(), &hdr) == TexCache::OK);
+        hdr.generator = TexCache::GENERATOR_HOST;
+        TexCache::WriteHeader(hdr, &cacheBytes[0]);
+        WriteFile(CACHE, cacheBytes);
+
+        // Usable foreign cache with one missing loose TXD returns DONE silently while keeping PS2 detected.
+        WriteFile(GAME + "/models/extra.txd", BuildPalettisedTxd(16, 55, true));
+        CHECK(PortTexCachePlan() == PORT_TEXCACHE_DONE);
+        CHECK(PortTexCacheDetectedDataSet() == PORT_TEXCACHE_DATASET_PS2);
+
+        // Unusable foreign cache (truncated below slot table) requests UI notice while keeping PS2 detected.
+        Bytes brokenForeign(cacheBytes.begin(), cacheBytes.begin() + TexCache::HEADER_BYTES);
+        WriteFile(CACHE, brokenForeign);
+        events.clear();
+        CHECK(PortTexCachePlan() == PORT_TEXCACHE_NEEDS_UI);
+        CHECK(PortTexCacheDetectedDataSet() == PORT_TEXCACHE_DATASET_PS2);
+        CHECK(PortTexCacheRun());
+        CHECK(HasEvent("notice", PortLocGet("prog.tex.notice_title")));
+    }
+
+    // texcache-off skips cache creation yet probes gta3.img when !PortDataIsPs2() so PS2 VFX stays active.
+    MakeEmptyGame();
+    WriteFile(ARCHIVE, BuildArchiveFromTxds(ps2Txds));
+    testTexCacheOff = true;
+    CHECK(PortTexCachePlan() == PORT_TEXCACHE_DONE);
+    CHECK(!Exists(CACHE));
+    CHECK(PortTexCacheDetectedDataSet() == PORT_TEXCACHE_DATASET_PS2);
+
+    WriteFile(ARCHIVE, BuildArchive());
+    CHECK(PortTexCachePlan() == PORT_TEXCACHE_DONE);
+    CHECK(!Exists(CACHE));
+    CHECK(PortTexCacheDetectedDataSet() == PORT_TEXCACHE_DATASET_PC);
+#ifndef GTASA_3DS_SEPARATE_ROOT
+    PortDataSetActive(true);
+    CHECK(PortTexCachePlan() == PORT_TEXCACHE_DONE);
+    CHECK(PortTexCacheDetectedDataSet() == PORT_TEXCACHE_DATASET_UNKNOWN);
+    PortDataSetActive(false);
+#endif
+    testTexCacheOff = false;
+
+    // ERR_INCOMPLETE archive still reports PS2 dataset and leaves cache untouched.
+    MakeEmptyGame();
+    const Bytes ps2Archive = BuildArchiveFromTxds(ps2Txds);
+    const Bytes cutPs2(ps2Archive.begin(), ps2Archive.begin() + 3 * TexCache::SECTOR_BYTES);
+    WriteFile(ARCHIVE, cutPs2);
+    events.clear();
+    CHECK(PortTexCachePlan() == PORT_TEXCACHE_NEEDS_UI);
+    CHECK(PortTexCacheDetectedDataSet() == PORT_TEXCACHE_DATASET_PS2);
+    CHECK(PortTexCacheRun());
+    CHECK(HasEvent("notice", "models/gta3.img is incomplete. Copy it again."));
+    CHECK(!Exists(CACHE));
+
+    // Failed Plan() resets detectedDataSet to UNKNOWN rather than retaining a stale PS2 result.
+    WriteFile(ARCHIVE, ps2Archive);
+    readFaultCountdown = 2;
+    texCacheReadFault = FailReadOnce;
+    events.clear();
+    CHECK(PortTexCachePlan() == PORT_TEXCACHE_NEEDS_UI);
+    texCacheReadFault = NULL;
+    CHECK(PortTexCacheDetectedDataSet() == PORT_TEXCACHE_DATASET_UNKNOWN);
+    CHECK(PortTexCacheRun());
+    CHECK(HasEvent("notice", PortLocGet("prog.tex.plan_fail_title")));
 }
 
 }  // namespace

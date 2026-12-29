@@ -43,7 +43,8 @@ bool CAEPS2AdpcmDecoder::Initialise() {
   if (!m_pStream)
     return false;
 
-  m_pStream->Seek(0, FILE_BEGIN);
+  if (m_pStream->Seek(0, FILE_BEGIN) < 0)
+    return false;
   uint8_t header[kHeaderBytes];
   if (m_pStream->FillBuffer(header, sizeof(header)) != sizeof(header))
     return false;
@@ -72,7 +73,17 @@ bool CAEPS2AdpcmDecoder::Initialise() {
   const uint64_t totalUnits =
       (totalBlocks + blocksPerUnit - 1ULL) / blocksPerUnit;
   const uint64_t unitBytes = (uint64_t)chunkAdpcmBytes * (uint64_t)channels;
-  if (totalUnits > (kMaxSeekOffset - (uint64_t)kHeaderBytes) / unitBytes)
+  const uint64_t streamStart = (uint64_t)m_pStream->GetStart();
+  if (streamStart > kMaxSeekOffset ||
+      (uint64_t)kHeaderBytes > kMaxSeekOffset - streamStart)
+    return false;
+  const uint64_t maxPayloadBytes =
+      kMaxSeekOffset - streamStart - (uint64_t)kHeaderBytes;
+  if (totalUnits > maxPayloadBytes / unitBytes)
+    return false;
+  const uint64_t requiredBytes =
+      (uint64_t)kHeaderBytes + totalUnits * unitBytes;
+  if (requiredBytes > (uint64_t)m_pStream->GetSize())
     return false;
 
   m_sampleRate = sampleRate;
@@ -173,7 +184,14 @@ long CAEPS2AdpcmDecoder::FillBuffer(void *buf, unsigned long bytes) {
   if (!m_bInitialised || !buf || bytes < 4ul)
     return 0;
 
-  uint32_t wantFrames = (uint32_t)(bytes >> 2);
+  const uint64_t maxReturnFrames =
+      (uint64_t)(LONG_MAX / 4l) < (uint64_t)(UINT32_MAX / 4u)
+          ? (uint64_t)(LONG_MAX / 4l)
+          : (uint64_t)(UINT32_MAX / 4u);
+  uint64_t wantFrames64 = (uint64_t)(bytes >> 2);
+  if (wantFrames64 > maxReturnFrames)
+    wantFrames64 = maxReturnFrames;
+  uint32_t wantFrames = (uint32_t)wantFrames64;
   int16_t *out = (int16_t *)buf;
   uint32_t writtenFrames = 0u;
 
@@ -224,11 +242,19 @@ void CAEPS2AdpcmDecoder::SetCursor(unsigned long timeMs) {
   if (!m_bInitialised || !m_pStream)
     return;
 
-  uint64_t targetFrame64 =
-      ((uint64_t)timeMs * (uint64_t)m_sampleRate) / 1000ULL;
-  if (targetFrame64 > (uint64_t)m_totalFrames)
-    targetFrame64 = (uint64_t)m_totalFrames;
-  const uint32_t targetFrame = (uint32_t)targetFrame64;
+  uint32_t targetFrame = 0u;
+  if (timeMs > 1ul) {
+    if (m_sampleRate == 0u ||
+        (uint64_t)timeMs > UINT64_MAX / (uint64_t)m_sampleRate) {
+      targetFrame = m_totalFrames;
+    } else {
+      const uint64_t targetFrame64 =
+          ((uint64_t)timeMs * (uint64_t)m_sampleRate) / 1000ULL;
+      targetFrame = targetFrame64 > (uint64_t)m_totalFrames
+                        ? m_totalFrames
+                        : (uint32_t)targetFrame64;
+    }
+  }
 
   m_readBufPos = 0u;
   m_readBufLen = 0u;
@@ -256,7 +282,9 @@ void CAEPS2AdpcmDecoder::SetCursor(unsigned long timeMs) {
   const uint64_t byteOffset =
       (uint64_t)kHeaderBytes + (uint64_t)unitIndex * (uint64_t)unitBytes;
 
-  if (byteOffset > kMaxSeekOffset ||
+  const uint64_t streamStart = (uint64_t)m_pStream->GetStart();
+  if (streamStart > kMaxSeekOffset ||
+      byteOffset > kMaxSeekOffset - streamStart ||
       m_pStream->Seek((long)byteOffset, FILE_BEGIN) < 0) {
     m_currentFrame = m_totalFrames;
     m_nextDecodeFrame = m_totalFrames;

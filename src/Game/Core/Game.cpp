@@ -607,9 +607,15 @@ void CGame::InitialiseWhenRestarting() {
       CTimer::Initialise();
       FrontEndMenuManager.WantsToLoad = false;
 
+#ifdef PLATFORM_3DS
+      bMissionPackGame = 0;
+      TheText.Load(false);
+#endif
       ReInitGameObjectVariables();
       currLevel = LEVEL_GENERIC;
+#ifndef PLATFORM_3DS
       bMissionPackGame = 0;
+#endif
       CCollision::SortOutCollisionAfterLoad();
     }
   }

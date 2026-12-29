@@ -1,8 +1,11 @@
 #!/usr/bin/env python3
 
+import contextlib
+import io
 from pathlib import Path
 import struct
 import sys
+import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -378,9 +381,24 @@ class Ps2ScriptsSyntheticTest(unittest.TestCase):
                 engine=self.engine,
             )
 
-        # AND_OR mode above 7 is invalid for AND chains and must be rejected.
-        bad_mode_guard = (
+        # AND_OR mode 8 (9-condition AND chain) is valid per script.h ANDOR_ALL_MAX.
+        mode8_guard = (
             encode_op(n["COMMAND_AND_OR"], arg_i8(8))
+            + encode_op(n["COMMAND_IS_XBOX_VERSION"])
+            + encode_op(n["COMMAND_GOTO_IF_FALSE"], arg_i32(-15))
+            + encode_op(2639)
+            + encode_op(n["COMMAND_TERMINATE_THIS_SCRIPT"])
+        )
+        mode8_summary = scripts.verify_scripts(
+            build_main_scm(encode_op(n["COMMAND_WAIT"], arg_i8(0)), missions=[mode8_guard]),
+            [],
+            engine=self.engine,
+        )
+        self.assertEqual(len(mode8_summary["dead_xbox_guards"]), 1)
+
+        # AND_OR mode above 8 is invalid for AND chains and must be rejected.
+        bad_mode_guard = (
+            encode_op(n["COMMAND_AND_OR"], arg_i8(9))
             + encode_op(n["COMMAND_IS_XBOX_VERSION"])
             + encode_op(n["COMMAND_GOTO_IF_FALSE"], arg_i32(-15))
             + encode_op(2639)
@@ -571,6 +589,183 @@ class Ps2ScriptsSyntheticTest(unittest.TestCase):
         )
         with self.assertRaisesRegex(scripts.ScriptError, "NUM_USED_OBJECTS"):
             scripts.verify_scripts(too_many_objects, [], engine=self.engine)
+
+        # Exceed NUM_STREAMED_SCRIPTS (82).
+        too_many_streamed = build_main_scm(
+            tiny,
+            streamed=[(f"s{i}", tiny) for i in range(scripts.NUM_STREAMED_SCRIPTS + 1)],
+        )
+        with self.assertRaisesRegex(scripts.ScriptError, "NUM_STREAMED_SCRIPTS"):
+            scripts.verify_scripts(too_many_streamed, [], engine=self.engine)
+
+        # Duplicate streamed stems in MAIN.SCM and SCRIPT.IMG are rejected.
+        dup_main_streamed = build_main_scm(tiny, streamed=[("dup", tiny), ("DUP", tiny)])
+        with self.assertRaisesRegex(scripts.ScriptError, "duplicate streamed script"):
+            scripts.verify_scripts(dup_main_streamed, [("dup.scm", tiny)], engine=self.engine)
+
+        single_streamed = build_main_scm(tiny, streamed=[("demo", tiny)])
+        with self.assertRaisesRegex(scripts.ScriptError, "duplicate streamed script"):
+            scripts.verify_scripts(
+                single_streamed, [("demo.scm", tiny), ("DEMO.SCM", tiny)], engine=self.engine
+            )
+
+        # Zero-length declared streamed script is rejected.
+        zero_streamed = build_main_scm(tiny, streamed=[("empty", b"")])
+        with self.assertRaisesRegex(scripts.ScriptError, "out of range"):
+            scripts.verify_scripts(zero_streamed, [("empty.scm", b"")], engine=self.engine)
+
+        # Declared aaa.scm must be present in SCRIPT.IMG when seg5 is 8 bytes.
+        seg5 = b"\x08\xab\x00\x00\x38\x02\x00\x00"
+        with_aaa = build_main_scm(tiny, streamed=[("aaa", seg5), ("demo", tiny)], seg5=seg5)
+        with self.assertRaisesRegex(scripts.ScriptError, "missing streamed scripts.*aaa"):
+            scripts.verify_scripts(with_aaa, [("demo.scm", tiny)], engine=self.engine)
+
+    def test_cross_part_dead_xbox_proof_nonliteral_targets_and_parser_hardening(self):
+        n = self.engine.names
+
+        # Build a valid dead guard in mission 0; then have main jump directly into its dead block.
+        guarded_mission = (
+            encode_op(n["COMMAND_AND_OR"], arg_i8(0))
+            + encode_op(n["COMMAND_IS_XBOX_VERSION"])
+            + encode_op(n["COMMAND_GOTO_IF_FALSE"], arg_i32(-15))
+            + encode_op(2639)
+            + encode_op(n["COMMAND_TERMINATE_THIS_SCRIPT"])
+        )
+        # Compute exact file offset of mission 0's dead opcode 2639 (at +13 inside mission 0).
+        probe_main = encode_op(n["COMMAND_GOTO"], arg_i32(0))
+        probe_scm = build_main_scm(probe_main, missions=[guarded_mission])
+        probe_hdr = scripts.parse_main_header(probe_scm)
+        m0_start = probe_hdr["mission_offsets"][0]
+        dead_abs = m0_start + 13
+        guard_abs = m0_start + 4  # IS_XBOX_VERSION inside guard sequence
+
+        # Cross-part GOTO from main into mission 0 dead block must fail.
+        cross_dead_scm = build_main_scm(
+            encode_op(n["COMMAND_GOTO"], arg_i32(dead_abs)),
+            missions=[guarded_mission],
+        )
+        with self.assertRaisesRegex(scripts.ScriptError, "cross-part jump.*dead Xbox block"):
+            scripts.verify_scripts(cross_dead_scm, [], engine=self.engine)
+
+        # Cross-part LAUNCH_MISSION targeting inside mission 0 dead block must fail.
+        cross_launch_scm = build_main_scm(
+            encode_op(n["COMMAND_LAUNCH_MISSION"], arg_i32(dead_abs)),
+            missions=[guarded_mission],
+        )
+        with self.assertRaisesRegex(scripts.ScriptError, "cross-part jump.*dead Xbox block"):
+            scripts.verify_scripts(cross_launch_scm, [], engine=self.engine)
+
+        # Cross-part jump targeting IS_XBOX_VERSION inside guard sequence must fail.
+        cross_guard_scm = build_main_scm(
+            encode_op(n["COMMAND_GOTO"], arg_i32(guard_abs)),
+            missions=[guarded_mission],
+        )
+        with self.assertRaisesRegex(scripts.ScriptError, "cross-part jump.*guard sequence"):
+            scripts.verify_scripts(cross_guard_scm, [], engine=self.engine)
+
+        # COMMAND_LAUNCH_MISSION acts as a barrier breaking backward AND_OR scan.
+        launch_barrier = (
+            encode_op(n["COMMAND_AND_OR"], arg_i8(0))
+            + encode_op(n["COMMAND_LAUNCH_MISSION"], arg_i32(0))
+            + encode_op(n["COMMAND_IS_XBOX_VERSION"])
+            + encode_op(n["COMMAND_GOTO_IF_FALSE"], arg_i32(-22))
+            + encode_op(2639)
+            + encode_op(n["COMMAND_TERMINATE_THIS_SCRIPT"])
+        )
+        with self.assertRaisesRegex(scripts.ScriptError, "no governing COMMAND_AND_OR"):
+            scripts.verify_scripts(
+                build_main_scm(encode_op(n["COMMAND_WAIT"], arg_i8(0)), missions=[launch_barrier]),
+                [],
+                engine=self.engine,
+            )
+
+        # Non-literal jump target in a part containing a dead Xbox guard must fail closed.
+        nonlit_mission = (
+            encode_op(n["COMMAND_GOTO"], arg_local(0))
+            + encode_op(n["COMMAND_AND_OR"], arg_i8(0))
+            + encode_op(n["COMMAND_IS_XBOX_VERSION"])
+            + encode_op(n["COMMAND_GOTO_IF_FALSE"], arg_i32(-20))
+            + encode_op(2639)
+            + encode_op(n["COMMAND_TERMINATE_THIS_SCRIPT"])
+        )
+        with self.assertRaisesRegex(scripts.ScriptError, "non-literal jump target"):
+            scripts.verify_scripts(
+                build_main_scm(encode_op(n["COMMAND_WAIT"], arg_i8(0)), missions=[nonlit_mission]),
+                [],
+                engine=self.engine,
+            )
+
+        # COMMAND_SWITCH_START gates default target args[3] on args[2] != 0.
+        sw_no_default = scripts.Instruction(
+            0,
+            40,
+            n["COMMAND_SWITCH_START"],
+            0,
+            (
+                (4, b"\x00"),  # value
+                (4, b"\x01"),  # 1 case
+                (4, b"\x00"),  # has_default = 0
+                (1, struct.pack("<i", -99)),  # dummy default target (must be ignored)
+                (4, b"\x01"),
+                (1, struct.pack("<i", -20)),
+                *((4, b"\x00"), (1, struct.pack("<i", 0))) * 6,
+            ),
+        )
+        edges_no_def = scripts._collect_jump_targets([sw_no_default], 100, self.engine)
+        self.assertNotIn((0, 199), edges_no_def)
+        self.assertIn((0, 120), edges_no_def)
+
+        sw_with_default = scripts.Instruction(
+            0,
+            40,
+            n["COMMAND_SWITCH_START"],
+            0,
+            (
+                (4, b"\x00"),
+                (4, b"\x01"),
+                (4, b"\x01"),  # has_default = 1
+                (1, struct.pack("<i", -99)),
+                (4, b"\x01"),
+                (1, struct.pack("<i", -20)),
+                *((4, b"\x00"), (1, struct.pack("<i", 0))) * 6,
+            ),
+        )
+        edges_with_def = scripts._collect_jump_targets([sw_with_default], 100, self.engine)
+        self.assertIn((0, 199), edges_with_def)
+
+        # Block comments inside ProcessCommands must not produce fake cases, and duplicate handlers fail.
+        sample_cpp = (
+            "Int8 CRunningScript::ProcessCommands1(Int32 cmd) {\n"
+            "  switch (cmd) {\n"
+            "  /*\n"
+            "  case COMMAND_FAKE_COMMENTED:\n"
+            "    return 0;\n"
+            "  */\n"
+            "  case COMMAND_REAL_CASE:\n"
+            "    UpdateCompareFlag(FALSE);\n"
+            "    return 0;\n"
+            "  }\n"
+            "}\n"
+        )
+        extracted = scripts._extract_case_blocks(sample_cpp, "test.cpp")
+        self.assertNotIn("COMMAND_FAKE_COMMENTED", extracted)
+        self.assertIn("COMMAND_REAL_CASE", extracted)
+        self.assertFalse(
+            scripts._is_xbox_version_always_false(
+                [
+                    ("a.cpp", 2, ["    UpdateCompareFlag(FALSE);", "    return 0;"]),
+                    ("b.cpp", 2, ["    UpdateCompareFlag(TRUE);", "    return 0;"]),
+                ]
+            )
+        )
+
+        # scripts.main catches OSError/DiscError/ScriptError and returns exit code 2.
+        with tempfile.TemporaryDirectory() as tmp:
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err):
+                code = scripts.main(["--disc", str(Path(tmp) / "missing.iso")])
+            self.assertEqual(code, 2)
+            self.assertIn("scripts:", err.getvalue())
 
 
 class Ps2ScriptsRealDiscTest(unittest.TestCase):

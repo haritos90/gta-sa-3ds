@@ -23,6 +23,7 @@
 #include "build_id_3ds.h"
 #include "data_root_3ds.h"
 #include "diagnostics_3ds.h"
+#include "dxt_3ds.h"
 #include "loc_3ds.h"
 #include "memory_3ds.h"
 #include "paths_3ds.h"
@@ -35,7 +36,6 @@
 namespace {
 
 // Path buffers populated dynamically from the active data root.
-char g_cachePathBuf[96];
 char g_tempPathBuf[96];
 char g_retryPathBuf[96];
 const long CARD_LOG_MAX_BYTES = 256 * 1024;
@@ -536,19 +536,18 @@ SampleFormat ClassifyTxdHead(const uint8_t *data, size_t bytes)
             uint32_t rasterFormat = TexCache::Read32(hdr + 72);
             uint32_t d3dFormat = TexCache::Read32(hdr + 76);
             uint8_t flags = hdr[87];
-            if (platform == 9) {
-                if ((rasterFormat & 0x6000u) != 0 || d3dFormat == 41u)
-                    return SAMPLE_PALETTISED;
-                if (d3dFormat == 0x31545844u || d3dFormat == 0x32545844u || d3dFormat == 0x33545844u ||
-                    d3dFormat == 0x34545844u || d3dFormat == 0x35545844u)
+            if (PortNativePaletteFormat(platform, rasterFormat, d3dFormat, flags) != PORT_PAL_NONE)
+                return SAMPLE_PALETTISED;
+            if (platform == PORT_NATIVE_PLATFORM_D3D9) {
+                if (d3dFormat == PORT_DXT_FMT_DXT1 || d3dFormat == PORT_DXT_FMT_DXT2 ||
+                    d3dFormat == PORT_DXT_FMT_DXT3 || d3dFormat == PORT_DXT_FMT_DXT4 ||
+                    d3dFormat == PORT_DXT_FMT_DXT5)
                     return SAMPLE_DXT;
                 return SAMPLE_NONE;
             }
-            if (platform == 8) {
+            if (platform == PORT_NATIVE_PLATFORM_D3D8) {
                 if (flags >= 1u && flags <= 5u)
                     return SAMPLE_DXT;
-                if (flags == 0u && (rasterFormat & 0x6000u) != 0)
-                    return SAMPLE_PALETTISED;
                 return SAMPLE_NONE;
             }
             return SAMPLE_NONE;
@@ -609,6 +608,15 @@ void SampleSourceKind(const TexCache::CacheGenerator &plan, uint32_t targetKind,
     }
 }
 
+PortTexCacheDataSet DecideDataSet(unsigned dxt, unsigned pal)
+{
+    if (dxt > 0 && dxt >= pal * 4)
+        return PORT_TEXCACHE_DATASET_PC;
+    if (pal > 0 && pal >= dxt * 4)
+        return PORT_TEXCACHE_DATASET_PS2;
+    return PORT_TEXCACHE_DATASET_UNKNOWN;
+}
+
 // Identify PC DXT versus converted PS2 palettised textures from planned sources.
 PortTexCacheDataSet DetectDataSet(const TexCache::CacheGenerator &plan)
 {
@@ -618,11 +626,86 @@ PortTexCacheDataSet DetectDataSet(const TexCache::CacheGenerator &plan)
     SampleSourceKind(plan, TexCache::SECTION_IMG, &dxt, &pal);
     if (!dxt && !pal)
         SampleSourceKind(plan, TexCache::SECTION_LOOSE, &dxt, &pal);
-    if (dxt > 0 && dxt >= pal * 4)
-        return PORT_TEXCACHE_DATASET_PC;
-    if (pal > 0 && pal >= dxt * 4)
-        return PORT_TEXCACHE_DATASET_PS2;
-    return PORT_TEXCACHE_DATASET_UNKNOWN;
+    return DecideDataSet(dxt, pal);
+}
+
+// Probe a small TXD header sample inside models/gta3.img without full cache planning.
+PortTexCacheDataSet ProbeArchiveDataSet()
+{
+    const uint32_t IMG_HEAD_BYTES = 8;
+    const uint32_t IMG_REC_BYTES = 32;
+    char archivePath[128];
+    FormatDataSubpath(archivePath, sizeof(archivePath), "models/gta3.img");
+    FILE *file = fopen(archivePath, "rb");
+    if (!file)
+        return PORT_TEXCACHE_DATASET_UNKNOWN;
+    struct stat info;
+    if (fstat(fileno(file), &info) != 0 || info.st_size < (off_t)IMG_HEAD_BYTES) {
+        fclose(file);
+        return PORT_TEXCACHE_DATASET_UNKNOWN;
+    }
+    const uint64_t fileBytes = (uint64_t)info.st_size;
+    uint8_t imgHead[IMG_HEAD_BYTES];
+    uint32_t entryCount = 0;
+    if (fread(imgHead, 1, sizeof(imgHead), file) != sizeof(imgHead) ||
+        TexCache::ReadImgCount(imgHead, sizeof(imgHead), &entryCount) != TexCache::OK ||
+        (uint64_t)TexCache::ImgDirectoryBytes(entryCount) > fileBytes) {
+        fclose(file);
+        return PORT_TEXCACHE_DATASET_UNKNOWN;
+    }
+
+    const unsigned MAX_DECISIVE = 16;
+    const unsigned MAX_PROBED = 64;
+    const uint32_t DIR_BATCH = 64;
+    uint8_t dirBuf[DIR_BATCH * IMG_REC_BYTES];
+    uint8_t head[256];
+    unsigned dxt = 0;
+    unsigned pal = 0;
+    unsigned probed = 0;
+
+    for (uint32_t base = 0; base < entryCount && probed < MAX_PROBED && (dxt + pal) < MAX_DECISIVE;
+         base += DIR_BATCH) {
+        uint32_t batch = entryCount - base;
+        if (batch > DIR_BATCH)
+            batch = DIR_BATCH;
+        const uint64_t dirOffset = IMG_HEAD_BYTES + (uint64_t)base * IMG_REC_BYTES;
+        const size_t dirBytes = (size_t)batch * IMG_REC_BYTES;
+        long dirPos = (long)dirOffset;
+        if (dirPos < 0 || (uint64_t)dirPos != dirOffset || fseek(file, dirPos, SEEK_SET) != 0 ||
+            fread(dirBuf, 1, dirBytes, file) != dirBytes)
+            break;
+        for (uint32_t i = 0; i < batch && probed < MAX_PROBED && (dxt + pal) < MAX_DECISIVE; i++) {
+            const uint8_t *entry = dirBuf + (size_t)i * IMG_REC_BYTES;
+            char name[25];
+            memcpy(name, entry + 8, 24);
+            name[24] = '\0';
+            if (!TexCache::IsTxdName(name))
+                continue;
+            const uint32_t sector = TexCache::Read32(entry);
+            const uint16_t streaming = TexCache::Read16(entry + 4);
+            const uint16_t archive = TexCache::Read16(entry + 6);
+            const uint32_t sectors = archive ? archive : streaming;
+            const uint64_t offset = (uint64_t)sector * TexCache::SECTOR_BYTES;
+            const uint64_t avail = offset < fileBytes ? fileBytes - offset : 0;
+            const uint64_t entryBytes = (uint64_t)sectors * TexCache::SECTOR_BYTES;
+            const uint64_t limit = entryBytes < avail ? entryBytes : avail;
+            const size_t want = limit < sizeof(head) ? (size_t)limit : sizeof(head);
+            size_t got = 0;
+            long seekPos = (long)offset;
+            if (want > 0 && seekPos >= 0 && (uint64_t)seekPos == offset && fseek(file, seekPos, SEEK_SET) == 0)
+                got = fread(head, 1, want, file);
+            if (ferror(file))
+                clearerr(file);
+            probed++;
+            SampleFormat sample = ClassifyTxdHead(head, got);
+            if (sample == SAMPLE_DXT)
+                dxt++;
+            else if (sample == SAMPLE_PALETTISED)
+                pal++;
+        }
+    }
+    fclose(file);
+    return DecideDataSet(dxt, pal);
 }
 
 const char *DataSetName(PortTexCacheDataSet dataSet)
@@ -992,6 +1075,8 @@ void ReportSkippedSource(const char *path, const char *reason)
 // - the reader stays within the copied part of a cache until its lost entries are cleared
 int FinishPlan()
 {
+    if (!generator)
+        return TexCache::OK;
     int status = generator->Finish();
     copiedBytes = generator->CopyStopped() ? generator->CopiedBytes() : 0;
     delete generator;
@@ -1047,11 +1132,12 @@ PortTexCacheDataSet PortTexCacheDetectedDataSet()
 
 const char *PortTexCachePath()
 {
-    if (TestMode())
-        FormatUserSubpath(g_cachePathBuf, sizeof(g_cachePathBuf), "textures.cache");
-    else
-        FormatDataSubpath(g_cachePathBuf, sizeof(g_cachePathBuf), "texcache/textures.cache");
-    return g_cachePathBuf;
+    if (TestMode()) {
+        return PortDataIsPs2() ? GTASA_3DS_PS2_USER_PATH "/textures.cache"
+                               : GTASA_3DS_USER_PATH "/textures.cache";
+    }
+    return PortDataIsPs2() ? GTASA_3DS_PS2_ROOT_PATH "/texcache/textures.cache"
+                           : GTASA_3DS_ROOT_PATH "/texcache/textures.cache";
 }
 
 uint64_t PortTexCacheCopiedBytes()
@@ -1061,6 +1147,8 @@ uint64_t PortTexCacheCopiedBytes()
 
 PortTexCachePlanResult PortTexCachePlan()
 {
+    if (__atomic_load_n(&generationActive, __ATOMIC_ACQUIRE))
+        return PORT_TEXCACHE_DONE;
     u64 planStart = osGetTime();
     copiedBytes = 0;
     pendingNotice = NOTICE_NONE;
@@ -1072,6 +1160,8 @@ PortTexCachePlanResult PortTexCachePlan()
     }
     // Skip cache planning and generation when texcache-off switch is set.
     if (PortTestTexCacheOffRequested()) {
+        if (!PortDataIsPs2())
+            detectedDataSet = ProbeArchiveDataSet();
         PortDiagEvent("texcache generate", "texcache-off switch; not run");
         return PORT_TEXCACHE_DONE;
     }
@@ -1274,8 +1364,6 @@ bool PortTexCacheRun()
     TexCache::Initialise();
 
     bool resuming = plan.IsResuming();
-    if (detectedDataSet == PORT_TEXCACHE_DATASET_UNKNOWN)
-        detectedDataSet = DetectDataSet(plan);
     PortProgressScreenBegin(true);
 
     LightLock_Init(&lock);

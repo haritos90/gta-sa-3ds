@@ -108,8 +108,9 @@ def read_loose_texture(native):
         raise textures.TextureError(
             f"PS2 texture upload data is too short ({texel_bytes} < {textures.UPLOAD_HEADER})"
         )
+    entry_bytes = textures.palette_entry_bytes(depth, raster)
     if depth <= 8:
-        min_palette = textures.UPLOAD_HEADER + (64 if depth == 4 else 1024)
+        min_palette = textures.UPLOAD_HEADER + (16 if depth == 4 else 256) * entry_bytes
         if palette_bytes < min_palette:
             raise textures.TextureError(
                 f"PS2 {depth}-bit palette is too short ({palette_bytes} < {min_palette})"
@@ -121,16 +122,21 @@ def read_loose_texture(native):
         if raster & textures.RASTER_MIPMAP:
             raise textures.TextureError(str(err)) from None
         filtering = struct.unpack_from("<I", parts[0].data, 4)[0]
-        across, down, upload, end = textures.read_upload(data, 0)
+        texel_data = data[:texel_bytes]
+        across, down, upload, end = textures.read_upload(texel_data, 0)
         if end >= texel_bytes:
             raise textures.TextureError(str(err)) from None
         # Trailing bytes must not hold a second valid upload without the mipmap flag.
         if end + textures.UPLOAD_HEADER <= texel_bytes:
-            registers = struct.unpack_from("<6Q", data, end + 16)
+            registers = struct.unpack_from("<6Q", texel_data, end + 16)
             if registers[3] == textures.REGISTER_TRANSFER_SIZE:
                 raise textures.TextureError(str(err)) from None
         level = textures.read_level(upload, across, down, width, height, depth)
-        palette = textures.read_palette(data[texel_bytes + textures.UPLOAD_HEADER :], depth) if depth <= 8 else None
+        palette = (
+            textures.read_palette(data[texel_bytes + textures.UPLOAD_HEADER :], depth, raster)
+            if depth <= 8
+            else None
+        )
         return textures.Texture(
             textures.text(parts[1].data),
             textures.text(parts[2].data),
@@ -145,18 +151,24 @@ def read_loose_texture(native):
 
 def read_loose_dictionary(data):
     """Return the decoded textures and RenderWare version stamp of a PS2 dictionary."""
-    chunks = models.parse_file(data, {textures.DICTIONARY, textures.NATIVE_TEXTURE})
+    try:
+        chunks = models.parse_file(data, {textures.DICTIONARY, textures.NATIVE_TEXTURE})
+    except models.ModelError as error:
+        raise textures.TextureError(str(error)) from None
     if not chunks or chunks[0].kind != textures.DICTIONARY:
         raise textures.TextureError("the file holds no texture dictionary")
     dictionary = chunks[0]
     version = struct.unpack_from("<I", data, 8)[0]
     items = []
     for native in dictionary.all(textures.NATIVE_TEXTURE):
-        structs = [chunk for chunk in native.children if chunk.kind == models.STRUCT]
+        structs = [chunk for chunk in (native.children or ()) if chunk.kind == models.STRUCT]
         if len(structs) < 2:
             raise textures.TextureError("native texture is missing required struct chunks")
         body = structs[-1]
-        body.children = models.parse_chunks(body.data, 0, len(body.data), set())
+        try:
+            body.children = models.parse_chunks(body.data, 0, len(body.data), set())
+        except models.ModelError as error:
+            raise textures.TextureError(str(error)) from None
         items.append(read_loose_texture(native))
     return items, version
 
@@ -182,6 +194,18 @@ def convert_loose_dictionary(data, report, plain=False, renames=None, required_n
     items, version = read_loose_dictionary(data)
     if renames:
         lower_renames = {old.lower(): new for old, new in renames.items()}
+        present_lower = {item.name.lower() for item in items}
+        missing_renames = [old.decode("latin1") for old in lower_renames if old not in present_lower]
+        if missing_renames:
+            raise textures.TextureError(
+                f"dictionary lacks textures to rename: {', '.join(missing_renames)}"
+            )
+        for old_lower, new_name in lower_renames.items():
+            new_lower = new_name.lower()
+            if new_lower != old_lower and new_lower in present_lower and new_lower not in lower_renames:
+                raise textures.TextureError(
+                    f"rename target {new_name.decode('latin1')!r} collides with existing texture"
+                )
         renamed = []
         for item in items:
             replacement = lower_renames.get(item.name.lower())
@@ -382,6 +406,17 @@ def plan_loose_dictionaries(source):
         raise disc.DiscError(f"disc lacks {LOADSCS_DISC} and {LOADSUK_DISC}")
 
     plan = []
+    seen_outputs = {}
+
+    def add_job(job):
+        key = job["output"].lower()
+        if key in seen_outputs:
+            raise disc.DiscError(
+                f"loose output path collision for {job['output']}: {seen_outputs[key]} and {job['source']}"
+            )
+        seen_outputs[key] = job["source"]
+        plan.append(job)
+
     for disc_path in sorted(source.files):
         if not disc_path.startswith("MODELS/") or not disc_path.endswith(".TXD"):
             continue
@@ -391,7 +426,7 @@ def plan_loose_dictionaries(source):
         plain = output_path.lower() in PLAIN_DICTIONARIES
         renames = {b"loadscuk": b"loadsc0"} if disc_path == LOADSUK_DISC else None
         required = REQUIRED_BUTTON_NAMES if disc_path == "MODELS/PS2BTNS.TXD" else ()
-        plan.append(
+        add_job(
             {
                 "kind": "disc_txd",
                 "source": disc_path,
@@ -402,7 +437,7 @@ def plan_loose_dictionaries(source):
             }
         )
 
-    plan.append(
+    add_job(
         {
             "kind": "grass",
             "source": "MODELS/PARTICLE.TXD+MODELS/GTA3.IMG",
@@ -410,7 +445,7 @@ def plan_loose_dictionaries(source):
             "plain": False,
         }
     )
-    plan.append(
+    add_job(
         {
             "kind": "frontend_pc",
             "source": "procedural",
@@ -425,16 +460,14 @@ def convert_loose(image_path, output_dir):
     """Convert all loose TXDs from image_path into output_dir and return counts, failures, and rows."""
     image_path = Path(image_path)
     output_dir = Path(output_dir)
-    source = disc.DiscImage(image_path)
-    try:
+    with disc.DiscImage(image_path) as source:
         plan = plan_loose_dictionaries(source)
         output_dir.mkdir(parents=True, exist_ok=True)
         counts = {}
         failures = {}
         rows = []
         for job in plan:
-            target = output_dir / job["output"]
-            target.parent.mkdir(parents=True, exist_ok=True)
+            target = disc.resolve_output_path(output_dir, job["output"])
             report = models.Report()
             try:
                 if job["kind"] == "disc_txd":
@@ -447,12 +480,11 @@ def convert_loose(image_path, output_dir):
                     )
                     origin = "converted"
                 elif job["kind"] == "grass":
-                    offset, _ = source.span("MODELS/GTA3.IMG")
-                    archive = disc.Archive(image_path, offset)
-                    try:
-                        data = build_grass_dictionary(source.read("MODELS/PARTICLE.TXD"), archive, report, job["plain"])
-                    finally:
-                        archive.close()
+                    offset, arc_size = source.span("MODELS/GTA3.IMG")
+                    with disc.Archive(image_path, offset, arc_size) as archive:
+                        data = build_grass_dictionary(
+                            source.read("MODELS/PARTICLE.TXD"), archive, report, job["plain"]
+                        )
                     origin = "derived"
                 elif job["kind"] == "frontend_pc":
                     data = build_frontend_pc_dictionary(report)
@@ -462,12 +494,15 @@ def convert_loose(image_path, output_dir):
             except (disc.DiscError, models.ModelError, textures.TextureError) as error:
                 failures[job["output"]] = str(error)
                 continue
-            target.write_bytes(data)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            try:
+                target.write_bytes(data)
+            except BaseException:
+                target.unlink(missing_ok=True)
+                raise
             counts[job["output"]] = report.counts
             rows.append((origin, len(data), job["output"], job["source"]))
         return counts, failures, rows
-    finally:
-        source.close()
 
 
 def load_required_paths(list_path):
@@ -545,26 +580,25 @@ def main(arguments=None):
     parser.add_argument("--output", type=Path, required=True, help="output folder to create; must not exist")
     parser.add_argument("--game-files", type=Path, default=None, help="optional game-files.list for coverage audit")
     options = parser.parse_args(arguments)
-    if options.output.exists():
+    if options.output.exists() or options.output.is_symlink():
         parser.error(f"{options.output} exists already")
     try:
         counts, failures, rows = convert_loose(options.disc.resolve(), options.output)
+        beside = options.output.parent
+        manifest_lines = [f"{origin}\t{size}\t{path}\t{source}\n" for origin, size, path, source in rows]
+        (beside / f"{options.output.name}-loose-manifest.tsv").write_text("".join(manifest_lines), encoding="utf-8")
+        report = {"counts": counts, "failures": failures}
+        (beside / f"{options.output.name}-loose-report.json").write_text(
+            json.dumps(report, indent=1, sort_keys=True) + "\n", encoding="utf-8"
+        )
+        if options.game_files is not None:
+            with disc.DiscImage(options.disc.resolve()) as source:
+                audit_rows = audit_required_files(source, load_required_paths(options.game_files))
+            audit_lines = [f"{status}\t{path}\t{detail}\n" for path, status, detail in audit_rows]
+            (beside / f"{options.output.name}-audit.tsv").write_text("".join(audit_lines), encoding="utf-8")
     except (OSError, disc.DiscError, models.ModelError, textures.TextureError) as error:
         print(f"loose: {error}", file=sys.stderr)
         return 2
-    beside = options.output.parent
-    manifest_lines = [f"{origin}\t{size}\t{path}\t{source}\n" for origin, size, path, source in rows]
-    (beside / f"{options.output.name}-loose-manifest.tsv").write_text("".join(manifest_lines), encoding="utf-8")
-    report = {"counts": counts, "failures": failures}
-    (beside / f"{options.output.name}-loose-report.json").write_text(json.dumps(report, indent=1) + "\n", encoding="utf-8")
-    if options.game_files is not None:
-        source = disc.DiscImage(options.disc.resolve())
-        try:
-            audit_rows = audit_required_files(source, load_required_paths(options.game_files))
-        finally:
-            source.close()
-        audit_lines = [f"{status}\t{path}\t{detail}\n" for path, status, detail in audit_rows]
-        (beside / f"{options.output.name}-audit.tsv").write_text("".join(audit_lines), encoding="utf-8")
     for path, reason in failures.items():
         print(f"failed: {path}: {reason}")
     return 1 if failures else 0

@@ -454,13 +454,24 @@ Bool8 CAudioEngine::Initialise() {
 
 #ifdef PLATFORM_3DS
   AEPS2AudioLoad("AUDIO\\CONFIG\\PS2AUDIO.DAT");
-  struct PS2AudioInitRollback {
+  struct AudioInitRollback {
     bool committed;
-    ~PS2AudioInitRollback() {
-      if (!committed)
+    bool hwAttempted;
+    bool soundMgrInitialised;
+    ~AudioInitRollback() {
+      if (!committed) {
+        if (soundMgrInitialised)
+          AESoundManager.Terminate();
+        // Join audio threads before freeing shared event volumes and PS2 tables.
+        if (hwAttempted)
+          AEAudioHardware.Terminate();
+        delete[] CAEAudioEntity::m_pAudioEventVolumes;
+        CAEAudioEntity::m_pAudioEventVolumes = nullptr;
         AEPS2AudioShutdown();
+      }
     }
-  } ps2Rollback = {false};
+  } audioRollback = {false, false, false};
+  audioRollback.hwAttempted = true;
 #endif
 
   if (!AEAudioHardware.Initialise())
@@ -480,6 +491,9 @@ Bool8 CAudioEngine::Initialise() {
 
   if (!AESoundManager.Initialise())
     return false;
+#ifdef PLATFORM_3DS
+  audioRollback.soundMgrInitialised = true;
+#endif
 
   CAEAudioEntity::m_pAudioEventVolumes =
       new signed char[AUDIO_EVENT_VOLUMES_SIZE];
@@ -522,7 +536,7 @@ Bool8 CAudioEngine::Initialise() {
   CLoadingScreen::Continue();
 
 #ifdef PLATFORM_3DS
-  ps2Rollback.committed = true;
+  audioRollback.committed = true;
 #endif
   return true;
 }

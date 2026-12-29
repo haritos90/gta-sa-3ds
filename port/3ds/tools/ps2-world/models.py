@@ -60,12 +60,17 @@ VIF_UNPACK_FORMATS = {
     0xD: ("h", 4),
     0xE: ("B", 4),
 }
-SHORT4, BYTE4, BYTE3, FLOAT4 = 0xD, 0xE, 0xA, 0xC
+SHORT4, BYTE4, BYTE3, FLOAT4, FLOAT3 = 0xD, 0xE, 0xA, 0xC, 0x8
 COMPONENT_BYTES = {"f": 4, "h": 2, "b": 1, "B": 1}
+DMA_REFE, DMA_CNT, DMA_REF, DMA_REFS, DMA_RET, DMA_END = 0, 1, 3, 4, 6, 7
 VIF_SET_COUNT = 0x04
+VIF_MSCAL, VIF_MSCALF, VIF_MSCNT = 0x14, 0x15, 0x17
 VIF_ROW, VIF_COLUMN = 0x30, 0x31
 VIF_MASK = 0x20
-VIF_PLAIN = {0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x10, 0x11, 0x13, 0x14, 0x15, 0x17}
+VIF_MPG = 0x4A
+VIF_DIRECT, VIF_DIRECTHL = 0x50, 0x51
+VIF_PLAIN = {0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x10, 0x11, 0x13}
+MAX_CHUNK_DEPTH = 64
 SLOT_POSITION, SLOT_TEXCOORD, SLOT_COLOUR, SLOT_NORMAL, SLOT_WEIGHT = range(5)
 SKIP_TRIANGLE = 0x8000
 
@@ -97,8 +102,10 @@ class Chunk:
         return struct.pack("<III", self.kind, len(data), self.version) + data
 
 
-def parse_chunks(data, offset, end, containers=CONTAINERS):
+def parse_chunks(data, offset, end, containers=CONTAINERS, depth=0):
     """Return the chunks of data[offset:end]; padding after the last one ends the list."""
+    if depth > MAX_CHUNK_DEPTH:
+        raise ModelError(f"chunk nesting exceeds maximum depth {MAX_CHUNK_DEPTH}")
     chunks = []
     while offset + 12 <= end:
         kind, size, version = struct.unpack_from("<III", data, offset)
@@ -108,7 +115,7 @@ def parse_chunks(data, offset, end, containers=CONTAINERS):
         if offset + size > end:
             raise ModelError(f"chunk {kind:#x} at {offset - 12:#x} is longer than its parent")
         if kind in containers:
-            children = parse_chunks(data, offset, offset + size, containers)
+            children = parse_chunks(data, offset, offset + size, containers, depth + 1)
             chunks.append(Chunk(kind, version, children=children))
         else:
             chunks.append(Chunk(kind, version, data[offset : offset + size]))
@@ -118,6 +125,8 @@ def parse_chunks(data, offset, end, containers=CONTAINERS):
 
 def parse_file(data, containers=CONTAINERS):
     """Return the chunks of an archive entry, whose padding may hold leftovers of other files."""
+    if len(data) < 12:
+        return []
     version = data[8:12]
     end = 0
     while end + 12 <= len(data) and data[end + 8 : end + 12] == version:
@@ -141,9 +150,10 @@ def mesh_batches(data):
     batches = []
     slots = {}
     last = None
+    pending_count = None
 
-    def commands(offset, end):
-        nonlocal slots, last
+    def commands(offset, end, in_tag=False):
+        nonlocal slots, last, pending_count
         while offset + 4 <= end:
             word = struct.unpack_from("<I", data, offset)[0]
             offset += 4
@@ -155,17 +165,48 @@ def mesh_batches(data):
                 if kind not in VIF_UNPACK_FORMATS:
                     raise ModelError(f"unknown vertex format {kind:#x}")
                 letter, parts = VIF_UNPACK_FORMATS[kind]
+                count = number or 256
+                payload_bytes = (count * parts * COMPONENT_BYTES[letter] + 3) & ~3
                 last = immediate & 15
-                slots[last] = [kind, number or 256, offset]
-                offset += ((number or 256) * parts * COMPONENT_BYTES[letter] + 3) & ~3
+                slots[last] = [kind, count, offset]
+                if not in_tag:
+                    if offset + payload_bytes > end:
+                        raise ModelError("VIF unpack payload extends past its packet")
+                    offset += payload_bytes
             elif command == VIF_SET_COUNT:
-                batches.append(read_batch(data, immediate, slots))
-                slots = {}
-                last = None
+                if slots:
+                    batches.append(read_batch(data, immediate, slots))
+                    slots = {}
+                    last = None
+                    pending_count = None
+                else:
+                    pending_count = immediate
+            elif command in (VIF_MSCAL, VIF_MSCALF, VIF_MSCNT):
+                if slots:
+                    if pending_count is None:
+                        raise ModelError("VU program start without a vertex count")
+                    batches.append(read_batch(data, pending_count, slots))
+                    slots = {}
+                    last = None
+                    pending_count = None
             elif command == VIF_MASK:
+                if offset + 4 > end:
+                    raise ModelError("truncated VIF STMASK operand")
                 offset += 4
             elif command in (VIF_ROW, VIF_COLUMN):
+                if offset + 16 > end:
+                    raise ModelError("truncated VIF STROW/STCOL operand")
                 offset += 16
+            elif command == VIF_MPG:
+                skip = (number or 256) * 8
+                if offset + skip > end:
+                    raise ModelError("truncated VIF MPG payload")
+                offset += skip
+            elif command in (VIF_DIRECT, VIF_DIRECTHL):
+                skip = (immediate or 65536) * 16
+                if offset + skip > end:
+                    raise ModelError("truncated VIF DIRECT payload")
+                offset += skip
             elif command not in VIF_PLAIN:
                 raise ModelError(f"unknown VIF command {command:#x}")
 
@@ -174,17 +215,37 @@ def mesh_batches(data):
         tag, address = struct.unpack_from("<II", data, position)
         quads = tag & 0xFFFF
         kind = tag >> 28 & 7
-        # The unpack command stands in the tag, its data elsewhere in the mesh
-        commands(position + 8, position + 16)
-        if kind == 3:
-            if last is None:
+        if kind in (DMA_REF, DMA_REFS, DMA_REFE):
+            # Reset last per reference tag so an earlier unpack cannot mask a missing one.
+            last = None
+            commands(position + 8, position + 16, in_tag=True)
+            ref_start = address * 16
+            ref_end = ref_start + quads * 16
+            if last is not None:
+                if ref_end > len(data):
+                    raise ModelError("DMA reference extends past the mesh")
+                u_kind, u_count, _ = slots[last]
+                letter, parts = VIF_UNPACK_FORMATS[u_kind]
+                need = (u_count * parts * COMPONENT_BYTES[letter] + 3) & ~3
+                if need > quads * 16:
+                    raise ModelError("DMA reference is shorter than its unpack command")
+                slots[last][2] = ref_start
+            elif kind in (DMA_REF, DMA_REFS):
                 raise ModelError("data reference without an unpack command")
-            slots[last][2] = address * 16
+            elif quads > 0:
+                if ref_end > len(data):
+                    raise ModelError("DMA reference extends past the mesh")
+                commands(ref_start, ref_end, in_tag=False)
             position += 16
-        elif kind in (1, 6, 7):
-            commands(position + 16, position + 16 + quads * 16)
-            position += 16 + quads * 16
-            if kind != 1:
+            if kind == DMA_REFE:
+                break
+        elif kind in (DMA_CNT, DMA_RET, DMA_END):
+            block_end = position + 16 + quads * 16
+            if block_end > len(data):
+                raise ModelError("DMA packet extends past the mesh")
+            commands(position + 8, block_end, in_tag=False)
+            position = block_end
+            if kind != DMA_CNT:
                 break
         else:
             raise ModelError(f"unknown DMA tag {tag:#x}")
@@ -198,7 +259,7 @@ def read_batch(data, count, slots):
         if number < count:
             raise ModelError(f"slot {slot} holds {number} of {count} vertices")
         size = parts * COMPONENT_BYTES[letter]
-        if offset + count * size > len(data):
+        if offset < 0 or offset + count * size > len(data):
             raise ModelError("vertex data lies outside the mesh")
         values[slot] = kind, list(struct.iter_unpack(f"<{parts}{letter}", data[offset : offset + count * size]))
     if SLOT_POSITION not in values:
@@ -209,6 +270,8 @@ def read_batch(data, count, slots):
 def native_meshes(chunk):
     """Return the data of each mesh of a native geometry chunk."""
     data = chunk.data
+    if len(data) < 16:
+        raise ModelError("the native geometry header is truncated")
     if struct.unpack_from("<I", data, 12)[0] != PLATFORM_PS2:
         raise ModelError("the native geometry is not the PlayStation 2's")
     meshes = []
@@ -216,6 +279,8 @@ def native_meshes(chunk):
     while offset + 8 <= len(data):
         size, _ = struct.unpack_from("<II", data, offset)
         offset += 8
+        if offset + size > len(data):
+            raise ModelError("a native mesh extends past the native geometry chunk")
         meshes.append(data[offset : offset + size])
         offset += size
     return meshes
@@ -223,15 +288,21 @@ def native_meshes(chunk):
 
 def weights_and_bones(values):
     """Split the four values of a skinned vertex: the low bits of each weight hold its bone."""
+    if len(values) != 4:
+        raise ModelError(f"a skinned vertex has {len(values)} weights instead of 4")
     pairs = []
     for value in values:
+        if not math.isfinite(value):
+            raise ModelError("a skinned vertex has a non-finite weight")
         bits = struct.unpack("<I", struct.pack("<f", value))[0]
         weight = struct.unpack("<f", struct.pack("<I", bits & ~0x3FF))[0]
+        if not math.isfinite(weight):
+            raise ModelError("a skinned vertex has a non-finite decoded weight")
         bone = (bits & 0x3FF) // 4 - 1
         if weight > 0 and bone >= 0:
             pairs.append((weight, bone))
     total = sum(weight for weight, _ in pairs)
-    if not total:
+    if not total or not math.isfinite(total):
         return (0,) * 4, (1.0, 0.0, 0.0, 0.0)
     pairs += [(0.0, 0)] * (4 - len(pairs))
     return tuple(bone for _, bone in pairs), tuple(weight / total for weight, _ in pairs)
@@ -269,9 +340,11 @@ class Vertices:
         if kind == SHORT4:
             places = [(x, y, z) for x, y, z, _ in positions]
             skipped = [bool(w & SKIP_TRIANGLE) for _, _, _, w in positions]
-        else:
+        elif kind == FLOAT3:
             places = positions
             skipped = [False] * count
+        else:
+            raise ModelError(f"unsupported position vertex format {kind:#x}")
         nothing = [None] * count
         coordinates = colours = normals = weights = nothing
         if self.layers:
@@ -284,6 +357,8 @@ class Vertices:
         if self.prelit:
             if not third:
                 raise ModelError("a prelit geometry has no colours")
+            if third[0] not in (SHORT4, BYTE4):
+                raise ModelError(f"unsupported colour vertex format {third[0]:#x}")
             colours = third[1]
             if self.night and third[0] != SHORT4:
                 self.lacks_night = True
@@ -298,6 +373,8 @@ class Vertices:
         if self.skinned:
             if not weighted:
                 raise ModelError("a skinned geometry has no weights")
+            if weighted[0] != FLOAT4:
+                raise ModelError(f"unsupported weight vertex format {weighted[0]:#x}")
             weights = weighted[1]
         indices = []
         index = self.index
@@ -311,10 +388,14 @@ class Vertices:
         return indices, skipped
 
     def positions(self):
-        if self.table and isinstance(self.table[0][0][0], int):
-            steps = self.steps
-            return [(x / steps, y / steps, z / steps) for (x, y, z), *_ in self.table]
-        return [vertex[0] for vertex in self.table]
+        steps = self.steps
+        out = []
+        for (x, y, z), *_ in self.table:
+            if isinstance(x, int):
+                out.append((x / steps, y / steps, z / steps))
+            else:
+                out.append((x, y, z))
+        return out
 
     def texcoords(self, layer):
         out = []
@@ -390,9 +471,13 @@ class Report:
 
 def convert_skin(chunk, vertices):
     data = chunk.data
+    if len(data) < 20:
+        raise ModelError("the skin header is truncated")
     if struct.unpack_from("<I", data, 12)[0] != PLATFORM_PS2:
         raise ModelError("the skin is not the PlayStation 2's")
     bones, used, weights = data[16], data[17], data[18]
+    if 20 + used > len(data):
+        raise ModelError("the skin used-bone list is truncated")
     used_list = data[20 : 20 + used]
     matrices = data[20 + used : 20 + used + bones * 64]
     if len(matrices) != bones * 64:
@@ -400,12 +485,14 @@ def convert_skin(chunk, vertices):
     indices = []
     values = []
     for vertex in vertices.table:
+        if vertex[4] is None:
+            raise ModelError("a skinned vertex has no weights")
         bone, weight = weights_and_bones(vertex[4])
         if max(bone) >= bones:
             raise ModelError("a vertex names a bone that the skin does not have")
         indices.append(bytes(bone))
         values.append(struct.pack("<4f", *weight))
-    # No bone splitting: limit, meshes and run lengths are zero
+    # No bone splitting: limit, meshes and run lengths are zero.
     head = struct.pack("<4B", bones, used, weights, 0)
     return head + used_list + b"".join(indices) + b"".join(values) + matrices + bytes(12)
 
@@ -413,6 +500,8 @@ def convert_skin(chunk, vertices):
 def convert_geometry(geometry, pipeline, report):
     """Replace the native data of a geometry chunk by the PC's plain form."""
     head = geometry.child(STRUCT)
+    if head is None or len(head.data) < 16:
+        raise ModelError("the geometry has no valid header")
     flags, triangle_count, vertex_count, morphs = struct.unpack_from("<4I", head.data, 0)
     if not flags & FLAG_NATIVE:
         raise ModelError("the geometry is not native")
@@ -420,16 +509,24 @@ def convert_geometry(geometry, pipeline, report):
         raise ModelError("the geometry has more than one shape")
     sphere = head.data[16:32]
     extension = geometry.child(EXTENSION)
+    if extension is None:
+        raise ModelError("the geometry has no extension")
     native = extension.child(NATIVE_DATA)
     mesh_list = extension.child(MESH_LIST)
     skin = extension.child(SKIN)
     night = extension.child(NIGHT_COLOURS)
     if not native or not mesh_list:
         raise ModelError("the geometry has no native data")
+    if len(mesh_list.data) < 12:
+        raise ModelError("the geometry mesh list header is truncated")
     layers = flags >> 16 & 0xFF
     vertices = Vertices(flags, layers, night is not None, skin is not None, pick_steps(pipeline, skin is not None))
     _, meshes, _ = struct.unpack_from("<3I", mesh_list.data, 0)
+    if len(mesh_list.data) < 12 + 8 * meshes:
+        raise ModelError("the geometry mesh list is truncated")
     materials = [struct.unpack_from("<II", mesh_list.data, 12 + 8 * mesh)[1] for mesh in range(meshes)]
+    if any(material > 0xFFFF for material in materials):
+        raise ModelError("a mesh material index exceeds 16 bits")
     data = native_meshes(native)
     if len(data) != meshes:
         raise ModelError(f"{len(data)} native meshes for {meshes} in the list")
@@ -499,9 +596,11 @@ def convert_geometry(geometry, pipeline, report):
 def convert_materials(geometry):
     """Drop the disc's pipeline codes and texture filter values, which no PC plugin reads."""
     materials = geometry.child(MATERIAL_LIST)
+    if materials is None:
+        raise ModelError("the geometry has no material list")
     for material in materials.all(MATERIAL):
         extension = material.child(EXTENSION)
-        if extension:
+        if extension and extension.children is not None:
             extension.children = [chunk for chunk in extension.children if chunk.kind != RIGHT_TO_RENDER]
         for texture in material.all(TEXTURE):
             convert_texture_reference(texture)
@@ -509,15 +608,19 @@ def convert_materials(geometry):
 
 def convert_texture_reference(texture):
     head = texture.child(STRUCT)
+    if head is None or len(head.data) < 2:
+        raise ModelError("the texture reference has no valid header")
     head.data = head.data[:2] + bytes(2)
     extension = texture.child(EXTENSION)
-    if extension:
+    if extension and extension.children is not None:
         extension.children = [chunk for chunk in extension.children if chunk.kind != SKY_MIPMAP]
 
 
 def atomic_pipeline(atomic):
     extension = atomic.child(EXTENSION)
     for chunk in extension.all(RIGHT_TO_RENDER) if extension else ():
+        if len(chunk.data) < 8:
+            raise ModelError("a right-to-render chunk is truncated")
         plugin, code = struct.unpack_from("<II", chunk.data, 0)
         if plugin == SKY_PIPELINE:
             return code
@@ -526,7 +629,9 @@ def atomic_pipeline(atomic):
 
 def convert_atomic(atomic, skinned, reflective):
     extension = atomic.child(EXTENSION)
-    children = [chunk for chunk in extension.children if chunk.kind != RIGHT_TO_RENDER]
+    if extension is None:
+        raise ModelError("an atomic has no extension")
+    children = [chunk for chunk in (extension.children or ()) if chunk.kind != RIGHT_TO_RENDER]
     version = atomic.version
     effects = extension.child(MATERIAL_EFFECTS)
     if skinned:
@@ -554,17 +659,28 @@ def convert_model(data, report):
         pipelines = {}
         skinned = {}
         for number, geometry in enumerate(geometries):
-            skinned[number] = geometry.child(EXTENSION).child(SKIN) is not None
-        for atomic in clump.all(ATOMIC):
-            number = struct.unpack_from("<4I", atomic.child(STRUCT).data, 0)[1]
+            extension = geometry.child(EXTENSION)
+            if extension is None:
+                raise ModelError(f"geometry {number} has no extension")
+            skinned[number] = extension.child(SKIN) is not None
+        atomics = clump.all(ATOMIC)
+        atomic_geoms = []
+        for atomic in atomics:
+            atomic_head = atomic.child(STRUCT)
+            if atomic_head is None or len(atomic_head.data) < 16:
+                raise ModelError("an atomic has no valid header")
+            number = struct.unpack_from("<4I", atomic_head.data, 0)[1]
+            if number >= len(geometries):
+                raise ModelError(f"atomic references missing geometry {number}")
             pipelines[number] = atomic_pipeline(atomic)
-        vehicle = any(chunk.kind == COLLISION for chunk in (clump.child(EXTENSION) or clump).children)
+            atomic_geoms.append((atomic, number))
+        clump_ext = clump.child(EXTENSION)
+        vehicle = any(chunk.kind == COLLISION for chunk in ((clump_ext.children if clump_ext else None) or ()))
         for number, geometry in enumerate(geometries):
             convert_geometry(geometry, pipelines.get(number, 0), report)
             convert_materials(geometry)
-        for atomic in clump.all(ATOMIC):
-            number = struct.unpack_from("<4I", atomic.child(STRUCT).data, 0)[1]
-            # The PC marks reflective map models; models with a collision of their own are vehicles
+        for atomic, number in atomic_geoms:
+            # The PC marks reflective map models; models with a collision of their own are vehicles.
             reflective = not vehicle and pipelines[number] == SKY_REFLECTIVE_PIPE
             convert_atomic(atomic, skinned[number], reflective)
             if reflective:

@@ -982,14 +982,16 @@ PortTestQueueAction PortTestQueueInit()
             state.index = frozenIdx + 1;
             state.phase = PHASE_STAGED;
             SaveState(state);
-#ifndef GTASA_3DS_HOST_TEST
-            PortUpdateWriteRestartSkipMarker(UserRoot());
-            if (!hasCustomHooks && PortDataBothAvailable())
-                PortDataWriteOneShotChoice(PortDataIsPs2() ? PORT_DATA_CHOICE_PS2 : PORT_DATA_CHOICE_PC);
-#endif
             char armReason[128];
             armReason[0] = '\0';
             int armed = CallArmSelfRestart(armReason, sizeof(armReason));
+#ifndef GTASA_3DS_HOST_TEST
+            if (armed) {
+                PortUpdateWriteRestartSkipMarker(UserRoot());
+                if (!hasCustomHooks && PortDataBothAvailable())
+                    PortDataWriteOneShotChoice(PortDataIsPs2() ? PORT_DATA_CHOICE_PS2 : PORT_DATA_CHOICE_PC);
+            }
+#endif
             QueueLog("freeze recovery staged %02d-%s self-restart %s (%s)", state.index, plan.entries[state.index].name,
                      armed ? "armed" : "refused", armReason);
         } else {
@@ -1082,14 +1084,16 @@ void PortTestQueueFinish(const char *exitReason)
         state.index = finishedIdx + 1;
         state.phase = PHASE_STAGED;
         SaveState(state);
-#ifndef GTASA_3DS_HOST_TEST
-        PortUpdateWriteRestartSkipMarker(UserRoot());
-        if (!hasCustomHooks && PortDataBothAvailable())
-            PortDataWriteOneShotChoice(PortDataIsPs2() ? PORT_DATA_CHOICE_PS2 : PORT_DATA_CHOICE_PC);
-#endif
         char armReason[128];
         armReason[0] = '\0';
         int armed = CallArmSelfRestart(armReason, sizeof(armReason));
+#ifndef GTASA_3DS_HOST_TEST
+        if (armed) {
+            PortUpdateWriteRestartSkipMarker(UserRoot());
+            if (!hasCustomHooks && PortDataBothAvailable())
+                PortDataWriteOneShotChoice(PortDataIsPs2() ? PORT_DATA_CHOICE_PS2 : PORT_DATA_CHOICE_PC);
+        }
+#endif
         QueueLog("staged %02d-%s self-restart %s (%s)", state.index, plan.entries[state.index].name,
                  armed ? "armed" : "refused", armReason);
         return;

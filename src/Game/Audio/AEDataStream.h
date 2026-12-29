@@ -33,6 +33,11 @@ public:
   void Close();
   bool Initialise();
   int GetID() { return m_ID; }
+  unsigned int GetStart() const { return m_start; }
+  unsigned int GetSize() const { return m_size; }
+#ifdef PLATFORM_3DS
+  void SetEncrypted(bool encrypted) { m_bEncrypted = encrypted; }
+#endif
   // libGTASA's DWARF declares this (AEDataStream.h:43); no libGTASA unit
   // defines it
   void SetStartOffset(unsigned long);

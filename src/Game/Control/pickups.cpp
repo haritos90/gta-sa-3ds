@@ -164,7 +164,11 @@ void CPickups::Update() {
       if (aPickUps[Index].IsPickUpCloseEnoughForObjects()) {
         aPickUps[Index].bIsPickupNearby = true;
         if (aPickUps[Index].State == PUSTATE_ON)
-          if (!aPickUps[Index].pObject) {
+          if (!aPickUps[Index].pObject
+#ifdef PLATFORM_3DS
+              && aPickUps[Index].Type != PICKUP_2P
+#endif
+          ) {
             aPickUps[Index].GiveUsAPickUpObject(&aPickUps[Index].pObject, -1);
             if (aPickUps[Index].pObject)
               CWorld::Add(aPickUps[Index].pObject);
@@ -302,7 +306,11 @@ Int32 CPickups::GenerateNewOne(CVector Coors, UInt32 ModelIndex, UInt8 Type,
       aPickUps[FreeSlot].IsPickUpCloseEnoughForObjects();
   aPickUps[FreeSlot].pObject = nullptr;
 
-  if (aPickUps[FreeSlot].bIsPickupNearby) {
+  if (aPickUps[FreeSlot].bIsPickupNearby
+#ifdef PLATFORM_3DS
+      && aPickUps[FreeSlot].Type != PICKUP_2P
+#endif
+  ) {
     aPickUps[FreeSlot].GiveUsAPickUpObject(&aPickUps[FreeSlot].pObject, -1);
     if (aPickUps[FreeSlot].pObject)
       CWorld::Add(aPickUps[FreeSlot].pObject);
@@ -453,7 +461,11 @@ bool CPickup::Update(CPlayerPed *pPlayerPed, CVehicle *pPlayerVehicle,
   }
 
   if (State == PUSTATE_ON) {
-    if (pObject == nullptr) {
+    if (pObject == nullptr
+#ifdef PLATFORM_3DS
+        && Type != PICKUP_2P
+#endif
+    ) {
       GiveUsAPickUpObject(&pObject, -1);
       if (pObject)
         CWorld::Add(pObject);
@@ -953,8 +965,12 @@ bool CPickup::Update(CPlayerPed *pPlayerPed, CVehicle *pPlayerVehicle,
                   (FindPlayerCoors().y - GetCoorsY()) *
                       (FindPlayerCoors().y - GetCoorsY());
 
-    if (DistanceSqr > 100.0f ||
-        (Type == PICKUP_IN_SHOP && DistanceSqr > 2.4f)) {
+    if ((DistanceSqr > 100.0f ||
+         (Type == PICKUP_IN_SHOP && DistanceSqr > 2.4f))
+#ifdef PLATFORM_3DS
+        && Type != PICKUP_2P
+#endif
+    ) {
       GiveUsAPickUpObject(&pObject, -1);
       if (pObject) {
         CWorld::Add(pObject);
@@ -1076,6 +1092,13 @@ void CPickups::DoPickUpEffects(CEntity *pEntity) {
   float Distance;
 
   CPickup *pPickUp = FindPickUpForThisObject((CObject *)pEntity);
+
+#ifdef PLATFORM_3DS
+  if (pPickUp && pPickUp->Type == PICKUP_2P) {
+    ((CObject *)pEntity)->m_nObjectFlags.bDoPreRenderButDontRender = true;
+    return;
+  }
+#endif
 
   if (pEntity->GetModelIndex() == MI_PICKUP_CAMERA) {
     if (TheCamera.Cams[TheCamera.ActiveCam].Mode == CCam::MODE_CAMERA) {

@@ -48,6 +48,7 @@
 #include <ctype.h>
 #include <dirent.h>
 #include <errno.h>
+#include <map>
 #include <new>
 #include <stdio.h>
 #include <stdlib.h>
@@ -56,6 +57,24 @@
 #include <sys/stat.h>
 #include <unistd.h>
 #include <vector>
+
+extern "C" int PortReadMainScriptHeaderFromDisk(
+    uint8 missionPack, Int32 *pGlobalsBytes, UInt32 *pMainSize,
+    UInt32 *pLargestMissionSize, Int16 *pNumMissions,
+    Int16 *pNumExclusiveMissions, UInt32 *pLargestMissionLocals);
+extern "C" int PortPrecheckActiveBlockScriptsHeader(uint8 targetMissionPack);
+
+static const int PORT_SCRIPT_HEADER_OK = 0;
+static const int PORT_SCRIPT_HEADER_MISSING = 1;
+static const int PORT_SCRIPT_HEADER_MALFORMED = 2;
+static const int PORT_SCRIPT_HEADER_IO_ERROR = 3;
+
+static const int PORT_BLOCK_SCRIPTS_PRECHECK_OK = 0;
+static const int PORT_BLOCK_SCRIPTS_PRECHECK_SKIPPED = 1;
+static const int PORT_BLOCK_SCRIPTS_PRECHECK_MISSING_PACK = 2;
+static const int PORT_BLOCK_SCRIPTS_PRECHECK_WRONG_DATA_SET = 3;
+static const int PORT_BLOCK_SCRIPTS_PRECHECK_IO_ERROR = 4;
+static const int PORT_BLOCK_SCRIPTS_PRECHECK_CORRUPT = 5;
 
 // The test uses the host's own file calls.
 #undef fopen
@@ -84,7 +103,16 @@ int fadeInCalls;
 int followPlayerCalls;
 
 // The operation that fails, for a file whose name contains `name`, once `after` others of its kind went well.
-enum Operation { OPERATION_NONE, OPERATION_STAT, OPERATION_OPEN, OPERATION_SIZE, OPERATION_READ, OPERATION_WRITE };
+enum Operation {
+    OPERATION_NONE,
+    OPERATION_STAT,
+    OPERATION_OPEN,
+    OPERATION_SIZE,
+    OPERATION_SIZE_NEG,
+    OPERATION_READ,
+    OPERATION_SHORT_READ,
+    OPERATION_WRITE
+};
 struct Fault {
     Operation operation;
     std::string name;
@@ -93,6 +121,7 @@ struct Fault {
 };
 Fault fault;
 std::string openName;
+std::map<s_native, std::string> openNames;
 int openedToRead;
 int statCalls;
 bool useMissionKeyName;
@@ -110,6 +139,14 @@ UInt32 starterIndexForLoadHook;
 bool useStructuredScriptBlock;
 int simpleVarsExtractCalls;
 int resetCheatsCalls;
+int scriptInitCalls;
+int scriptLoadCalls;
+int checkMissionPackValidCalls;
+bool simulateInitReadFailure;
+bool simulateMissingPackGxt;
+Int16 testForcedWeather = -1;
+float testTimeScale = 1.0f;
+char testPadCheatString[CHEAT_STRING_LEN];
 std::string testRootDirectory;
 
 bool heapFull;
@@ -345,10 +382,22 @@ void CSimpleVariablesSaveStructure::Construct()
     m_SaveTime.wYear = 2026;
     m_SaveTime.wMonth = 12;
     m_SaveTime.wDay = (WORD)gameNumber;
+    m_bHasPlayerCheated = CCheat::m_bHasPlayerCheated;
+    m_bTaxiNitroCheat = CCheat::IsCheatActive(CCheat::TAXINITRO_CHEAT);
+    m_bPimpCheat = CCheat::IsCheatActive(CCheat::PIMP_CHEAT);
+    m_ForcedWeatherType = (UInt16)testForcedWeather;
+    m_TimeScale = testTimeScale;
 }
 void CSimpleVariablesSaveStructure::Extract(uint32 &)
 {
     CGame::bMissionPackGame = m_MissionPackGame;
+    CCheat::m_bHasPlayerCheated = m_bHasPlayerCheated;
+    testForcedWeather = (Int16)m_ForcedWeatherType;
+    testTimeScale = m_TimeScale;
+    if (m_bTaxiNitroCheat)
+        CCheat::ActivateCheat(CCheat::TAXINITRO_CHEAT);
+    if (m_bPimpCheat)
+        CCheat::ActivateCheat(CCheat::PIMP_CHEAT);
     simpleVarsExtractCalls++;
 }
 
@@ -390,7 +439,78 @@ void CTheScripts::Save()
 }
 void CTheScripts::Load()
 {
+    scriptLoadCalls++;
     if (useStructuredScriptBlock) {
+        const uint8 targetMissionPack = CGame::bMissionPackGame;
+        const int precheck = PortPrecheckActiveBlockScriptsHeader(targetMissionPack);
+        if (precheck == PORT_BLOCK_SCRIPTS_PRECHECK_WRONG_DATA_SET) {
+            PcSaveHelper.SetErrorCode(LOAD_NOT_SUCCESS_WRONG_DATA_SET);
+            CGenericGameStorage::SetStorageFailed(true);
+            return;
+        }
+        if (precheck == PORT_BLOCK_SCRIPTS_PRECHECK_IO_ERROR) {
+            PcSaveHelper.SetErrorCode(LOAD_NOT_SUCCESS_READ_ERR);
+            CGenericGameStorage::SetStorageFailed(true);
+            return;
+        }
+        if (precheck == PORT_BLOCK_SCRIPTS_PRECHECK_CORRUPT) {
+            PcSaveHelper.SetErrorCode(LOAD_NOT_SUCCESS_FILE_CORRUPT);
+            CGenericGameStorage::SetStorageFailed(true);
+            return;
+        }
+        if (targetMissionPack != 0) {
+            char packScm[MAX_PATH];
+            snprintf(packScm, sizeof(packScm), "%s/MPACK/MPACK%u/SCR.SCM",
+                     userDirectory, (unsigned)targetMissionPack);
+            if (!Exists(packScm) || simulateMissingPackGxt) {
+                checkMissionPackValidCalls++;
+                CGame::bMissionPackGame = 0;
+                CGenericGameStorage::SetStorageFailed(true);
+                return;
+            }
+        }
+
+        // Simulate CTheScripts::Init() mutating globals only after header precheck passes.
+        scriptInitCalls++;
+        if (simulateInitReadFailure) {
+            memset(ScriptSpace, 0, sizeof(ScriptSpace));
+            MainScriptSize = 0;
+            LargestMissionScriptSize = 0;
+            NumberOfMissionScripts = 0;
+            NumberOfExclusiveMissionScripts = 0;
+            LargestNumberOfMissionScriptLocalVariables = 0;
+        } else {
+            Int32 diskGlobals = 0;
+            UInt32 diskMain = 0;
+            UInt32 diskMission = 0;
+            Int16 diskNumMissions = 0;
+            Int16 diskNumExclusive = 0;
+            UInt32 diskLocals = 0;
+            if (PortReadMainScriptHeaderFromDisk(targetMissionPack, &diskGlobals, &diskMain,
+                                                 &diskMission, &diskNumMissions,
+                                                 &diskNumExclusive, &diskLocals) ==
+                PORT_SCRIPT_HEADER_OK) {
+                memset(ScriptSpace, 0, sizeof(ScriptSpace));
+                ScriptSpace[0] = 0x02;
+                ScriptSpace[1] = 0x00;
+                ScriptSpace[2] = 0x01;
+                memcpy(&ScriptSpace[3], &diskGlobals, sizeof(diskGlobals));
+                MainScriptSize = diskMain;
+                LargestMissionScriptSize = diskMission;
+                NumberOfMissionScripts = diskNumMissions;
+                NumberOfExclusiveMissionScripts = diskNumExclusive;
+                LargestNumberOfMissionScriptLocalVariables = diskLocals;
+            } else {
+                memset(&ScriptSpace[16], 0, 48);
+            }
+        }
+
+        if (MainScriptSize == 0) {
+            PcSaveHelper.SetErrorCode(LOAD_NOT_SUCCESS_READ_ERR);
+            CGenericGameStorage::SetStorageFailed(true);
+            return;
+        }
+
         Int32 globalsBytes = 0;
         CGenericGameStorage::LoadDataFromWorkBuffer(&globalsBytes, sizeof(globalsBytes));
         if (CGenericGameStorage::GetStorageFailed())
@@ -510,7 +630,31 @@ bool CPools::LoadObjectPool() { return true; }
 bool C3dMarkers::SaveUser3dMarkers() { return true; }
 bool C3dMarkers::LoadUser3dMarkers() { return true; }
 void CStreaming::DeleteAllRwObjects() { deletedWorlds++; }
-void CCheat::ResetCheats() { resetCheatsCalls++; }
+bool8 CCheat::m_bHasPlayerCheated;
+bool8 CCheat::m_aCheatsActive[92];
+char CCheat::m_CheatString[CHEAT_STRING_LEN];
+CheatFunction CCheat::m_aCheatFunctions[92];
+void CCheat::AddToCheatString(char NewChar)
+{
+    for (int i = CHEAT_STRING_LEN - 2; i >= 0; i--)
+        m_CheatString[i + 1] = m_CheatString[i];
+    m_CheatString[0] = NewChar;
+    m_CheatString[CHEAT_STRING_LEN - 1] = '\0';
+}
+void CCheat::ResetCheats()
+{
+    resetCheatsCalls++;
+    for (int i = 0; i < NUM_CHEATS; i++)
+        m_aCheatsActive[i] = false;
+    testForcedWeather = -1;
+    testTimeScale = 1.0f;
+    m_CheatString[0] = '\0';
+    testPadCheatString[0] = '\0';
+    m_bHasPlayerCheated = false;
+}
+struct CheatInspector : CCheat {
+    static const char *CheatString() { return m_CheatString; }
+};
 void CPad::FixPadsAfterSave() {}
 uint32 CKeyGen::GetKey(const char *) { return 0; }
 
@@ -568,6 +712,12 @@ void CFileMgr::Initialise()
     snprintf(ms_rootDirName, sizeof(ms_rootDirName), "%s", testRootDirectory.c_str());
 }
 
+static const std::string &HandleName(s_native file)
+{
+    std::map<s_native, std::string>::const_iterator it = openNames.find(file);
+    return it != openNames.end() ? it->second : openName;
+}
+
 s_native CFileMgr::OpenFile(const char *name, const char *mode)
 {
     openName = HostPath(name);
@@ -578,23 +728,39 @@ s_native CFileMgr::OpenFile(const char *name, const char *mode)
         errno = EIO;
         return 0;
     }
-    return (s_native)((u_native)fopen(openName.c_str(), mode) >> 1);
+    s_native handle = (s_native)((u_native)fopen(openName.c_str(), mode) >> 1);
+    if (handle != 0)
+        openNames[handle] = openName;
+    return handle;
 }
-int32 CFileMgr::CloseFile(s_native file) { return fclose(Stream(file)); }
+int32 CFileMgr::CloseFile(s_native file)
+{
+    openNames.erase(file);
+    return fclose(Stream(file));
+}
 bool CFileMgr::Seek(s_native file, int32 offset, int32 origin) { return fseek(Stream(file), offset, origin); }
 int32 CFileMgr::Read(s_native file, char *data, int32 size)
 {
-    return Fails(OPERATION_READ, openName) ? 0 : (int32)fread(data, 1, size, Stream(file));
+    const std::string &name = HandleName(file);
+    if (Fails(OPERATION_READ, name))
+        return 0;
+    if (Fails(OPERATION_SHORT_READ, name))
+        return size > 1 ? (int32)fread(data, 1, (size_t)(size - 1), Stream(file)) : 0;
+    return (int32)fread(data, 1, size, Stream(file));
 }
 int32 CFileMgr::Write(s_native file, const char *data, int32 size)
 {
+    const std::string &name = HandleName(file);
     // A full card takes a part of the block.
-    return (int32)fwrite(data, 1, Fails(OPERATION_WRITE, openName) ? size / 2 : size, Stream(file));
+    return (int32)fwrite(data, 1, Fails(OPERATION_WRITE, name) ? size / 2 : size, Stream(file));
 }
 int CFileMgr::GetErrorReadWrite(s_native file) { return ferror(Stream(file)); }
 int32 CFileMgr::GetTotalSize(s_native file)
 {
-    if (Fails(OPERATION_SIZE, openName))
+    const std::string &name = HandleName(file);
+    if (Fails(OPERATION_SIZE_NEG, name))
+        return -1;
+    if (Fails(OPERATION_SIZE, name))
         return 0;
     struct stat info;
     return fstat(fileno(Stream(file)), &info) == 0 ? (int32)info.st_size : 0;
@@ -1574,35 +1740,23 @@ void CheckScriptDataSetMismatchRejection()
         CHECK(PcSaveHelper.GetErrorCode() == LOAD_NOT_SUCCESS_WRONG_DATA_SET);
 
         // CheckDataNotCorrupt left ms_LoadFileName pointing at slot 2 for direct Stage 2 load.
+        memset(&CTheScripts::ScriptSpace[16], 0xA5, 48);
         wrongVersion = false;
         simpleVarsExtractCalls = 0;
         resetCheatsCalls = 0;
+        scriptInitCalls = 0;
+        scriptLoadCalls = 0;
         CHECK(!CGenericGameStorage::GenericLoad(wrongVersion));
         CHECK(wrongVersion);
         CHECK(PcSaveHelper.GetErrorCode() == LOAD_NOT_SUCCESS_WRONG_DATA_SET);
-        // Extract runs once for loaded simple variables and once to restore simpleVarsCurrent.
-        CHECK(simpleVarsExtractCalls == 2);
-        // ResetCheats runs at load start and again before restoring simpleVarsCurrent on mismatch.
-        CHECK(resetCheatsCalls == 2);
+        // Header mismatch aborts before resetting cheats, applying simple vars, or running script Init.
+        CHECK(simpleVarsExtractCalls == 0);
+        CHECK(resetCheatsCalls == 0);
+        CHECK(scriptInitCalls == 0);
+        CHECK(scriptLoadCalls == 0);
+        for (size_t b = 16; b < 64; b++)
+            CHECK(CTheScripts::ScriptSpace[b] == 0xA5);
     }
-
-    // Mission-pack save defers validation past Stage 1 when base game (bMissionPackGame == 0) is active.
-    ConfigureLoadedScript(ps2Profile);
-    CGame::bMissionPackGame = 1;
-    CHECK(Save(3, 44));
-    ConfigureLoadedScript(pcProfile);
-    CGame::bMissionPackGame = 0;
-    deletedWorlds = 0;
-    CHECK(CGenericGameStorage::CheckSlotDataValid(3));
-    CHECK(deletedWorlds == 1);
-    CHECK(PcSaveHelper.GetErrorCode() == NO_ERR_SUCCESS);
-
-    // Stage 2 still rejects the mismatched save and restores CGame::bMissionPackGame back to 0.
-    wrongVersion = false;
-    CHECK(!CGenericGameStorage::GenericLoad(wrongVersion));
-    CHECK(wrongVersion);
-    CHECK(PcSaveHelper.GetErrorCode() == LOAD_NOT_SUCCESS_WRONG_DATA_SET);
-    CHECK(CGame::bMissionPackGame == 0);
 
     ResetLoadedScriptState();
 }
@@ -1633,6 +1787,19 @@ void WriteMainScmFile(const std::string &path, const ScriptDatasetProfile &profi
     memcpy(&scm[seg2 + 18u], &profile.numExclusiveMissions, sizeof(profile.numExclusiveMissions));
     memcpy(&scm[seg2 + 20u], &profile.largestMissionLocals, sizeof(profile.largestMissionLocals));
     WriteWhole(path, scm);
+}
+
+void WriteValidChecksumSave(const std::string &path, Bytes data)
+{
+    while ((data.size() & 3u) != 0u)
+        data.push_back(0);
+    if (data.size() < SAVE_CHECKSUM_SIZE)
+        data.resize(SAVE_CHECKSUM_SIZE, 0);
+    UInt32 sum = 0;
+    for (size_t i = 0; i + SAVE_CHECKSUM_SIZE < data.size(); i++)
+        sum += data[i];
+    memcpy(&data[data.size() - SAVE_CHECKSUM_SIZE], &sum, SAVE_CHECKSUM_SIZE);
+    WriteWhole(path, data);
 }
 
 void CheckMainMenuDiskScriptHeaderCheck()
@@ -1684,11 +1851,11 @@ void CheckMainMenuDiskScriptHeaderCheck()
     CHECK(PcSaveHelper.GetErrorCode() == LOAD_NOT_SUCCESS_WRONG_DATA_SET);
     CHECK(CTheScripts::MainScriptSize == 0);
 
-    // Mission-pack save defers validation past Stage 1 even when main.scm is present on disk.
+    // Missing mission pack is rejected cleanly at Stage 1 instead of skipping validation.
     deletedWorlds = 0;
-    CHECK(CGenericGameStorage::CheckSlotDataValid(2));
-    CHECK(deletedWorlds == 1);
-    CHECK(PcSaveHelper.GetErrorCode() == NO_ERR_SUCCESS);
+    CHECK(!CGenericGameStorage::CheckSlotDataValid(2));
+    CHECK(deletedWorlds == 0);
+    CHECK(PcSaveHelper.GetErrorCode() == LOAD_NOT_SUCCESS_WRONG_DATA_SET);
 
     // Switching data/script/main.scm to PS2 flips acceptance cleanly.
     WriteMainScmFile(mainScmPath, ps2Profile);
@@ -1732,6 +1899,577 @@ void CheckMainMenuDiskScriptHeaderCheck()
     ResetLoadedScriptState();
 }
 
+void CheckReadMainScriptHeaderBoundaryCases()
+{
+    const ScriptDatasetProfile pcProfile = {43808, 194146u, 68439u, 135, 0, 964u};
+
+    Clear();
+    useStructuredScriptBlock = true;
+    CGame::bMissionPackGame = 0;
+    ConfigureLoadedScript(pcProfile);
+    CHECK(Save(0, 11));
+
+    char gameRoot[] = "/tmp/gtasa-3ds-hdrbound-XXXXXX";
+    CHECK(mkdtemp(gameRoot) != NULL);
+    const std::string dataDir = std::string(gameRoot) + "/data";
+    const std::string scriptDir = dataDir + "/script";
+    const std::string mainScmPath = scriptDir + "/main.scm";
+    CHECK(mkdir(dataDir.c_str(), 0755) == 0);
+    CHECK(mkdir(scriptDir.c_str(), 0755) == 0);
+
+    Int32 globalsBytes = 0;
+    UInt32 mainSize = 0;
+    UInt32 largestMissionSize = 0;
+    Int16 numMissions = 0;
+    Int16 numExclusiveMissions = 0;
+    UInt32 largestMissionLocals = 0;
+
+    // Empty root directory returns missing immediately without opening a relative path.
+    testRootDirectory.clear();
+    CFileMgr::Initialise();
+    openedToRead = 0;
+    CHECK(PortReadMainScriptHeaderFromDisk(0, &globalsBytes, &mainSize, &largestMissionSize,
+                                           &numMissions, &numExclusiveMissions,
+                                           &largestMissionLocals) == PORT_SCRIPT_HEADER_MISSING);
+    CHECK(openedToRead == 0);
+
+    testRootDirectory = std::string(gameRoot);
+    CFileMgr::Initialise();
+
+    // Missing main.scm returns missing without retry on ENOENT.
+    openedToRead = 0;
+    CHECK(PortReadMainScriptHeaderFromDisk(0, &globalsBytes, &mainSize, &largestMissionSize,
+                                           &numMissions, &numExclusiveMissions,
+                                           &largestMissionLocals) == PORT_SCRIPT_HEADER_MISSING);
+    CHECK(openedToRead == 1);
+
+    WriteMainScmFile(mainScmPath, pcProfile);
+
+    // Valid main.scm parses all six header fields accurately.
+    CHECK(PortReadMainScriptHeaderFromDisk(0, &globalsBytes, &mainSize, &largestMissionSize,
+                                           &numMissions, &numExclusiveMissions,
+                                           &largestMissionLocals) == PORT_SCRIPT_HEADER_OK);
+    CHECK(globalsBytes == pcProfile.globalsBytes);
+    CHECK(mainSize == pcProfile.mainSize);
+    CHECK(largestMissionSize == pcProfile.largestMissionSize);
+    CHECK(numMissions == pcProfile.numMissions);
+    CHECK(numExclusiveMissions == pcProfile.numExclusiveMissions);
+    CHECK(largestMissionLocals == pcProfile.largestMissionLocals);
+
+    // Transient open, read, and short-read faults recover via internal retries.
+    SetFault(OPERATION_OPEN, "main.scm", 0, 1);
+    CHECK(PortReadMainScriptHeaderFromDisk(0, &globalsBytes, &mainSize, &largestMissionSize,
+                                           &numMissions, &numExclusiveMissions,
+                                           &largestMissionLocals) == PORT_SCRIPT_HEADER_OK);
+    CHECK(fault.times == 0);
+
+    SetFault(OPERATION_READ, "main.scm", 0, 1);
+    CHECK(PortReadMainScriptHeaderFromDisk(0, &globalsBytes, &mainSize, &largestMissionSize,
+                                           &numMissions, &numExclusiveMissions,
+                                           &largestMissionLocals) == PORT_SCRIPT_HEADER_OK);
+    CHECK(fault.times == 0);
+
+    SetFault(OPERATION_SHORT_READ, "main.scm", 0, 1);
+    CHECK(PortReadMainScriptHeaderFromDisk(0, &globalsBytes, &mainSize, &largestMissionSize,
+                                           &numMissions, &numExclusiveMissions,
+                                           &largestMissionLocals) == PORT_SCRIPT_HEADER_OK);
+    CHECK(fault.times == 0);
+
+    // Persistent open, read, short-read, and negative-size I/O errors fail closed at Stage 1.
+    ResetLoadedScriptState();
+    useStructuredScriptBlock = true;
+    const Operation ioOps[] = {
+        OPERATION_OPEN,
+        OPERATION_READ,
+        OPERATION_SHORT_READ,
+        OPERATION_SIZE_NEG,
+    };
+    for (size_t i = 0; i < sizeof(ioOps) / sizeof(ioOps[0]); i++) {
+        const int failTimes = (ioOps[i] == OPERATION_SIZE_NEG) ? 1 : 4;
+        SetFault(ioOps[i], "main.scm", 0, failTimes);
+        CHECK(PortReadMainScriptHeaderFromDisk(0, &globalsBytes, &mainSize, &largestMissionSize,
+                                               &numMissions, &numExclusiveMissions,
+                                               &largestMissionLocals) == PORT_SCRIPT_HEADER_IO_ERROR);
+        CHECK(fault.times == 0);
+
+        SetFault(ioOps[i], "main.scm", 0, failTimes);
+        deletedWorlds = 0;
+        CHECK(!CGenericGameStorage::CheckSlotDataValid(0));
+        CHECK(deletedWorlds == 0);
+        CHECK(PcSaveHelper.GetErrorCode() == LOAD_NOT_SUCCESS_READ_ERR);
+        CHECK(fault.times == 0);
+    }
+
+    // totalSize < 7 is reported as malformed.
+    WriteWhole(mainScmPath, Bytes(6, 0x02));
+    CHECK(PortReadMainScriptHeaderFromDisk(0, &globalsBytes, &mainSize, &largestMissionSize,
+                                           &numMissions, &numExclusiveMissions,
+                                           &largestMissionLocals) == PORT_SCRIPT_HEADER_MALFORMED);
+
+    // Bad jumpTo cases: non-advancing, negative, >= SIZE_MAIN_SCRIPT, and past EOF.
+    const Int32 badJumps[] = {0, -16, SIZE_MAIN_SCRIPT, 90000};
+    for (size_t i = 0; i < sizeof(badJumps) / sizeof(badJumps[0]); i++) {
+        WriteMainScmFile(mainScmPath, pcProfile);
+        Bytes scm = ReadWhole(mainScmPath);
+        memcpy(&scm[3], &badJumps[i], sizeof(badJumps[i]));
+        WriteWhole(mainScmPath, scm);
+        CHECK(PortReadMainScriptHeaderFromDisk(0, &globalsBytes, &mainSize, &largestMissionSize,
+                                               &numMissions, &numExclusiveMissions,
+                                               &largestMissionLocals) == PORT_SCRIPT_HEADER_MALFORMED);
+    }
+
+    // fieldsOffset + 16 > multiScriptEnd is reported as malformed.
+    {
+        const UInt32 seg0 = 0u;
+        const UInt32 seg1 = 64u;
+        const UInt32 seg2 = seg1 + 32u;
+        const UInt32 seg3 = seg2 + 20u; // Less than 8 + 16 bytes for the five fields.
+        const UInt32 seg4 = seg3 + 16u;
+        const UInt32 seg5 = seg4 + 16u;
+        const UInt32 seg6 = seg5 + 16u;
+        Bytes scm(seg6 + 16u, 0);
+        const UInt32 offsets[6] = {seg0, seg1, seg2, seg3, seg4, seg5};
+        const Int32 targets[6] = {(Int32)seg1, (Int32)seg2, (Int32)seg3,
+                                  (Int32)seg4, (Int32)seg5, (Int32)seg6};
+        for (int i = 0; i < 6; i++) {
+            scm[offsets[i] + 0u] = 0x02u;
+            scm[offsets[i] + 1u] = 0x00u;
+            scm[offsets[i] + 2u] = 0x01u;
+            memcpy(&scm[offsets[i] + 3u], &targets[i], sizeof(targets[i]));
+        }
+        WriteWhole(mainScmPath, scm);
+        CHECK(PortReadMainScriptHeaderFromDisk(0, &globalsBytes, &mainSize, &largestMissionSize,
+                                               &numMissions, &numExclusiveMissions,
+                                               &largestMissionLocals) == PORT_SCRIPT_HEADER_MALFORMED);
+    }
+
+    // mainSize == 0 is reported as malformed.
+    ScriptDatasetProfile zeroMainProfile = pcProfile;
+    zeroMainProfile.mainSize = 0u;
+    WriteMainScmFile(mainScmPath, zeroMainProfile);
+    CHECK(PortReadMainScriptHeaderFromDisk(0, &globalsBytes, &mainSize, &largestMissionSize,
+                                           &numMissions, &numExclusiveMissions,
+                                           &largestMissionLocals) == PORT_SCRIPT_HEADER_MALFORMED);
+
+    CHECK(unlink(mainScmPath.c_str()) == 0);
+    CHECK(rmdir(scriptDir.c_str()) == 0);
+    CHECK(rmdir(dataDir.c_str()) == 0);
+    CHECK(rmdir(gameRoot) == 0);
+    testRootDirectory.clear();
+    CFileMgr::Initialise();
+    ResetLoadedScriptState();
+}
+
+void CheckTruncatedAndMultiBufferScriptHeaders()
+{
+    const ScriptDatasetProfile pcProfile = {43808, 194146u, 68439u, 135, 0, 964u};
+
+    Clear();
+    useStructuredScriptBlock = true;
+    CGame::bMissionPackGame = 0;
+    ConfigureLoadedScript(pcProfile);
+    CHECK(Save(0, 11));
+    const Bytes fullSave = ReadWhole(SlotPath(0));
+    CHECK(fullSave.size() == SAVE_SIZE);
+
+    // Truncated before scriptGlobalsOffset + 4 with valid checksum fails as corrupt.
+    {
+        Bytes shortBeforeGlobals(fullSave.begin(), fullSave.begin() + 200);
+        WriteValidChecksumSave(SlotPath(1), shortBeforeGlobals);
+        deletedWorlds = 0;
+        CHECK(!CGenericGameStorage::CheckSlotDataValid(1));
+        CHECK(deletedWorlds == 0);
+        CHECK(PcSaveHelper.GetErrorCode() == LOAD_NOT_SUCCESS_FILE_CORRUPT);
+    }
+
+    // Truncated after matching savedGlobalsBytes and before headerOffset + 16 fails as corrupt.
+    {
+        const size_t truncateLen =
+            SAVE_BLOCK_TAG_LENGTH + sizeof(CSimpleVariablesSaveStructure) +
+            SAVE_BLOCK_TAG_LENGTH + sizeof(Int32) + (size_t)pcProfile.globalsBytes + 128u;
+        Bytes shortBeforeHeader(fullSave.begin(), fullSave.begin() + truncateLen);
+        WriteValidChecksumSave(SlotPath(1), shortBeforeHeader);
+
+        deletedWorlds = 0;
+        CHECK(!CGenericGameStorage::CheckSlotDataValid(1));
+        CHECK(deletedWorlds == 0);
+        CHECK(PcSaveHelper.GetErrorCode() == LOAD_NOT_SUCCESS_FILE_CORRUPT);
+
+        // Direct Stage 2 GenericLoad also rejects truncated header before calling Init or ResetCheats.
+        bool wrongVersion = false;
+        scriptInitCalls = 0;
+        resetCheatsCalls = 0;
+        CHECK(!CGenericGameStorage::GenericLoad(wrongVersion));
+        CHECK(!wrongVersion);
+        CHECK(PcSaveHelper.GetErrorCode() == LOAD_NOT_SUCCESS_FILE_CORRUPT);
+        CHECK(scriptInitCalls == 0);
+        CHECK(resetCheatsCalls == 0);
+    }
+
+    // Negative savedGlobalsBytes with valid checksum fails as corrupt in Stage 1 and Stage 2.
+    {
+        Bytes negGlobals = fullSave;
+        const size_t globalsOffset =
+            SAVE_BLOCK_TAG_LENGTH + sizeof(CSimpleVariablesSaveStructure) + SAVE_BLOCK_TAG_LENGTH;
+        const Int32 negative = -16;
+        memcpy(&negGlobals[globalsOffset], &negative, sizeof(negative));
+        WriteValidChecksumSave(SlotPath(1), negGlobals);
+
+        deletedWorlds = 0;
+        CHECK(!CGenericGameStorage::CheckSlotDataValid(1));
+        CHECK(deletedWorlds == 0);
+        CHECK(PcSaveHelper.GetErrorCode() == LOAD_NOT_SUCCESS_FILE_CORRUPT);
+
+        bool wrongVersion = false;
+        scriptInitCalls = 0;
+        resetCheatsCalls = 0;
+        CHECK(!CGenericGameStorage::GenericLoad(wrongVersion));
+        CHECK(!wrongVersion);
+        CHECK(PcSaveHelper.GetErrorCode() == LOAD_NOT_SUCCESS_FILE_CORRUPT);
+        CHECK(scriptInitCalls == 0);
+        CHECK(resetCheatsCalls == 0);
+    }
+
+    // Verify Stage 2 work-buffer peek and rewind when header straddles 51200 or lies in chunk 2.
+    const Int32 crossBoundaryGlobals[] = {
+        48580, // Header starts at 51196 and straddles the 51200-byte work-buffer boundary.
+        50000, // Header starts at 52616, completely inside the second work buffer.
+    };
+    for (size_t i = 0; i < sizeof(crossBoundaryGlobals) / sizeof(crossBoundaryGlobals[0]); i++) {
+        const ScriptDatasetProfile wideProfile = {
+            crossBoundaryGlobals[i], 194146u, 68439u, 135, 0, 964u};
+        ScriptDatasetProfile mismatchProfile = wideProfile;
+        mismatchProfile.numMissions = (Int16)(wideProfile.numMissions + 2);
+
+        ConfigureLoadedScript(wideProfile);
+        CHECK(Save(2, (int)(50 + i)));
+        ConfigureLoadedScript(mismatchProfile);
+        CHECK(Save(3, (int)(60 + i)));
+
+        // Matching save across work-buffer boundary loads cleanly without cursor desync.
+        ConfigureLoadedScript(wideProfile);
+        deletedWorlds = 0;
+        loadedNumber = 0;
+        bool wrongVersion = true;
+        scriptInitCalls = 0;
+        CHECK(CGenericGameStorage::CheckSlotDataValid(2));
+        CHECK(deletedWorlds == 1);
+        CHECK(CGenericGameStorage::GenericLoad(wrongVersion));
+        CHECK(!wrongVersion);
+        CHECK(loadedNumber == (int)(50 + i));
+        CHECK(scriptInitCalls == 1);
+
+        // Mismatched save across work-buffer boundary rejects cleanly before Init or ResetCheats.
+        memset(&CTheScripts::ScriptSpace[16], 0x5A, 48);
+        deletedWorlds = 0;
+        CHECK(!CGenericGameStorage::CheckSlotDataValid(3));
+        CHECK(deletedWorlds == 0);
+        CHECK(PcSaveHelper.GetErrorCode() == LOAD_NOT_SUCCESS_WRONG_DATA_SET);
+
+        wrongVersion = false;
+        scriptInitCalls = 0;
+        resetCheatsCalls = 0;
+        CHECK(!CGenericGameStorage::GenericLoad(wrongVersion));
+        CHECK(wrongVersion);
+        CHECK(PcSaveHelper.GetErrorCode() == LOAD_NOT_SUCCESS_WRONG_DATA_SET);
+        CHECK(scriptInitCalls == 0);
+        CHECK(resetCheatsCalls == 0);
+        for (size_t b = 16; b < 64; b++)
+            CHECK(CTheScripts::ScriptSpace[b] == 0x5A);
+    }
+
+    ResetLoadedScriptState();
+}
+
+void CheckStage2CheatAndScriptGlobalPreservation()
+{
+    const ScriptDatasetProfile pcProfile = {43808, 194146u, 68439u, 135, 0, 964u};
+    const ScriptDatasetProfile ps2Profile = {43792, 196586u, 68437u, 151, 0, 964u};
+
+    Clear();
+    useStructuredScriptBlock = true;
+    CGame::bMissionPackGame = 0;
+
+    // Save a matching PC game with PIMP_CHEAT active and weather 3, plus a mismatched PS2 save.
+    CCheat::ResetCheats();
+    CCheat::ActivateCheat(CCheat::PIMP_CHEAT);
+    testForcedWeather = 3;
+    testTimeScale = 1.0f;
+    ConfigureLoadedScript(pcProfile);
+    CHECK(Save(0, 11));
+
+    CCheat::ResetCheats();
+    ConfigureLoadedScript(ps2Profile);
+    CHECK(Save(1, 22));
+
+    // Seed active live cheats, cheat strings, weather, time scale, and ScriptSpace sentinels.
+    ConfigureLoadedScript(pcProfile);
+    memset(&CTheScripts::ScriptSpace[16], 0xC3, 48);
+    CCheat::ResetCheats();
+    CCheat::ActivateCheat(CCheat::FLYINGCARS_CHEAT);
+    CCheat::ActivateCheat(CCheat::BULLETPROOF_CHEAT);
+    CCheat::ActivateCheat(CCheat::TAXINITRO_CHEAT);
+    CCheat::m_bHasPlayerCheated = true;
+    const char *typed = "HESOYAM";
+    for (const char *p = typed; *p; p++)
+        CCheat::AddToCheatString(*p);
+    snprintf(testPadCheatString, sizeof(testPadCheatString), "UDLR");
+    testForcedWeather = 7;
+    testTimeScale = 2.0f;
+    const std::string cheatStrBefore = CheatInspector::CheatString();
+
+    // Point ms_LoadFileName at the mismatched PS2 save via Stage 1 rejection.
+    deletedWorlds = 0;
+    CHECK(!CGenericGameStorage::CheckSlotDataValid(1));
+    CHECK(deletedWorlds == 0);
+    CHECK(PcSaveHelper.GetErrorCode() == LOAD_NOT_SUCCESS_WRONG_DATA_SET);
+
+    // Direct Stage 2 GenericLoad must preserve every active cheat, string, weather, and script byte.
+    bool wrongVersion = false;
+    resetCheatsCalls = 0;
+    simpleVarsExtractCalls = 0;
+    scriptInitCalls = 0;
+    scriptLoadCalls = 0;
+    CHECK(!CGenericGameStorage::GenericLoad(wrongVersion));
+    CHECK(wrongVersion);
+    CHECK(PcSaveHelper.GetErrorCode() == LOAD_NOT_SUCCESS_WRONG_DATA_SET);
+    CHECK(resetCheatsCalls == 0);
+    CHECK(simpleVarsExtractCalls == 0);
+    CHECK(scriptInitCalls == 0);
+    CHECK(scriptLoadCalls == 0);
+    CHECK(CCheat::IsCheatActive(CCheat::FLYINGCARS_CHEAT));
+    CHECK(CCheat::IsCheatActive(CCheat::BULLETPROOF_CHEAT));
+    CHECK(CCheat::IsCheatActive(CCheat::TAXINITRO_CHEAT));
+    CHECK(!CCheat::IsCheatActive(CCheat::PIMP_CHEAT));
+    CHECK(CCheat::m_bHasPlayerCheated);
+    CHECK(std::string(CheatInspector::CheatString()) == cheatStrBefore);
+    CHECK(strcmp(testPadCheatString, "UDLR") == 0);
+    CHECK(testForcedWeather == 7);
+    CHECK(testTimeScale == 2.0f);
+    for (size_t b = 16; b < 64; b++)
+        CHECK(CTheScripts::ScriptSpace[b] == 0xC3);
+
+    // Loading the matching PC save resets prior cheats and applies the saved state once.
+    deletedWorlds = 0;
+    CHECK(CGenericGameStorage::CheckSlotDataValid(0));
+    CHECK(deletedWorlds == 1);
+    wrongVersion = true;
+    resetCheatsCalls = 0;
+    simpleVarsExtractCalls = 0;
+    scriptInitCalls = 0;
+    loadedNumber = 0;
+    CHECK(CGenericGameStorage::GenericLoad(wrongVersion));
+    CHECK(!wrongVersion);
+    CHECK(loadedNumber == 11);
+    CHECK(resetCheatsCalls == 1);
+    CHECK(simpleVarsExtractCalls == 1);
+    CHECK(scriptInitCalls == 1);
+    CHECK(!CCheat::IsCheatActive(CCheat::FLYINGCARS_CHEAT));
+    CHECK(!CCheat::IsCheatActive(CCheat::BULLETPROOF_CHEAT));
+    CHECK(!CCheat::IsCheatActive(CCheat::TAXINITRO_CHEAT));
+    CHECK(CCheat::IsCheatActive(CCheat::PIMP_CHEAT));
+    CHECK(!CCheat::m_bHasPlayerCheated);
+    CHECK(CheatInspector::CheatString()[0] == '\0');
+    CHECK(testPadCheatString[0] == '\0');
+    CHECK(testForcedWeather == 3);
+    CHECK(testTimeScale == 1.0f);
+
+    // If Init leaves MainScriptSize == 0, CTheScripts::Load reports LOAD_NOT_SUCCESS_READ_ERR.
+    ResetLoadedScriptState();
+    useStructuredScriptBlock = true;
+    testRootDirectory.clear();
+    CFileMgr::Initialise();
+    CHECK(CGenericGameStorage::CheckSlotDataValid(0));
+    simulateInitReadFailure = true;
+    wrongVersion = false;
+    scriptInitCalls = 0;
+    resetCheatsCalls = 0;
+    CHECK(!CGenericGameStorage::GenericLoad(wrongVersion));
+    simulateInitReadFailure = false;
+    CHECK(!wrongVersion);
+    CHECK(scriptInitCalls == 1);
+    CHECK(resetCheatsCalls == 0);
+    CHECK(PcSaveHelper.GetErrorCode() == LOAD_NOT_SUCCESS_READ_ERR);
+
+    CCheat::ResetCheats();
+    ResetLoadedScriptState();
+}
+
+void CheckMissionPackValidationAndAbort()
+{
+    const ScriptDatasetProfile pcProfile = {43808, 194146u, 68439u, 135, 0, 964u};
+    const ScriptDatasetProfile ps2Profile = {43792, 196586u, 68437u, 151, 0, 964u};
+
+    Clear();
+    useStructuredScriptBlock = true;
+    CGame::bMissionPackGame = 0;
+
+    // Create base PC save (slot 0), base PS2 save (slot 1), and Mission Pack 1 PS2 save (slot 3).
+    ConfigureLoadedScript(pcProfile);
+    CHECK(Save(0, 11));
+    ConfigureLoadedScript(ps2Profile);
+    CHECK(Save(1, 22));
+    CGame::bMissionPackGame = 1;
+    CHECK(Save(3, 44));
+    CGame::bMissionPackGame = 0;
+
+    char gameRoot[] = "/tmp/gtasa-3ds-mpack-XXXXXX";
+    CHECK(mkdtemp(gameRoot) != NULL);
+    const std::string dataDir = std::string(gameRoot) + "/data";
+    const std::string scriptDir = dataDir + "/script";
+    const std::string mainScmPath = scriptDir + "/main.scm";
+    CHECK(mkdir(dataDir.c_str(), 0755) == 0);
+    CHECK(mkdir(scriptDir.c_str(), 0755) == 0);
+    testRootDirectory = std::string(gameRoot) + "/";
+    CFileMgr::Initialise();
+    WriteMainScmFile(mainScmPath, pcProfile);
+
+    const std::string mpackRoot = std::string(userDirectory) + "/MPACK";
+    const std::string mpack1Dir = mpackRoot + "/MPACK1";
+    const std::string mpack1Scm = mpack1Dir + "/SCR.SCM";
+
+    // Missing MPACK1 fails Stage 1 cleanly without deleting the world.
+    ConfigureLoadedScript(pcProfile);
+    CGame::bMissionPackGame = 0;
+    deletedWorlds = 0;
+    CHECK(!CGenericGameStorage::CheckSlotDataValid(3));
+    CHECK(deletedWorlds == 0);
+    CHECK(PcSaveHelper.GetErrorCode() == LOAD_NOT_SUCCESS_WRONG_DATA_SET);
+
+    // Direct Stage 2 on missing MPACK1 aborts via CheckMissionPackValidMenu before Init without 3DS_LSV.
+    CCheat::ResetCheats();
+    CCheat::ActivateCheat(CCheat::FLYINGCARS_CHEAT);
+    memset(&CTheScripts::ScriptSpace[16], 0x7E, 48);
+    bool wrongVersion = false;
+    scriptInitCalls = 0;
+    resetCheatsCalls = 0;
+    checkMissionPackValidCalls = 0;
+    CHECK(!CGenericGameStorage::GenericLoad(wrongVersion));
+    CHECK(!wrongVersion);
+    CHECK(PcSaveHelper.GetErrorCode() == NO_ERR_SUCCESS);
+    CHECK(checkMissionPackValidCalls == 1);
+    CHECK(scriptInitCalls == 0);
+    CHECK(resetCheatsCalls == 0);
+    CHECK(CCheat::IsCheatActive(CCheat::FLYINGCARS_CHEAT));
+    CHECK(CGame::bMissionPackGame == 0);
+    for (size_t b = 16; b < 64; b++)
+        CHECK(CTheScripts::ScriptSpace[b] == 0x7E);
+
+    // Mismatched MPACK1/SCR.SCM fails both Stage 1 and Stage 2 before Init or cheat reset.
+    CHECK(mkdir(mpackRoot.c_str(), 0755) == 0);
+    CHECK(mkdir(mpack1Dir.c_str(), 0755) == 0);
+    WriteMainScmFile(mpack1Scm, pcProfile);
+
+    deletedWorlds = 0;
+    CHECK(!CGenericGameStorage::CheckSlotDataValid(3));
+    CHECK(deletedWorlds == 0);
+    CHECK(PcSaveHelper.GetErrorCode() == LOAD_NOT_SUCCESS_WRONG_DATA_SET);
+
+    wrongVersion = false;
+    scriptInitCalls = 0;
+    resetCheatsCalls = 0;
+    CHECK(!CGenericGameStorage::GenericLoad(wrongVersion));
+    CHECK(wrongVersion);
+    CHECK(PcSaveHelper.GetErrorCode() == LOAD_NOT_SUCCESS_WRONG_DATA_SET);
+    CHECK(scriptInitCalls == 0);
+    CHECK(resetCheatsCalls == 0);
+    CHECK(CCheat::IsCheatActive(CCheat::FLYINGCARS_CHEAT));
+    CHECK(CGame::bMissionPackGame == 0);
+    for (size_t b = 16; b < 64; b++)
+        CHECK(CTheScripts::ScriptSpace[b] == 0x7E);
+
+    // Matching MPACK1/SCR.SCM passes Stage 1, fails closed on SD read error, and loads cleanly.
+    WriteMainScmFile(mpack1Scm, ps2Profile);
+
+    SetFault(OPERATION_READ, "SCR.SCM", 0, 4);
+    deletedWorlds = 0;
+    CHECK(!CGenericGameStorage::CheckSlotDataValid(3));
+    CHECK(deletedWorlds == 0);
+    CHECK(PcSaveHelper.GetErrorCode() == LOAD_NOT_SUCCESS_READ_ERR);
+    CHECK(fault.times == 0);
+
+    SetFault(OPERATION_READ, "SCR.SCM", 0, 4);
+    wrongVersion = false;
+    scriptInitCalls = 0;
+    resetCheatsCalls = 0;
+    CHECK(!CGenericGameStorage::GenericLoad(wrongVersion));
+    CHECK(!wrongVersion);
+    CHECK(PcSaveHelper.GetErrorCode() == LOAD_NOT_SUCCESS_READ_ERR);
+    CHECK(scriptInitCalls == 0);
+    CHECK(resetCheatsCalls == 0);
+    CHECK(fault.times == 0);
+
+    deletedWorlds = 0;
+    CHECK(CGenericGameStorage::CheckSlotDataValid(3));
+    CHECK(deletedWorlds == 1);
+    CHECK(PcSaveHelper.GetErrorCode() == NO_ERR_SUCCESS);
+
+    // If TEXT.GXT is missing while SCR.SCM matches, Stage 2 still aborts before Init without 3DS_LSV.
+    simulateMissingPackGxt = true;
+    wrongVersion = false;
+    scriptInitCalls = 0;
+    resetCheatsCalls = 0;
+    checkMissionPackValidCalls = 0;
+    CHECK(!CGenericGameStorage::GenericLoad(wrongVersion));
+    simulateMissingPackGxt = false;
+    CHECK(!wrongVersion);
+    CHECK(PcSaveHelper.GetErrorCode() == NO_ERR_SUCCESS);
+    CHECK(checkMissionPackValidCalls == 1);
+    CHECK(scriptInitCalls == 0);
+    CHECK(resetCheatsCalls == 0);
+
+    // Complete MPACK1 loads cleanly and switches CGame::bMissionPackGame to 1.
+    wrongVersion = true;
+    loadedNumber = 0;
+    scriptInitCalls = 0;
+    CHECK(CGenericGameStorage::GenericLoad(wrongVersion));
+    CHECK(!wrongVersion);
+    CHECK(loadedNumber == 44);
+    CHECK(CGame::bMissionPackGame == 1);
+    CHECK(scriptInitCalls == 1);
+
+    // From active MPACK1 (ps2Profile), a base PS2 save must still reject against PC main.scm.
+    deletedWorlds = 0;
+    CHECK(!CGenericGameStorage::CheckSlotDataValid(1));
+    CHECK(deletedWorlds == 0);
+    CHECK(PcSaveHelper.GetErrorCode() == LOAD_NOT_SUCCESS_WRONG_DATA_SET);
+
+    wrongVersion = false;
+    scriptInitCalls = 0;
+    CHECK(!CGenericGameStorage::GenericLoad(wrongVersion));
+    CHECK(wrongVersion);
+    CHECK(PcSaveHelper.GetErrorCode() == LOAD_NOT_SUCCESS_WRONG_DATA_SET);
+    CHECK(scriptInitCalls == 0);
+    CHECK(CGame::bMissionPackGame == 1);
+
+    // From active MPACK1 (ps2Profile), a base PC save validates against main.scm and loads cleanly.
+    deletedWorlds = 0;
+    CHECK(CGenericGameStorage::CheckSlotDataValid(0));
+    CHECK(deletedWorlds == 1);
+    CHECK(PcSaveHelper.GetErrorCode() == NO_ERR_SUCCESS);
+
+    wrongVersion = true;
+    loadedNumber = 0;
+    scriptInitCalls = 0;
+    CHECK(CGenericGameStorage::GenericLoad(wrongVersion));
+    CHECK(!wrongVersion);
+    CHECK(loadedNumber == 11);
+    CHECK(CGame::bMissionPackGame == 0);
+    CHECK(scriptInitCalls == 1);
+
+    CHECK(unlink(mpack1Scm.c_str()) == 0);
+    CHECK(rmdir(mpack1Dir.c_str()) == 0);
+    CHECK(rmdir(mpackRoot.c_str()) == 0);
+    CHECK(unlink(mainScmPath.c_str()) == 0);
+    CHECK(rmdir(scriptDir.c_str()) == 0);
+    CHECK(rmdir(dataDir.c_str()) == 0);
+    CHECK(rmdir(gameRoot) == 0);
+    testRootDirectory.clear();
+    CFileMgr::Initialise();
+    CCheat::ResetCheats();
+    ResetLoadedScriptState();
+}
+
 }  // namespace
 
 char *GetSavedGameDateAndTime(int slot)
@@ -1767,6 +2505,10 @@ int main()
     CheckSaveMissionNameTextUtf8();
     CheckScriptDataSetMismatchRejection();
     CheckMainMenuDiskScriptHeaderCheck();
+    CheckReadMainScriptHeaderBoundaryCases();
+    CheckTruncatedAndMultiBufferScriptHeaders();
+    CheckStage2CheatAndScriptGlobalPreservation();
+    CheckMissionPackValidationAndAbort();
 
     Clear();
     CHECK(rmdir(userDirectory) == 0);

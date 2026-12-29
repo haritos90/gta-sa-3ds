@@ -24,8 +24,33 @@
 
 int g_numSoundChannelsUsed;
 #ifdef PLATFORM_3DS
+extern void PortAudioLockStreamingChannelState();
+extern void PortAudioUnlockStreamingChannelState();
+
 static IDirectSoundBuffer *sLastVolumeBuffer[AE_NUM_PHYSICAL_CHANNELS];
 static LONG sLastVolumeHundredths[AE_NUM_PHYSICAL_CHANNELS];
+
+namespace {
+class StreamChannelLockGuard {
+  bool m_locked;
+
+public:
+  explicit StreamChannelLockGuard(UInt16 channelID)
+      : m_locked(channelID == 0) {
+    if (m_locked)
+      PortAudioLockStreamingChannelState();
+  }
+  ~StreamChannelLockGuard() {
+    if (m_locked)
+      PortAudioUnlockStreamingChannelState();
+  }
+};
+} // namespace
+
+void PortAudioInvalidateChannelVolumeCache(UInt16 channelID) {
+  if (channelID < AE_NUM_PHYSICAL_CHANNELS)
+    sLastVolumeBuffer[channelID] = NULL;
+}
 #endif
 
 // the values SetReverbAndDepth sets as FXSlot0's property 2 (the original's
@@ -61,15 +86,19 @@ CAEAudioChannel::CAEAudioChannel(IDirectSound *pDirectSound, UInt16 channelID,
   m_bLooping = false;
   m_bShouldStop = false;
 #ifdef PLATFORM_3DS
-  if (m_channelID < AE_NUM_PHYSICAL_CHANNELS)
+  if (m_channelID < AE_NUM_PHYSICAL_CHANNELS) {
+    StreamChannelLockGuard streamLock(m_channelID);
     sLastVolumeBuffer[m_channelID] = NULL;
+  }
 #endif
 }
 
 CAEAudioChannel::~CAEAudioChannel() {
 #ifdef PLATFORM_3DS
-  if (m_channelID < AE_NUM_PHYSICAL_CHANNELS)
+  if (m_channelID < AE_NUM_PHYSICAL_CHANNELS) {
+    StreamChannelLockGuard streamLock(m_channelID);
     sLastVolumeBuffer[m_channelID] = NULL;
+  }
 #endif
   if (m_pDirectSoundBuffer) {
 #ifdef PLATFORM_3DS
@@ -92,6 +121,9 @@ CAEAudioChannel::~CAEAudioChannel() {
 // forward call holds it to the second pass, after CAEAudioChannel's scalar
 // deleting destructor, as the original has it (4d7c00, 4d7c60)
 void CAEAudioChannel::SetVolume(float fVolume) {
+#ifdef PLATFORM_3DS
+  StreamChannelLockGuard streamLock(m_channelID);
+#endif
   if (m_pDirectSoundBuffer) {
 #ifdef PLATFORM_3DS
     const LONG newHundredths = (LONG)(fVolume * 100.0f);
@@ -155,10 +187,20 @@ void CAEAudioChannel::SetPosition(CVector *pPosition) {
                                         pPosition->z, DS3D_DEFERRED);
 }
 
-float CAEAudioChannel::GetVolume() { return m_fVol; }
+float CAEAudioChannel::GetVolume() {
+#ifdef PLATFORM_3DS
+  StreamChannelLockGuard streamLock(m_channelID);
+#endif
+  return m_fVol;
+}
 
 Bool8 CAEAudioChannel::IsBufferPlaying() {
+#ifdef PLATFORM_3DS
+  return (__atomic_load_n(&m_dwBufferStatus, __ATOMIC_ACQUIRE) &
+          DSBSTATUS_PLAYING) != 0;
+#else
   return m_dwBufferStatus & DSBSTATUS_PLAYING;
+#endif
 }
 
 UInt32 CAEAudioChannel::GetCurrentPlaybackPosition() {
@@ -307,8 +349,17 @@ void CAEAudioChannel::UpdateEnvironmentWithSoundType(Bool8 bApplyEnvironment) {
 }
 
 void CAEAudioChannel::UpdateStatus() {
+#ifdef PLATFORM_3DS
+  DWORD status = 0;
+  m_pDirectSoundBuffer->GetStatus(&status);
+  __atomic_store_n(&m_dwBufferStatus, status, __ATOMIC_RELEASE);
+
+  if (status & DSBSTATUS_BUFFERLOST)
+    Lost();
+#else
   m_pDirectSoundBuffer->GetStatus(&m_dwBufferStatus);
 
   if (m_dwBufferStatus & DSBSTATUS_BUFFERLOST)
     Lost();
+#endif
 }

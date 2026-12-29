@@ -20,6 +20,7 @@ LIMIT_NAMES = (
     "NUM_MISSION_LOCAL_VARIABLES",
     "NUM_USED_OBJECTS",
 )
+NUM_STREAMED_SCRIPTS = 82
 
 # Byte lengths after the argument-type tag for fixed-width script operands.
 ARG_LENGTHS = {
@@ -169,6 +170,15 @@ def parse_script_limits(text):
     return limits
 
 
+def _strip_c_comments_preserve_lines(text):
+    """Strip C and C++ comments while preserving line breaks and indentation."""
+    return re.sub(
+        r"//[^\n]*|/\*[\s\S]*?\*/",
+        lambda m: "\n" * m.group(0).count("\n") if m.group(0).startswith("/*") else "",
+        text,
+    )
+
+
 def _extract_case_blocks(source_text, filename):
     """Extract ProcessCommands* switch case bodies with their base indentation."""
     blocks = {}
@@ -182,8 +192,7 @@ def _extract_case_blocks(source_text, filename):
             for name in current:
                 blocks.setdefault(name, []).append((filename, base, list(body)))
 
-    for line in source_text.splitlines():
-        code = re.sub(r"//.*", "", line)
+    for code in _strip_c_comments_preserve_lines(source_text).splitlines():
         if re.match(r"\w.*\(", code):
             flush()
             current = []
@@ -224,7 +233,7 @@ def _extract_case_blocks(source_text, filename):
 
 def _is_xbox_version_always_false(handler_blocks):
     """Confirm COMMAND_IS_XBOX_VERSION unconditionally sets the compare flag to FALSE."""
-    if not handler_blocks:
+    if len(handler_blocks) != 1:
         return False
     _, _, body = handler_blocks[0]
     joined = strip_c_comments("\n".join(body))
@@ -419,6 +428,23 @@ def check_header_limits(header, limits, total_size=None):
         if value > limit:
             raise ScriptError(f"MAIN.SCM {label}={value} exceeds {limit_name}={limit}")
 
+    if len(header["streamed"]) > NUM_STREAMED_SCRIPTS:
+        raise ScriptError(
+            f"MAIN.SCM streamed count={len(header['streamed'])} exceeds "
+            f"NUM_STREAMED_SCRIPTS={NUM_STREAMED_SCRIPTS}"
+        )
+    seen_stems = set()
+    for name, _, declared_size in header["streamed"]:
+        stem = name.lower()
+        if stem in seen_stems:
+            raise ScriptError(f"MAIN.SCM declares duplicate streamed script {name!r}")
+        seen_stems.add(stem)
+        if declared_size <= 0 or declared_size > header["largest_streamed"]:
+            raise ScriptError(
+                f"MAIN.SCM streamed script {name!r} size {declared_size} out of range "
+                f"(1..{header['largest_streamed']})"
+            )
+
     if total_size is not None and header["mission_offsets"]:
         spans = list(header["mission_offsets"]) + [total_size]
         max_mission = limits["SIZE_MISSION_SCRIPT"]
@@ -539,8 +565,8 @@ def _resolve_jump_target(raw_target, part_start):
     return part_start - raw_target
 
 
-def _collect_jump_targets(instructions, part_start, engine):
-    """Collect (source_offset, target_offset) pairs for control-flow instructions."""
+def _iter_jump_targets(instructions, engine, strict_literals=False, part_name=""):
+    """Yield (source_offset, raw_target) for every control-flow instruction."""
     single_target_ops = {
         op
         for op in (
@@ -550,38 +576,93 @@ def _collect_jump_targets(instructions, part_start, engine):
             engine.names.get("COMMAND_GOSUB"),
             engine.names.get("COMMAND_GOSUB_FILE"),
             engine.names.get("COMMAND_START_NEW_SCRIPT"),
+            engine.names.get("COMMAND_LAUNCH_MISSION"),
         )
         if op is not None
     }
     switch_start_op = engine.names.get("COMMAND_SWITCH_START")
     switch_cont_op = engine.names.get("COMMAND_SWITCH_CONTINUED")
+    prefix = f"{part_name}: " if part_name else ""
 
-    edges = []
     for ins in instructions:
         if ins.opcode in single_target_ops and ins.args:
             val = _decode_int_arg(ins.args[0])
-            if val is not None:
-                edges.append((ins.offset, _resolve_jump_target(val, part_start)))
+            if val is None:
+                if strict_literals:
+                    op_name = engine.by_opcode.get(ins.opcode, str(ins.opcode))
+                    raise ScriptError(
+                        f"{prefix}{op_name} at 0x{ins.offset:x} has non-literal jump target"
+                    )
+                continue
+            yield ins.offset, val
         elif ins.opcode == switch_start_op and len(ins.args) == 18:
-            for arg_idx in (3, 5, 7, 9, 11, 13, 15, 17):
+            has_default = _decode_int_arg(ins.args[2])
+            if has_default is None and strict_literals:
+                raise ScriptError(
+                    f"{prefix}COMMAND_SWITCH_START at 0x{ins.offset:x} has non-literal default flag"
+                )
+            indices = (3, 5, 7, 9, 11, 13, 15, 17) if has_default != 0 else (5, 7, 9, 11, 13, 15, 17)
+            for arg_idx in indices:
                 val = _decode_int_arg(ins.args[arg_idx])
-                if val is not None:
-                    edges.append((ins.offset, _resolve_jump_target(val, part_start)))
+                if val is None:
+                    if strict_literals:
+                        raise ScriptError(
+                            f"{prefix}COMMAND_SWITCH_START at 0x{ins.offset:x} arg {arg_idx} "
+                            f"has non-literal jump target"
+                        )
+                    continue
+                yield ins.offset, val
         elif ins.opcode == switch_cont_op and len(ins.args) == 18:
             for arg_idx in (1, 3, 5, 7, 9, 11, 13, 15, 17):
                 val = _decode_int_arg(ins.args[arg_idx])
-                if val is not None:
-                    edges.append((ins.offset, _resolve_jump_target(val, part_start)))
-    return edges
+                if val is None:
+                    if strict_literals:
+                        raise ScriptError(
+                            f"{prefix}COMMAND_SWITCH_CONTINUED at 0x{ins.offset:x} arg {arg_idx} "
+                            f"has non-literal jump target"
+                        )
+                    continue
+                yield ins.offset, val
 
 
-def _prove_dead_xbox_guard(part_name, instructions, idx, part_start, part_end, valid_offsets, jump_edges, engine):
+def _collect_jump_targets(instructions, part_start, engine, strict_literals=False, part_name=""):
+    """Collect (source_offset, target_offset) pairs for control-flow instructions."""
+    return [
+        (src_offset, _resolve_jump_target(raw_target, part_start))
+        for src_offset, raw_target in _iter_jump_targets(
+            instructions, engine, strict_literals=strict_literals, part_name=part_name
+        )
+    ]
+
+
+def _collect_absolute_jump_targets(part_name, instructions, engine, strict_literals=False):
+    """Collect non-negative absolute (part_name, source_offset, target_offset) targets."""
+    return [
+        (part_name, src_offset, raw_target)
+        for src_offset, raw_target in _iter_jump_targets(
+            instructions, engine, strict_literals=strict_literals, part_name=part_name
+        )
+        if raw_target >= 0
+    ]
+
+
+def _prove_dead_xbox_guard(
+    part_name,
+    instructions,
+    idx,
+    part_start,
+    part_end,
+    valid_offsets,
+    jump_edges,
+    engine,
+    cross_part_edges=(),
+):
     """Prove instructions[idx] sits inside a dead IS_XBOX_VERSION + GOTO_IF_FALSE branch."""
     ins = instructions[idx]
     if not engine.xbox_version_is_false:
         raise ScriptError(
             f"{part_name}: opcode {ins.opcode} at 0x{ins.offset:x} cannot be accepted "
-            f"because COMMAND_IS_XBOX_VERSION is not proven FALSE in script13.cpp"
+            f"because COMMAND_IS_XBOX_VERSION is not proven FALSE in engine script handlers"
         )
 
     xbox_op = engine.names.get("COMMAND_IS_XBOX_VERSION")
@@ -643,6 +724,13 @@ def _prove_dead_xbox_guard(part_name, instructions, idx, part_start, part_end, v
                 f"[0x{dead_start:x}, 0x{target_offset:x})"
             )
 
+    for src_part, src_offset, dst_offset in cross_part_edges:
+        if dead_start <= dst_offset < target_offset:
+            raise ScriptError(
+                f"{src_part}: cross-part jump at 0x{src_offset:x} enters dead Xbox block "
+                f"[0x{dead_start:x}, 0x{target_offset:x}) in {part_name}"
+            )
+
     barrier_ops = {
         op
         for op in (
@@ -651,6 +739,7 @@ def _prove_dead_xbox_guard(part_name, instructions, idx, part_start, part_end, v
             engine.names.get("COMMAND_GOTO_IF_FALSE"),
             engine.names.get("COMMAND_GOSUB"),
             engine.names.get("COMMAND_GOSUB_FILE"),
+            engine.names.get("COMMAND_LAUNCH_MISSION"),
             engine.names.get("COMMAND_RETURN"),
             engine.names.get("COMMAND_SWITCH_START"),
             engine.names.get("COMMAND_SWITCH_CONTINUED"),
@@ -664,6 +753,7 @@ def _prove_dead_xbox_guard(part_name, instructions, idx, part_start, part_end, v
         if not (dead_start <= src_offset < target_offset)
     ]
     external_targets = {dst_offset for _, dst_offset in external_edges}
+    external_targets.update(dst_offset for _, _, dst_offset in cross_part_edges)
 
     # Walk backward across up to eight preceding conditions to locate the governing AND_OR.
     and_or_idx = None
@@ -690,7 +780,7 @@ def _prove_dead_xbox_guard(part_name, instructions, idx, part_start, part_end, v
             f"governing IS_XBOX_VERSION at 0x{xbox_ins.offset:x}"
         )
     and_or_mode = _decode_int_arg(and_or_ins.args[0])
-    if and_or_mode is None or not (0 <= and_or_mode <= 7):
+    if and_or_mode is None or not (0 <= and_or_mode <= 8):
         raise ScriptError(
             f"{part_name}: IS_XBOX_VERSION at 0x{xbox_ins.offset:x} is inside an OR chain "
             f"or invalid AND_OR mode ({and_or_mode})"
@@ -705,6 +795,12 @@ def _prove_dead_xbox_guard(part_name, instructions, idx, part_start, part_end, v
                 f"{part_name}: external jump at 0x{src_offset:x} targets 0x{dst_offset:x} "
                 f"inside IS_XBOX_VERSION guard sequence"
             )
+    for src_part, src_offset, dst_offset in cross_part_edges:
+        if dst_offset in guard_offsets:
+            raise ScriptError(
+                f"{src_part}: cross-part jump at 0x{src_offset:x} targets 0x{dst_offset:x} "
+                f"inside IS_XBOX_VERSION guard sequence in {part_name}"
+            )
 
     return DeadGuard(
         part=part_name,
@@ -715,7 +811,7 @@ def _prove_dead_xbox_guard(part_name, instructions, idx, part_start, part_end, v
     )
 
 
-def verify_part_coverage(part_name, instructions, part_start, part_end, engine):
+def verify_part_coverage(part_name, instructions, part_start, part_end, engine, cross_part_edges=()):
     """Verify every instruction in one part is implemented or proven dead behind IS_XBOX_VERSION."""
     valid_offsets = {ins.offset for ins in instructions}
     valid_offsets.add(part_end)
@@ -726,10 +822,20 @@ def verify_part_coverage(part_name, instructions, part_start, part_end, engine):
         if ins.opcode in engine.implemented:
             continue
         if jump_edges is None:
-            jump_edges = _collect_jump_targets(instructions, part_start, engine)
+            jump_edges = _collect_jump_targets(
+                instructions, part_start, engine, strict_literals=True, part_name=part_name
+            )
         dead_guards.append(
             _prove_dead_xbox_guard(
-                part_name, instructions, idx, part_start, part_end, valid_offsets, jump_edges, engine
+                part_name,
+                instructions,
+                idx,
+                part_start,
+                part_end,
+                valid_offsets,
+                jump_edges,
+                engine,
+                cross_part_edges=cross_part_edges,
             )
         )
     return dead_guards
@@ -752,17 +858,49 @@ def verify_scripts(main_bytes, streamed_entries, engine=None):
     unique_opcodes = set()
     dead_guards = []
 
+    main_parts = []
+    any_unimplemented_main = False
     for part_name, start, end in main_spans:
         instructions = disassemble_slice(main_bytes, start, end, engine)
-        dead_guards.extend(verify_part_coverage(part_name, instructions, start, end, engine))
+        if any(ins.opcode not in engine.implemented for ins in instructions):
+            any_unimplemented_main = True
+        main_parts.append((part_name, start, end, instructions))
         total_instructions += len(instructions)
         unique_opcodes.update(ins.opcode for ins in instructions)
 
-    streamed_sizes = {name.lower(): length for name, _, length in header["streamed"]}
+    # Collect absolute jump targets across all MAIN.SCM parts whenever a dead guard is present.
+    abs_edges_by_part = {}
+    if any_unimplemented_main:
+        for part_name, _, _, instructions in main_parts:
+            abs_edges_by_part[part_name] = _collect_absolute_jump_targets(
+                part_name, instructions, engine, strict_literals=True
+            )
+
+    for part_name, start, end, instructions in main_parts:
+        cross_edges = []
+        if any_unimplemented_main:
+            for other_part, edges in abs_edges_by_part.items():
+                if other_part != part_name:
+                    cross_edges.extend(edges)
+        dead_guards.extend(
+            verify_part_coverage(
+                part_name, instructions, start, end, engine, cross_part_edges=cross_edges
+            )
+        )
+
+    streamed_sizes = {}
+    for name, _, length in header["streamed"]:
+        stem = name.lower()
+        if stem in streamed_sizes:
+            raise ScriptError(f"MAIN.SCM declares duplicate streamed script {name!r}")
+        streamed_sizes[stem] = length
+
     seen_streamed = set()
     streamed_checked = 0
     for entry_name, entry_bytes in streamed_entries:
         stem = entry_name.rsplit(".", 1)[0].lower()
+        if stem in seen_streamed:
+            raise ScriptError(f"SCRIPT.IMG contains duplicate streamed script {entry_name!r}")
         seen_streamed.add(stem)
         if stem == "aaa":
             if "seg5" in header and len(header["seg5"]) == 8:
@@ -784,7 +922,8 @@ def verify_scripts(main_bytes, streamed_entries, engine=None):
         unique_opcodes.update(ins.opcode for ins in instructions)
         streamed_checked += 1
 
-    missing_streamed = sorted(set(streamed_sizes) - seen_streamed - {"aaa"})
+    excluded = set() if len(header.get("seg5", b"")) == 8 else {"aaa"}
+    missing_streamed = sorted(set(streamed_sizes) - seen_streamed - excluded)
     if missing_streamed:
         raise ScriptError(
             f"SCRIPT.IMG is missing streamed scripts declared in MAIN.SCM: {', '.join(missing_streamed)}"
@@ -803,17 +942,11 @@ def verify_scripts(main_bytes, streamed_entries, engine=None):
 
 def verify_disc(iso_path, engine=None):
     """Read MAIN.SCM and SCRIPT.IMG read-only from an ISO 9660 image and verify coverage."""
-    image = disc.DiscImage(iso_path)
-    archive = None
-    try:
+    with disc.DiscImage(iso_path) as image:
         main_bytes = image.read("DATA/SCRIPT/MAIN.SCM")
-        img_offset, _ = image.span("DATA/SCRIPT/SCRIPT.IMG")
-        archive = disc.Archive(iso_path, img_offset)
-        streamed_entries = [(entry[0], archive.read(entry)) for entry in archive.entries]
-    finally:
-        if archive is not None:
-            archive.close()
-        image.close()
+        img_offset, img_size = image.span("DATA/SCRIPT/SCRIPT.IMG")
+        with disc.Archive(iso_path, img_offset, img_size) as archive:
+            streamed_entries = [(entry[0], archive.read(entry)) for entry in archive.entries]
 
     return verify_scripts(main_bytes, streamed_entries, engine=engine)
 
@@ -826,8 +959,12 @@ def main(argv=None):
     parser.add_argument("--source", default=None, help="Path to src/Game/Control")
     args = parser.parse_args(argv)
 
-    engine = load_engine_spec(args.source)
-    summary = verify_disc(args.disc, engine=engine)
+    try:
+        engine = load_engine_spec(args.source)
+        summary = verify_disc(args.disc, engine=engine)
+    except (OSError, disc.DiscError, ScriptError) as error:
+        print(f"scripts: {error}", file=sys.stderr)
+        return 2
     print(
         f"verified {args.disc}: {summary['main_parts']} MAIN.SCM parts, "
         f"{summary['streamed_scripts']} SCRIPT.IMG scripts, "

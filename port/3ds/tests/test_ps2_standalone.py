@@ -192,7 +192,7 @@ def build_synthetic_standalone_files(
 
     # Replace synthetic GTA3.IMG with world model, texture, collision, and grass ground texture.
     model = disc_model(disc_geometry([native_mesh(batch(SQUARE, (0, 1), FLAT))], models.FLAG_TEXTURED))
-    tex = disc_dictionary(disc_texture(b"wall", 16, 16, 4, [(16, 16, bytes(256))], grey_palette(4)))
+    tex = disc_dictionary(disc_texture(b"wall", 16, 16, 4, [(32, 16, bytes(512))], grey_palette(4)))
     gras07_txd = disc_dictionary(
         disc_texture(b"gras07Si", 32, 16, 8, [(32, 16, bytes([2]) * (32 * 16))], grey_palette(8))
     )
@@ -764,6 +764,35 @@ class StandaloneConvertTests(unittest.TestCase):
             convert.main(["--disc", str(iso_path), "--output", str(self.work / "out"), "--link"])
         self.assertNotEqual(ctx.exception.code, 0)
         self.assertIn("--link requires --game", err.getvalue())
+
+    def test_validate_copied_scripts_rejects_duplicate_stems_and_missing_aaa(self):
+        seg5 = b"\x01\x02\x03\x04\x05\x06\x07\x08"
+        main_code = encode_op(1, arg_i8(0))
+        streamed_code = encode_op(78)
+
+        # Duplicate stem in SCRIPT.IMG rejected.
+        out_dup = self.work / "dup_img"
+        (out_dup / "data" / "script").mkdir(parents=True)
+        (out_dup / "data" / "script" / "main.scm").write_bytes(
+            build_main_scm(main_code, streamed=(("demo.scm", streamed_code),), seg5=seg5)
+        )
+        (out_dup / "data" / "script" / "script.img").write_bytes(
+            archive([("demo.scm", streamed_code), ("DEMO.SCM", streamed_code)])
+        )
+        with self.assertRaisesRegex(scripts.ScriptError, "duplicate streamed script"):
+            convert._validate_copied_scripts(out_dup, game_source_dir=self.src_dir)
+
+        # Missing aaa.scm when declared with 8-byte seg5 rejected.
+        out_no_aaa = self.work / "no_aaa"
+        (out_no_aaa / "data" / "script").mkdir(parents=True)
+        (out_no_aaa / "data" / "script" / "main.scm").write_bytes(
+            build_main_scm(main_code, streamed=(("aaa.scm", seg5), ("demo.scm", streamed_code)), seg5=seg5)
+        )
+        (out_no_aaa / "data" / "script" / "script.img").write_bytes(
+            archive([("demo.scm", streamed_code)])
+        )
+        with self.assertRaisesRegex(scripts.ScriptError, "aaa"):
+            convert._validate_copied_scripts(out_no_aaa, game_source_dir=self.src_dir)
 
 
 if __name__ == "__main__":

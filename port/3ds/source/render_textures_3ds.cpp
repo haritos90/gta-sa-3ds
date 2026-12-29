@@ -548,6 +548,8 @@ void DecodeAlphaBlock(const RwUInt8 *block, RwUInt32 format, RwUInt8 rgba[16][4]
 bool UploadDXTNoFlush(RasterData *data, RwUInt32 level, const RwUInt8 *source, size_t sourceBytes, RwUInt32 width,
                       RwUInt32 height, RwUInt32 format, PortParticleCrop *cropOut)
 {
+    if (cropOut)
+        *cropOut = PortParticleCropFull();
     if (!data->allocated)
         return true;
     if (data->vram && data->vramGameTex && !DemoteVramGameTexture(data, false, false))
@@ -584,8 +586,10 @@ bool UploadDXTNoFlush(RasterData *data, RwUInt32 level, const RwUInt8 *source, s
 
 bool UploadPalettisedNoFlush(RasterData *data, RwUInt32 level, const RwUInt8 *palette, size_t paletteBytes,
                              const RwUInt8 *source, size_t sourceBytes, RwUInt32 width, RwUInt32 height,
-                             PortPaletteFormat palFormat, PortParticleCrop *cropOut)
+                             PortPaletteFormat palFormat, bool packed4, size_t rowPitch, PortParticleCrop *cropOut)
 {
+    if (cropOut)
+        *cropOut = PortParticleCropFull();
     if (!data->allocated)
         return true;
     if (data->vram && data->vramGameTex && !DemoteVramGameTexture(data, false, false))
@@ -600,7 +604,7 @@ bool UploadPalettisedNoFlush(RasterData *data, RwUInt32 level, const RwUInt8 *pa
     unsigned int cropBounds[5] = {0u, 0u, 0u, 0u, 0u};
     unsigned long long start = PortCountersNow();
     bool decoded = PortPaletteDecodeTiled(storage, dstWidth, dstHeight, gpuFmt, data->alpha, palette, paletteBytes,
-                                          source, sourceBytes, width, height, palFormat,
+                                          source, sourceBytes, width, height, palFormat, packed4, rowPitch,
                                           (cropOut && data->alpha) ? cropBounds : NULL);
     PortCountersAdd(PORT_COST_TEXTURE, start);
     if (!decoded)
@@ -733,9 +737,9 @@ struct NativeTextureHeader {
     RwUInt8 flags;
 };
 
-bool NativeHasAlpha(const NativeTextureHeader &header)
+bool NativeHasAlpha(const NativeTextureHeader &header, bool palettised)
 {
-    return PortNativeHasAlpha(header.id, header.d3dFormat, header.flags);
+    return PortNativeHasAlpha(header.id, header.d3dFormat, header.flags, palettised);
 }
 
 RwTexDictionary *NewestDictionaryCB(RwTexDictionary *dictionary, void *out)
@@ -1719,7 +1723,7 @@ RwBool NativeTextureRead(void *streamIn, void *textureOut, RwInt32)
             return FALSE;
         structRemaining -= (RwUInt32)paletteBytes;
     }
-    bool alpha = NativeHasAlpha(header);
+    bool alpha = NativeHasAlpha(header, palFormat != PORT_PAL_NONE);
     RwUInt32 levels = header.numMipLevels ? header.numMipLevels : 1;
     RwUInt8 *preReadLevel0 = NULL;
     RwUInt32 preReadLevel0Size = 0;
@@ -1869,9 +1873,21 @@ RwBool NativeTextureRead(void *streamIn, void *textureOut, RwInt32)
             if (palFormat != PORT_PAL_NONE) {
                 const bool wantCrop = PortParticleCropScopeActive() && dstLevel == 0 &&
                                       width == data->texture.width && height == data->texture.height;
+                const bool packed4 =
+                    palFormat == PORT_PAL_4 && (header.depth == 4u || (header.depth == 0u && size < width * height));
+                size_t rowPitch = 0u;
+                if (packed4) {
+                    const size_t minPacked = PortPaletteLevelMinBytes(width, height, PORT_PAL_4);
+                    if (height > 0 && size > minPacked && size % height == 0)
+                        rowPitch = size / height;
+                } else {
+                    rowPitch = width;
+                    if (height > 0 && size > (size_t)width * height && size % height == 0)
+                        rowPitch = size / height;
+                }
                 PortParticleCrop crop;
                 if (!UploadPalettisedNoFlush(data, dstLevel, palette, paletteBytes, pixels, size, width, height,
-                                             palFormat, wantCrop ? &crop : NULL)) {
+                                             palFormat, packed4, rowPitch, wantCrop ? &crop : NULL)) {
                     PortMemoryRasterFree(size);
                     free(pixels);
                     RwRasterDestroy(raster);

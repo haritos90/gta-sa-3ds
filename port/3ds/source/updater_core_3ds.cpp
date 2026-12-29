@@ -597,6 +597,89 @@ bool PortUpdateVersionIsPrerelease(const char *text)
     return parsed.prerelease[0] != '\0';
 }
 
+static bool EqualsAsciiCaseInsensitive(const char *a, const char *b)
+{
+    if (!a || !b)
+        return false;
+    while (*a && *b) {
+        unsigned char ca = (unsigned char)*a++;
+        unsigned char cb = (unsigned char)*b++;
+        if (ca >= 'A' && ca <= 'Z')
+            ca = (unsigned char)(ca - 'A' + 'a');
+        if (cb >= 'A' && cb <= 'Z')
+            cb = (unsigned char)(cb - 'A' + 'a');
+        if (ca != cb)
+            return false;
+    }
+    return *a == '\0' && *b == '\0';
+}
+
+static bool HasSemverPrereleasePrefix(const char *text)
+{
+    uint32_t major = 0;
+    uint32_t minor = 0;
+    uint32_t patch = 0;
+    const char *p = text;
+    if (!ParseUint32Part(&p, &major) || *p != '.')
+        return false;
+    p++;
+    if (!ParseUint32Part(&p, &minor) || *p != '.')
+        return false;
+    p++;
+    if (!ParseUint32Part(&p, &patch) || *p != '-')
+        return false;
+    p++;
+    return *p != '\0' && *p != ' ' && *p != '\t' && *p != '\r' && *p != '\n';
+}
+
+bool PortUpdateFormatVersionFooter(const char *version, const char *stableLabel, const char *unstableLabel,
+                                   char *out, size_t outSize)
+{
+    if (!out || outSize == 0)
+        return false;
+    const char *raw = (version && version[0] != '\0') ? version : "0.0.0";
+    while (*raw == ' ' || *raw == '\t')
+        raw++;
+    size_t rawLen = strlen(raw);
+    while (rawLen > 0 && (raw[rawLen - 1] == ' ' || raw[rawLen - 1] == '\t' ||
+                          raw[rawLen - 1] == '\r' || raw[rawLen - 1] == '\n'))
+        rawLen--;
+    if (rawLen == 0) {
+        raw = "0.0.0";
+        rawLen = 5;
+    } else if ((raw[0] == 'v' || raw[0] == 'V') && rawLen > 1 && raw[1] >= '0' && raw[1] <= '9') {
+        raw++;
+        rawLen--;
+    }
+
+    PortUpdateVersion parsed;
+    const bool valid = PortUpdateParseVersion(raw, &parsed);
+    const char *stableTrack = (stableLabel && stableLabel[0] != '\0') ? stableLabel : "Stable";
+    const char *unstableTrack = (unstableLabel && unstableLabel[0] != '\0') ? unstableLabel : "Unstable";
+    int written = 0;
+    if (valid) {
+        if (parsed.prerelease[0] != '\0') {
+            if (EqualsAsciiCaseInsensitive(parsed.prerelease, "unstable")) {
+                written = snprintf(out, outSize, "v%u.%u.%u (%s)", (unsigned)parsed.major, (unsigned)parsed.minor,
+                                   (unsigned)parsed.patch, unstableTrack);
+            } else {
+                written = snprintf(out, outSize, "v%u.%u.%u-%s (%s)", (unsigned)parsed.major, (unsigned)parsed.minor,
+                                   (unsigned)parsed.patch, parsed.prerelease, unstableTrack);
+            }
+        } else {
+            written = snprintf(out, outSize, "v%u.%u.%u (%s)", (unsigned)parsed.major, (unsigned)parsed.minor,
+                               (unsigned)parsed.patch, stableTrack);
+        }
+    } else if (HasSemverPrereleasePrefix(raw)) {
+        written = snprintf(out, outSize, "v%.*s (%s)", (int)rawLen, raw, unstableTrack);
+    } else if (raw[0] >= '0' && raw[0] <= '9') {
+        written = snprintf(out, outSize, "v%.*s", (int)rawLen, raw);
+    } else {
+        written = snprintf(out, outSize, "%.*s", (int)rawLen, raw);
+    }
+    return written > 0 && (size_t)written < outSize;
+}
+
 bool PortUpdateReleaseMatchesChannel(const PortUpdateReleaseInfo *rel, enum PortUpdateChannel channel)
 {
     if (!rel || rel->draft)

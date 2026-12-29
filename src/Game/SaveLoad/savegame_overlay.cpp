@@ -72,6 +72,10 @@
 #include "SaveTranslation.h"
 #else
 #include "pcsave.h"
+extern "C" int PortPrecheckActiveBlockScriptsHeader(uint8 targetMissionPack);
+static const int PORT_BLOCK_SCRIPTS_PRECHECK_WRONG_DATA_SET = 3;
+static const int PORT_BLOCK_SCRIPTS_PRECHECK_IO_ERROR = 4;
+static const int PORT_BLOCK_SCRIPTS_PRECHECK_CORRUPT = 5;
 #endif
 #include <string.h>
 
@@ -1996,7 +2000,46 @@ void CTheScripts::Load() {
   UInt16 ScriptIndex;
   Int32 ScriptSpaceIndex, BytesToLoad;
 
+#ifdef PLATFORM_3DS
+  const uint8 TargetMissionPack = CGame::bMissionPackGame;
+  const int PrecheckResult =
+      PortPrecheckActiveBlockScriptsHeader(TargetMissionPack);
+  if (PrecheckResult == PORT_BLOCK_SCRIPTS_PRECHECK_WRONG_DATA_SET) {
+    PcSaveHelper.SetErrorCode(LOAD_NOT_SUCCESS_WRONG_DATA_SET);
+    CGenericGameStorage::SetStorageFailed(true);
+    return;
+  }
+  if (PrecheckResult == PORT_BLOCK_SCRIPTS_PRECHECK_IO_ERROR) {
+    PcSaveHelper.SetErrorCode(LOAD_NOT_SUCCESS_READ_ERR);
+    CGenericGameStorage::SetStorageFailed(true);
+    return;
+  }
+  if (PrecheckResult == PORT_BLOCK_SCRIPTS_PRECHECK_CORRUPT) {
+    PcSaveHelper.SetErrorCode(LOAD_NOT_SUCCESS_FILE_CORRUPT);
+    CGenericGameStorage::SetStorageFailed(true);
+    return;
+  }
+  // Abort before Init so a missing pack never falls through to base main.scm.
+  if (TargetMissionPack != 0 &&
+      !FrontEndMenuManager.CheckMissionPackValidMenu()) {
+    CGenericGameStorage::SetStorageFailed(true);
+    return;
+  }
+#endif
+
   Init();
+
+#ifdef PLATFORM_3DS
+  if (TargetMissionPack != 0 && CGame::bMissionPackGame != TargetMissionPack) {
+    CGenericGameStorage::SetStorageFailed(true);
+    return;
+  }
+  if (MainScriptSize == 0) {
+    PcSaveHelper.SetErrorCode(LOAD_NOT_SUCCESS_READ_ERR);
+    CGenericGameStorage::SetStorageFailed(true);
+    return;
+  }
+#endif
 
   CGenericGameStorage::LoadDataFromWorkBuffer(
       &NumberOfBytesForGlobalVariables,

@@ -81,6 +81,8 @@ PortHeapSplit PortHeapSplitForGrant(unsigned int granted)
 void PortHeapSplitSetCapsForDataSet(PortHeapSplit *split, unsigned int textureCap, unsigned int streamingCap,
                                     bool isPs2)
 {
+    if (!split)
+        return;
     split->texture = 0;
     split->streaming = 0;
     if (split->mode == PORT_HEAP_FULL || split->mode == PORT_HEAP_REDUCED) {
@@ -93,12 +95,14 @@ void PortHeapSplitSetCapsForDataSet(PortHeapSplit *split, unsigned int textureCa
 
 void PortHeapSplitSetCaps(PortHeapSplit *split, unsigned int textureCap, unsigned int streamingCap)
 {
+    if (!split)
+        return;
     PortHeapSplitSetCapsForDataSet(split, textureCap, streamingCap, false);
 }
 
 void PortHeapSplitApplyPs2FullGrant(PortHeapSplit *split)
 {
-    if (split->mode != PORT_HEAP_FULL)
+    if (!split || split->mode != PORT_HEAP_FULL)
         return;
     PortHeapSplitSetCapsForDataSet(split, GTASA_3DS_PS2_TEXTURE_BUDGET, GTASA_3DS_PS2_STREAMING_MEMORY_BUDGET, true);
 }

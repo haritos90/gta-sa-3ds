@@ -262,6 +262,36 @@ void TestPs2FullGrant()
     PortHeapSplitApplyPs2FullGrant(&split);
     CHECK(split.texture == 26 * MIB && split.streaming == 27 * MIB);
 
+    // Null split pointers are safely ignored across cap and PS2 helpers.
+    PortHeapSplitSetCaps(NULL, 34 * MIB, 22 * MIB);
+    PortHeapSplitSetCapsForDataSet(NULL, 26 * MIB, 28 * MIB, true);
+    PortHeapSplitApplyPs2FullGrant(NULL);
+
+    // One page below full grant (109.25 MiB - 0x1000) stays reduced and ignores PS2 full-grant reserve.
+    split = PortHeapSplitForGrant(GTASA_3DS_FULL_HEAP_MIN + 60 * MIB - 0x1000);
+    CHECK(split.mode == PORT_HEAP_REDUCED);
+    const unsigned int nearFullTex = split.texture;
+    const unsigned int nearFullStream = split.streaming;
+    PortHeapSplitApplyPs2FullGrant(&split);
+    CHECK(split.texture == nearFullTex && split.streaming == nearFullStream);
+    PortHeapSplitSetCapsForDataSet(&split, 28 * MIB, 30 * MIB, true);
+    CHECK(split.texture == 28 * MIB);
+    CHECK(split.streaming == split.heap - GTASA_3DS_MAIN_STACK_SIZE - PortHeapHeapReserve(split.heap));
+    CHECK(split.streaming == 21 * MIB);
+
+    // Exact 110.25 MiB saturation boundary reaches full 28 MiB PS2 streaming cap; one page below clamps cleanly.
+    const unsigned int ps2FullCapGrant =
+        60 * MIB + GTASA_3DS_MAIN_STACK_SIZE + GTASA_3DS_PS2_HEAP_RESERVE + GTASA_3DS_PS2_STREAMING_MEMORY_BUDGET;
+    CHECK(ps2FullCapGrant == 110 * MIB + 256 * 1024);
+    split = PortHeapSplitForGrant(ps2FullCapGrant);
+    CHECK(split.mode == PORT_HEAP_FULL);
+    PortHeapSplitApplyPs2FullGrant(&split);
+    CHECK(split.texture == 26 * MIB && split.streaming == 28 * MIB);
+    split = PortHeapSplitForGrant(ps2FullCapGrant - 0x1000);
+    CHECK(split.mode == PORT_HEAP_FULL);
+    PortHeapSplitApplyPs2FullGrant(&split);
+    CHECK(split.texture == 26 * MIB && split.streaming == 28 * MIB - 0x1000);
+
     // Reduced and Old 3DS grants are untouched by the PS2 full-grant rebalance.
     split = PortHeapSplitForGrant(80 * MIB - (11 * MIB + 512 * 1024));
     CHECK(split.mode == PORT_HEAP_REDUCED);
@@ -269,6 +299,21 @@ void TestPs2FullGrant()
     const unsigned int origStream = split.streaming;
     PortHeapSplitApplyPs2FullGrant(&split);
     CHECK(split.texture == origTex && split.streaming == origStream);
+
+    // Insufficient and too-small grants keep zero texture and streaming budgets under PS2 helpers.
+    split = PortHeapSplitForGrant(55 * MIB);
+    CHECK(split.mode == PORT_HEAP_INSUFFICIENT);
+    PortHeapSplitApplyPs2FullGrant(&split);
+    CHECK(split.texture == 0 && split.streaming == 0);
+    PortHeapSplitSetCapsForDataSet(&split, 26 * MIB, 28 * MIB, true);
+    CHECK(split.texture == 0 && split.streaming == 0);
+
+    split = PortHeapSplitForGrant(2 * MIB);
+    CHECK(split.mode == PORT_HEAP_TOO_SMALL);
+    PortHeapSplitApplyPs2FullGrant(&split);
+    CHECK(split.texture == 0 && split.streaming == 0);
+    PortHeapSplitSetCapsForDataSet(&split, 26 * MIB, 28 * MIB, true);
+    CHECK(split.texture == 0 && split.streaming == 0);
 
     // Custom caps on PS2 full grant respect the PS2 heap reserve.
     split = PortHeapSplitForGrant(114000 * 1024);

@@ -5,7 +5,6 @@
 #include "AETrackLoader.h"
 #include "AEVorbisDecoder.h"
 #ifdef PLATFORM_3DS
-#include "AEPS2Adpcm.h"
 #include "AEPS2AdpcmDecoder.h"
 #include <new>
 #endif
@@ -14,6 +13,9 @@
 #ifdef PLATFORM_3DS
 #include "../Core/Timer.h"
 #include "audio_stats_3ds.h"
+#ifdef __3DS__
+#include "diag_hooks_3ds.h"
+#endif
 #include "memory_3ds.h"
 #include "suspend_3ds.h"
 #include "threads_3ds.h"
@@ -95,20 +97,23 @@ public:
 static CAEStreamingDecoder *CreateGameStreamDecoder(CAEDataStream *stream) {
   if (!stream)
     return nullptr;
-  CAEStreamingDecoder *decoder =
-      AEPS2AudioUsesAdpcmStreams()
-          ? static_cast<CAEStreamingDecoder *>(
-                new (std::nothrow) CAEPS2AdpcmDecoder(stream, false))
-          : static_cast<CAEStreamingDecoder *>(
-                new (std::nothrow) CAEVorbisDecoder(stream, false));
-  if (!decoder) {
-#ifdef __3DS__
-    delete stream;
-#else
-    IStream *volatile iface = stream;
-    iface->Release();
-#endif
+
+  unsigned char magic[4] = {0u, 0u, 0u, 0u};
+  const size_t got = stream->FillBuffer(magic, sizeof(magic));
+  if (stream->Seek(0, FILE_BEGIN) < 0) {
+    stream->Release();
+    return nullptr;
   }
+
+  const bool isP2ad = (got == sizeof(magic) && magic[0] == 'P' &&
+                       magic[1] == '2' && magic[2] == 'A' && magic[3] == 'D');
+  CAEStreamingDecoder *decoder =
+      isP2ad ? static_cast<CAEStreamingDecoder *>(
+                   new (std::nothrow) CAEPS2AdpcmDecoder(stream, false))
+             : static_cast<CAEStreamingDecoder *>(
+                   new (std::nothrow) CAEVorbisDecoder(stream, false));
+  if (!decoder)
+    stream->Release();
   return decoder;
 }
 #endif
@@ -144,6 +149,21 @@ static void StoreStreamInt(int *target, int value) {
   *target = value;
 #endif
 }
+
+#ifdef PLATFORM_3DS
+static bool WaitWhileStreamPaused(const bool *activeFlag) {
+  while (__atomic_load_n(&s_streamPauseRequested, __ATOMIC_ACQUIRE) &&
+         LoadStreamActive(activeFlag) && !PortSuspendExiting()) {
+    uint32_t epoch = __atomic_load_n(&s_streamPauseEpoch, __ATOMIC_ACQUIRE);
+    if (__atomic_load_n(&s_streamPausedEpoch, __ATOMIC_RELAXED) != epoch) {
+      __atomic_store_n(&s_streamPausedEpoch, epoch, __ATOMIC_RELEASE);
+      LightEvent_Signal(&s_streamPausedEvent);
+    }
+    LightEvent_Wait(&s_streamResumeEvent);
+  }
+  return LoadStreamActive(activeFlag) && !PortSuspendExiting();
+}
+#endif
 
 CAEStreamThread::CAEStreamThread()
 #if defined(PLATFORM_3DS) || defined(PLATFORM_LINUX)
@@ -306,22 +326,7 @@ DWORD WINAPI CAEStreamThread::MainLoop(void *pData) {
 
   while (LoadStreamActive(&_this->m_bActive)) {
 #ifdef PLATFORM_3DS
-    if (__atomic_load_n(&s_streamPauseRequested, __ATOMIC_ACQUIRE)) {
-      while (__atomic_load_n(&s_streamPauseRequested, __ATOMIC_ACQUIRE) &&
-             LoadStreamActive(&_this->m_bActive)) {
-        uint32_t epoch = __atomic_load_n(&s_streamPauseEpoch, __ATOMIC_ACQUIRE);
-        if (__atomic_load_n(&s_streamPausedEpoch, __ATOMIC_RELAXED) != epoch) {
-          __atomic_store_n(&s_streamPausedEpoch, epoch, __ATOMIC_RELEASE);
-          LightEvent_Signal(&s_streamPausedEvent);
-        }
-        LightEvent_Wait(&s_streamResumeEvent);
-      }
-      if (!LoadStreamActive(&_this->m_bActive) || PortSuspendExiting())
-        break;
-      if (__atomic_load_n(&s_streamPauseRequested, __ATOMIC_ACQUIRE))
-        continue;
-    }
-    if (PortSuspendExiting())
+    if (!WaitWhileStreamPaused(&_this->m_bActive))
       break;
 #endif
 #if defined(PLATFORM_3DS) || defined(PLATFORM_LINUX)
@@ -605,13 +610,20 @@ void CAEStreamThread::Service() {
 #ifdef PLATFORM_3DS
   s_openThread = NULL;
   phase2Scope.Release();
+  // Park before Phase 3 if suspend was requested while Phase 2 was running.
+  if (!WaitWhileStreamPaused(&m_bActive))
+    cancelled = true;
 #endif
 
   // Phase 3: verify request generation and publish prepared stream under
   // m_mutex.
   EnterCriticalSection(&m_mutex);
   if (cancelled || gen != m_requestGen || m_bShouldStop ||
-      !LoadStreamActive(&m_bActive)) {
+      !LoadStreamActive(&m_bActive)
+#ifdef PLATFORM_3DS
+      || PortSuspendExiting()
+#endif
+  ) {
     if (m_bShouldStop) {
       m_bShouldStop = false;
       m_pStreamingChannel->Stop();
@@ -853,16 +865,25 @@ void PortStreamThreadSuspend() {
       __atomic_add_fetch(&s_streamPauseEpoch, 1, __ATOMIC_ACQ_REL);
   __atomic_store_n(&s_streamPauseRequested, true, __ATOMIC_SEQ_CST);
   const u64 startedMs = osGetTime();
+  bool timedOut = false;
   while (__atomic_load_n(&s_streamPausedEpoch, __ATOMIC_ACQUIRE) != target &&
          __atomic_load_n(&s_streamRunning, __ATOMIC_ACQUIRE)) {
-    if (osGetTime() - startedMs >= 500u)
+    if (osGetTime() - startedMs >= 500u) {
+      timedOut = true;
       break;
+    }
     LightEvent_Signal(&s_streamResumeEvent);
     HANDLE wakeSem = __atomic_load_n(&s_streamWakeSemaphore, __ATOMIC_ACQUIRE);
     if (wakeSem)
       ReleaseSemaphore(wakeSem, 1, NULL);
     LightEvent_WaitTimeout(&s_streamPausedEvent, 50000000LL);
   }
+#ifdef __3DS__
+  if (timedOut)
+    PortDiagEvent("stream thread", "suspend timeout");
+#else
+  (void)timedOut;
+#endif
 }
 
 void PortStreamThreadResume() {
@@ -883,15 +904,24 @@ extern "C" void PortUserTrackStreamUnlock(void) {
 
 extern "C" void PortWaitStreamIdle(void) {
   const u64 startedMs = osGetTime();
+  bool timedOut = false;
   // Drain any in-flight Phase 2 track open before mutating user-track metadata.
   while (__atomic_load_n(&s_streamPhase2Active, __ATOMIC_ACQUIRE) > 0) {
-    if (osGetTime() - startedMs >= 5000u)
+    if (osGetTime() - startedMs >= 5000u) {
+      timedOut = true;
       break;
+    }
 #ifdef __3DS__
     svcSleepThread(1000000LL);
 #else
     Sleep(1);
 #endif
   }
+#ifdef __3DS__
+  if (timedOut)
+    PortDiagEvent("stream thread", "idle wait timeout");
+#else
+  (void)timedOut;
+#endif
 }
 #endif

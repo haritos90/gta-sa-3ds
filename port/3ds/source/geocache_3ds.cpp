@@ -53,8 +53,6 @@ const uint32_t MAX_REMAP_SECTORS = GTASA_3DS_STREAMING_BUFFER_SECTORS / 2;
 const uint32_t MAX_REMAP_SECTORS = 768;
 #endif
 
-char g_geoCachePathBuf[96];
-
 enum ModelState {
     MODEL_NONE = 0,
     MODEL_ELIGIBLE = 1,
@@ -827,8 +825,8 @@ void ScanCachedSlots()
 
 const char *PortGeoCachePath()
 {
-    snprintf(g_geoCachePathBuf, sizeof(g_geoCachePathBuf), "%s/cache/geometry.cache", PortDataRootPath());
-    return g_geoCachePathBuf;
+    return PortDataIsPs2() ? GTASA_3DS_PS2_ROOT_PATH "/cache/geometry.cache"
+                           : GTASA_3DS_ROOT_PATH "/cache/geometry.cache";
 }
 
 void PortGeoCacheRegisterArchive(const char *path, int imgIndex, const void *directory, uint32_t directoryBytes)

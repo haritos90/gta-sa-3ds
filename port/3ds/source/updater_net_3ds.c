@@ -770,7 +770,19 @@ int PortUpdateNetInstallCia(const char *ciaPath, PortUpdateProgressFn onProgress
 
 int PortUpdateNetRelaunchCia(uint64_t titleId)
 {
-    (void)titleId;
+    if (envIsHomebrew()) {
+        PortUpdateNetDiag("relaunch skipped", "homebrew context");
+        return -1;
+    }
+    u64 ownTitleId = 0;
+    Result res = APT_GetProgramID(&ownTitleId);
+    if (R_FAILED(res) || ownTitleId == 0 || (titleId != 0 && ownTitleId != titleId)) {
+        char detail[80];
+        snprintf(detail, sizeof(detail), "tid=%016llX expected=%016llX res=0x%08lX",
+                 (unsigned long long)ownTitleId, (unsigned long long)titleId, (unsigned long)res);
+        PortUpdateNetDiag("relaunch skipped", detail);
+        return -1;
+    }
     /* Hand off to libctru aptExit chainloader so APT_CloseApplication is skipped cleanly. */
     aptSetChainloaderToSelf();
     return 0;

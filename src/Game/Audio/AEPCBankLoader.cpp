@@ -972,24 +972,37 @@ void CAEBankLoader::UpdateVirtualChannels(tVirtualChannelSettings *pSettings,
               if (validRange && uEnd >= (UInt32)rawStart &&
                   uEnd <= slot.NumBytes &&
                   uEnd - (UInt32)rawStart <= 0x7fffffffu) {
-                const UInt32 uRawBytes = uEnd - (UInt32)rawStart;
+                UInt32 uRawBytes = uEnd - (UInt32)rawStart;
+                int LoopStartOffset = sound.LoopStartOffset;
                 const bool adpcmSfx = AEPS2AudioUsesAdpcmSfx();
+                if (adpcmSfx && m_pBankBuffer &&
+                    slot.SRAMAddress <= m_nBankBufferSize &&
+                    uEnd <= m_nBankBufferSize - slot.SRAMAddress) {
+                  const uint8_t *adpcmSrc =
+                      (const uint8_t *)(m_pBankBuffer + slot.SRAMAddress +
+                                        (UInt32)rawStart);
+                  size_t adpcmLen = (size_t)uRawBytes;
+                  if (AEPS2StripSilentAdpcmLeadIn(&adpcmSrc, &adpcmLen,
+                                                  &LoopStartOffset))
+                    uRawBytes = (UInt32)adpcmLen;
+                }
                 const UInt32 uSoundBytes =
                     adpcmSfx ? (UInt32)AEPS2AdpcmToPcmBytes(uRawBytes)
                              : uRawBytes;
                 const Int16 SoundLength =
                     (Int16)CAEAudioUtility::ConvertFromBytesToMS(
                         uSoundBytes, sound.Frequency, 1);
-                const int LoopStartOffset = sound.LoopStartOffset;
                 Int16 LoopStartTime = (Int16)-1;
                 if (adpcmSfx) {
-                  if (LoopStartOffset >= 0 &&
-                      (UInt32)LoopStartOffset < uRawBytes) {
+                  if (LoopStartOffset >= 0) {
+                    const UInt32 alignedLoop = (UInt32)LoopStartOffset & ~15u;
                     const UInt32 loopBytes =
-                        (UInt32)AEPS2AdpcmToPcmBytes((size_t)LoopStartOffset);
-                    LoopStartTime =
-                        (Int16)CAEAudioUtility::ConvertFromBytesToMS(
-                            loopBytes, sound.Frequency, 1);
+                        (UInt32)AEPS2AdpcmToPcmBytes((size_t)alignedLoop);
+                    if (loopBytes < uSoundBytes) {
+                      LoopStartTime =
+                          (Int16)CAEAudioUtility::ConvertFromBytesToMS(
+                              loopBytes, sound.Frequency, 1);
+                    }
                   }
                 } else if (LoopStartOffset >= 0 &&
                            (UInt32)LoopStartOffset <= uSoundBytes / 2u) {

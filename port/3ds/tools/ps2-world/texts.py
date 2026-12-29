@@ -17,6 +17,7 @@ GXT_BITS = 8
 GXT_HEADER = struct.pack("<HH", GXT_VERSION, GXT_BITS)
 MAX_TABLES = 200
 MAX_TABLE_NAME = 7
+MAX_TABLE_ENTRIES = 32767
 
 LANGUAGES = ("AMERICAN", "FRENCH", "GERMAN", "ITALIAN", "SPANISH")
 
@@ -801,6 +802,12 @@ def read_gxt(data):
             name = raw_name.split(b"\0", 1)[0].decode("ascii")
         except UnicodeDecodeError:
             raise TextError(f"non-ASCII table name in TABL entry {index}") from None
+        if not name or len(name) > MAX_TABLE_NAME:
+            raise TextError(f"invalid table name {name!r} in TABL entry {index}")
+        if name in tables:
+            raise TextError(f"duplicate TABL entry {name!r}")
+        if offset < tabl_end:
+            raise TextError(f"table {name} offset {offset} overlaps TABL ending at {tabl_end}")
         cursor = offset
         if name != "MAIN":
             if cursor + 8 > len(data):
@@ -835,6 +842,8 @@ def read_gxt(data):
 
         entries = {}
         for value_offset, key_crc in struct.iter_unpack("<II", data[tkey_start:tkey_end]):
+            if key_crc in entries:
+                raise TextError(f"duplicate TKEY hash {key_crc:08X} in table {name}")
             abs_start = tdat_start + value_offset
             if abs_start >= tdat_end:
                 raise TextError(f"string offset out of bounds in table {name} for key {key_crc:08X}")
@@ -860,7 +869,10 @@ def write_gxt(tables, header=GXT_HEADER):
     # Engine startup reads MAIN sequentially after TABL, so MAIN must come first.
     ordered_names = ["MAIN"] + [name for name in tables if name != "MAIN"]
     for name in ordered_names:
-        encoded_name = name.encode("ascii")
+        try:
+            encoded_name = name.encode("ascii")
+        except UnicodeEncodeError:
+            raise TextError(f"non-ASCII GXT table name {name!r}") from None
         if not encoded_name or len(encoded_name) > MAX_TABLE_NAME:
             raise TextError(f"invalid GXT table name {name!r}")
 
@@ -882,6 +894,10 @@ def write_gxt(tables, header=GXT_HEADER):
             body.extend(raw_name)
 
         entries = tables[name]
+        if len(entries) > MAX_TABLE_ENTRIES:
+            raise TextError(
+                f"GXT table {name} entry count {len(entries)} exceeds engine limit {MAX_TABLE_ENTRIES}"
+            )
         tkey = bytearray()
         tdat = bytearray()
         for key_crc, value in sorted(entries.items()):
@@ -928,12 +944,19 @@ def find_ps2_button_tokens(value):
         if not match:
             break
         tok = match.group(0)
-        # Skip existing PC action sequences so their lowercase ~k~ prefix stays valid.
-        if tok == b"~k~":
+        # Validate action sequences following ~k~ or ~K~ and flag unrecognized action names.
+        if tok in (b"~k~", b"~K~"):
             follow = _ACTION_FOLLOW_RE.match(value, match.end())
-            if follow and follow.group(1).decode("ascii") in VALID_CONTROLLER_ACTIONS:
-                pos = follow.end()
-                continue
+            if follow:
+                action_name = follow.group(1).decode("ascii")
+                if action_name in VALID_CONTROLLER_ACTIONS:
+                    if tok == b"~k~":
+                        pos = follow.end()
+                        continue
+                else:
+                    found.append((tok + follow.group(0)).decode("ascii"))
+                    pos = follow.end()
+                    continue
         if tok in PS2_BUTTON_TOKENS:
             found.append(tok.decode("ascii"))
         pos = match.end()
@@ -991,11 +1014,17 @@ def remap_ps2_tokens(table_name, key_crc, value):
         tok = match.group(0)
         if tok in (b"~k~", b"~K~"):
             follow = _ACTION_FOLLOW_RE.match(value, match.end())
-            if follow and follow.group(1).decode("ascii") in VALID_CONTROLLER_ACTIONS:
-                out.extend(b"~k~")
-                out.extend(follow.group(0))
-                if tok == b"~K~":
-                    replacements.append((tok.decode("ascii"), follow.group(1).decode("ascii")))
+            if follow:
+                action_name = follow.group(1).decode("ascii")
+                if action_name in VALID_CONTROLLER_ACTIONS:
+                    out.extend(b"~k~")
+                    out.extend(follow.group(0))
+                    if tok == b"~K~":
+                        replacements.append((tok.decode("ascii"), action_name))
+                else:
+                    # Leave unrecognized action tokens intact so verification flags them.
+                    out.extend(tok)
+                    out.extend(follow.group(0))
                 pos = follow.end()
                 continue
         if tok in PS2_BUTTON_TOKENS:

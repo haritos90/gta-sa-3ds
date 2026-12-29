@@ -67,28 +67,28 @@ def build_minimal_disc_files(pal=False):
     pal8 = grey_palette(8, lambda idx: 96 if idx == 2 else 128)
     white_font_pal = b"".join(bytes((255, 255, 255, 0 if i == 0 else 128)) for i in range(16))
 
-    font_rows = bytes((x + y) & 1 for y in range(16) for x in range(16))
+    font_rows = bytes((x + y) & 1 for y in range(16) for x in range(32))
     fonts_txd = disc_dictionary(
-        disc_texture(b"font1", 16, 16, 4, [(16, 16, font_rows)], white_font_pal),
-        disc_texture(b"font2", 16, 16, 4, [(16, 16, font_rows)], white_font_pal),
+        disc_texture(b"font1", 16, 16, 4, [(32, 16, font_rows)], white_font_pal),
+        disc_texture(b"font2", 16, 16, 4, [(32, 16, font_rows)], white_font_pal),
     )
-    hud_txd = disc_dictionary(disc_texture(b"radardisc", 16, 16, 4, [(16, 16, bytes(256))], pal4))
+    hud_txd = disc_dictionary(disc_texture(b"radardisc", 16, 16, 4, [(32, 16, bytes(512))], pal4))
     vehicle_txd = disc_dictionary(disc_texture(b"plateback1", 16, 16, 8, [(16, 16, bytes(256))], pal8))
-    fronten1_txd = disc_dictionary(disc_texture(b"arrow", 16, 16, 4, [(16, 16, bytes([1]) * 256)], pal4))
-    fronten2_txd = disc_dictionary(disc_texture(b"back2", 16, 16, 4, [(16, 16, bytes(256))], pal4))
-    fronten3_txd = disc_dictionary(disc_texture(b"back8_top", 16, 16, 4, [(16, 16, bytes(256))], pal4))
+    fronten1_txd = disc_dictionary(disc_texture(b"arrow", 16, 16, 4, [(32, 16, bytes([1]) * 512)], pal4))
+    fronten2_txd = disc_dictionary(disc_texture(b"back2", 16, 16, 4, [(32, 16, bytes(512))], pal4))
+    fronten3_txd = disc_dictionary(disc_texture(b"back8_top", 16, 16, 4, [(32, 16, bytes(512))], pal4))
 
     rgba32 = bytes((10, 20, 30, 128)) * 64
     effects_txd = disc_dictionary(
-        disc_texture(b"smoke5", 16, 16, 4, [(16, 16, bytes([1]) * 256)], pal4),
+        disc_texture(b"smoke5", 16, 16, 4, [(32, 16, bytes([1]) * 512)], pal4),
         disc_texture(b"fireball6", 16, 16, 8, [(16, 16, bytes([2]) * 256)], pal8),
         disc_texture(b"pointlight", 8, 8, 32, [(8, 8, rgba32)]),
     )
     ps2btns_txd = disc_dictionary(
-        disc_texture(b"up", 16, 16, 4, [(16, 16, bytes([1]) * 256)], pal4),
-        disc_texture(b"down", 16, 16, 4, [(16, 16, bytes([1]) * 256)], pal4),
-        disc_texture(b"left", 16, 16, 4, [(16, 16, bytes([1]) * 256)], pal4),
-        disc_texture(b"right", 16, 16, 4, [(16, 16, bytes([1]) * 256)], pal4),
+        disc_texture(b"up", 16, 16, 4, [(32, 16, bytes([1]) * 512)], pal4),
+        disc_texture(b"down", 16, 16, 4, [(32, 16, bytes([1]) * 512)], pal4),
+        disc_texture(b"left", 16, 16, 4, [(32, 16, bytes([1]) * 512)], pal4),
+        disc_texture(b"right", 16, 16, 4, [(32, 16, bytes([1]) * 512)], pal4),
         disc_texture(b"Circle", 16, 16, 8, [(16, 16, bytes([2]) * 256)], pal8),
     )
     particle_txd = disc_dictionary(
@@ -105,7 +105,7 @@ def build_minimal_disc_files(pal=False):
         *(disc_texture(name, 16, 16, 8, [(16, 16, bytes([i]) * 256)], grey_palette(8)) for i, name in enumerate(load_names))
     )
     otb_txd = disc_dictionary(
-        disc_texture(b"hrs1", 16, 16, 4, [(16, 16, bytes(256))], pal4),
+        disc_texture(b"hrs1", 16, 16, 4, [(32, 16, bytes(512))], pal4),
         padded_single_level_texture(b"blue", 32, 4, 4, bytes([3]) * 128, pal4, 128),
     )
 
@@ -158,7 +158,7 @@ class LooseConverterTest(unittest.TestCase):
         names = [tex.name for tex in pc_textures(converted)]
         self.assertEqual(names, [b"up", b"down", b"left", b"right", b"Circle"])
 
-        incomplete = disc_dictionary(disc_texture(b"up", 16, 16, 4, [(16, 16, bytes(256))], grey_palette(4)))
+        incomplete = disc_dictionary(disc_texture(b"up", 16, 16, 4, [(32, 16, bytes(512))], grey_palette(4)))
         with self.assertRaises(textures.TextureError):
             loose.convert_loose_dictionary(incomplete, models.Report(), required_names=loose.REQUIRED_BUTTON_NAMES)
 
@@ -343,11 +343,11 @@ class LooseConverterTest(unittest.TestCase):
             loose.convert_loose_dictionary(short_plat, models.Report())
 
         # 4-bit and 8-bit textures whose palette_bytes are shorter than UPLOAD_HEADER + palette.
-        blocks = to_blocks(bytes(256), 16, 16)
-        texels_4 = upload(8, 8, join_nibbles(blocks))
+        blocks4 = to_blocks(bytes(512), 32, 16)
+        texels_4 = upload(16, 8, join_nibbles(blocks4))
         short_pal_4 = bytes(textures.UPLOAD_HEADER + 60)
         head_4 = (
-            struct.pack("<4I", 16, 16, 4, textures.RASTER_HAS_HEADERS)
+            struct.pack("<4I", 32, 16, 4, textures.RASTER_HAS_HEADERS)
             + bytes(32)
             + struct.pack("<4I", len(texels_4), len(short_pal_4), 0, 0)
         )
@@ -364,6 +364,7 @@ class LooseConverterTest(unittest.TestCase):
         with self.assertRaises(textures.TextureError):
             loose.convert_loose_dictionary(txd_short_4, models.Report())
 
+        blocks = to_blocks(bytes(256), 16, 16)
         texels_8 = upload(8, 8, blocks)
         short_pal_8 = bytes(textures.UPLOAD_HEADER + 1020)
         head_8 = (
@@ -491,6 +492,63 @@ class LooseConverterTest(unittest.TestCase):
             out.mkdir()
             with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
                 loose.main(["--disc", str(iso), "--output", str(out)])
+
+    def test_loose_1555_palette_collisions_pal_renames_and_cli_error_handling(self):
+        # 1555 4-bit palette texture (matching LD_CHAT.TXD) converts cleanly in loose.py.
+        pal1555 = struct.pack("<16H", 0x0000, 0x801F, *([0xFFFF] * 14)).ljust(48, b"\0")
+        txd1555 = disc_dictionary(
+            disc_texture(
+                b"dpad_lr",
+                32,
+                32,
+                4,
+                [(32, 32, bytes([1]) * 1024)],
+                pal1555,
+                raster=textures.RASTER_PALETTE_4 | textures.RASTER_1555,
+            )
+        )
+        parsed = pc_textures(loose.convert_loose_dictionary(txd1555, models.Report()))
+        self.assertEqual(parsed[0].name, b"dpad_lr")
+        self.assertEqual(parsed[0].palette[4:8], bytes((0xF8, 0, 0, 255)))
+
+        # PAL LOADSUK.TXD missing loadscuk or already containing loadsc0 must fail.
+        pal_missing = disc_dictionary(disc_texture(b"loadsc1", 16, 16, 8, [(16, 16, bytes(256))], grey_palette(8)))
+        with self.assertRaises(textures.TextureError):
+            loose.convert_loose_dictionary(pal_missing, models.Report(), renames={b"loadscuk": b"loadsc0"})
+        pal_collision = disc_dictionary(
+            disc_texture(b"loadscuk", 16, 16, 8, [(16, 16, bytes(256))], grey_palette(8)),
+            disc_texture(b"loadsc0", 16, 16, 8, [(16, 16, bytes(256))], grey_palette(8)),
+        )
+        with self.assertRaises(textures.TextureError):
+            loose.convert_loose_dictionary(pal_collision, models.Report(), renames={b"loadscuk": b"loadsc0"})
+
+        # Case-insensitive output collision in plan_loose_dictionaries raises DiscError.
+        with tempfile.TemporaryDirectory() as folder:
+            work = Path(folder)
+            files = build_minimal_disc_files(pal=False)
+            files["MODELS/EFFECTSPC.TXD"] = files["MODELS/EFFECTS.TXD"]
+            iso = work / "collide.iso"
+            iso.write_bytes(disc_image(files))
+            with self.assertRaises(disc.DiscError):
+                loose.convert_loose(iso, work / "out")
+
+            # Missing --game-files path returns exit code 2 instead of crashing with traceback.
+            valid_iso = work / "valid.iso"
+            valid_iso.write_bytes(disc_image(build_minimal_disc_files(pal=False)))
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err):
+                code = loose.main(
+                    [
+                        "--disc",
+                        str(valid_iso),
+                        "--output",
+                        str(work / "out_ok"),
+                        "--game-files",
+                        str(work / "missing.list"),
+                    ]
+                )
+            self.assertEqual(code, 2)
+            self.assertIn("loose:", err.getvalue())
 
 
 if __name__ == "__main__":

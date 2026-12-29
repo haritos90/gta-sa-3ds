@@ -1112,14 +1112,41 @@ Bool8 CAEAudioHardware::Initialise() {
   ResetAudioHardwareCaches();
   AEBankLoaderMarkAllVirtualChannelsDirty();
 #endif
+  auto cleanupPartialInit = [this]() {
+    if (m_pStreamingChannel) {
+      delete m_pStreamingChannel;
+      m_pStreamingChannel = nullptr;
+    }
+    if (m_pDirectSound3DListener) {
+      m_pDirectSound3DListener->Release();
+      m_pDirectSound3DListener = nullptr;
+    }
+    if (m_pDirectSound) {
+      m_pDirectSound->Release();
+      m_pDirectSound = nullptr;
+    }
+    if (m_pTrackLoader) {
+      delete m_pTrackLoader;
+      m_pTrackLoader = nullptr;
+    }
+    if (m_pBankLoader) {
+      delete m_pBankLoader;
+      m_pBankLoader = nullptr;
+    }
+  };
+
   m_pBankLoader = new CAEMP3BankLoader;
   m_pTrackLoader = new CAETrackLoader;
 
-  if (!m_pBankLoader->Initialise())
+  if (!m_pBankLoader->Initialise()) {
+    cleanupPartialInit();
     return false;
+  }
 
-  if (!m_pTrackLoader->Initialise())
+  if (!m_pTrackLoader->Initialise()) {
+    cleanupPartialInit();
     return false;
+  }
 
   CoInitialize(nullptr);
 
@@ -1132,24 +1159,35 @@ Bool8 CAEAudioHardware::Initialise() {
 #else
   HRESULT hr = EAXDirectSoundCreate8(nullptr, &m_pDirectSound, nullptr);
 #endif
-  if (FAILED(hr))
+  if (FAILED(hr)) {
+#if defined(__3DS__) || !defined(PLATFORM_3DS)
+    cleanupPartialInit();
+#endif
     return false;
+  }
 
   m_dsCaps.dwSize = sizeof(DSCAPS);
   m_pDirectSound->GetCaps(&m_dsCaps);
 
   hr =
       m_pDirectSound->SetCooperativeLevel((HWND)PSGLOBAL(hWnd), DSSCL_PRIORITY);
-  if (FAILED(hr))
+  if (FAILED(hr)) {
+    cleanupPartialInit();
     return false;
+  }
 
-  if (!InitialisePrimaryBuffer(2, 48000, 16))
+  if (!InitialisePrimaryBuffer(2, 48000, 16)) {
+    cleanupPartialInit();
     return false;
+  }
 
   m_pDirectSound->GetSpeakerConfig(&m_dwSpeakerConfig);
 
   m_pStreamingChannel = new CAEStreamingChannel(m_pDirectSound, 0);
-  m_pStreamingChannel->Initialise();
+  if (!m_pStreamingChannel->Initialise()) {
+    cleanupPartialInit();
+    return false;
+  }
 
   if (m_dsCaps.dwFreeHw3DAllBuffers >= 24) {
     UInt32 actualNumHardwareChannels = m_dsCaps.dwFreeHw3DAllBuffers;
@@ -1241,8 +1279,10 @@ Bool8 CAEAudioHardware::InitialisePrimaryBuffer(UInt16 nChannels,
   format.nBlockAlign = (format.wBitsPerSample / 8) * nChannels;
   format.nAvgBytesPerSec = format.nBlockAlign * nSamplesPerSec;
 
-  if (FAILED(pPrimaryBuffer->SetFormat(&format)))
+  if (FAILED(pPrimaryBuffer->SetFormat(&format))) {
+    pPrimaryBuffer->Release();
     return false;
+  }
 
   if (FAILED(pPrimaryBuffer->QueryInterface(
           IID_IDirectSound3DListener, (void **)&m_pDirectSound3DListener))) {

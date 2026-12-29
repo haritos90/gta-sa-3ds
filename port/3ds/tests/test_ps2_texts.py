@@ -62,7 +62,8 @@ def _build_synthetic_iso(files):
     volume = bytearray(SECTOR)
     volume[0] = 1
     volume[1:6] = b"CD001"
-    struct.pack_into("<I4xI", volume, 158, folder_sectors[""], SECTOR)
+    root = _iso_record(b"\0", folder_sectors[""], SECTOR, True)
+    volume[156 : 156 + len(root)] = root
     image[16 * SECTOR : 17 * SECTOR] = volume
 
     for folder, members in folders.items():
@@ -201,6 +202,72 @@ class GxtBinaryFormatTests(unittest.TestCase):
         with self.assertRaises(texts.TextError):
             texts.read_gxt(bad_sub_hdr)
 
+        # Duplicate TKEY hash in a table must raise TextError.
+        dup_tkey = (
+            texts.GXT_HEADER
+            + b"TABL"
+            + struct.pack("<I8sI", 12, b"MAIN\0\0\0\0", 24)
+            + b"TKEY"
+            + struct.pack("<I", 16)
+            + struct.pack("<IIII", 0, 0x12345678, 0, 0x12345678)
+            + b"TDAT"
+            + struct.pack("<I", 3)
+            + b"hi\0"
+        )
+        with self.assertRaisesRegex(texts.TextError, "duplicate TKEY"):
+            texts.read_gxt(dup_tkey)
+
+        # Duplicate TABL entry name must raise TextError.
+        dup_tabl = (
+            texts.GXT_HEADER
+            + b"TABL"
+            + struct.pack("<I", 24)
+            + struct.pack("<8sI", b"MAIN\0\0\0\0", 36)
+            + struct.pack("<8sI", b"MAIN\0\0\0\0", 36)
+            + b"TKEY"
+            + struct.pack("<I", 0)
+            + b"TDAT"
+            + struct.pack("<I", 0)
+        )
+        with self.assertRaisesRegex(texts.TextError, "duplicate TABL"):
+            texts.read_gxt(dup_tabl)
+
+        # Table offset overlapping TABL (< tabl_end) must raise TextError.
+        overlap_tabl = (
+            texts.GXT_HEADER
+            + b"TABL"
+            + struct.pack("<I8sI", 12, b"MAIN\0\0\0\0", 4)
+            + b"TKEY"
+            + struct.pack("<I", 0)
+            + b"TDAT"
+            + struct.pack("<I", 0)
+        )
+        with self.assertRaisesRegex(texts.TextError, "overlaps TABL"):
+            texts.read_gxt(overlap_tabl)
+
+        # Empty or 8-char (> 7) table names in TABL must raise TextError.
+        for bad_raw in (b"\0" * 8, b"ABCDEFGH"):
+            bad_name_gxt = (
+                texts.GXT_HEADER
+                + b"TABL"
+                + struct.pack("<I8sI", 12, bad_raw, 24)
+                + b"TKEY"
+                + struct.pack("<I", 0)
+                + b"TDAT"
+                + struct.pack("<I", 0)
+            )
+            with self.assertRaisesRegex(texts.TextError, "invalid table name"):
+                texts.read_gxt(bad_name_gxt)
+
+        # Non-ASCII table name in write_gxt raises TextError instead of UnicodeEncodeError.
+        with self.assertRaisesRegex(texts.TextError, "non-ASCII"):
+            texts.write_gxt({"MAIN": {}, "CAFÉ": {}})
+
+        # Exceeding 32767 entries in one table raises TextError.
+        too_many = {i: b"x" for i in range(texts.MAX_TABLE_ENTRIES + 1)}
+        with self.assertRaisesRegex(texts.TextError, "32767"):
+            texts.write_gxt({"MAIN": too_many})
+
 
 class ButtonTokenRemapTests(unittest.TestCase):
     """Verify PlayStation 2 button token remapping rules and token validation."""
@@ -277,6 +344,21 @@ class ButtonTokenRemapTests(unittest.TestCase):
         again, rep_again = texts.remap_ps2_tokens("MAIN", 0x12345678, converted)
         self.assertEqual(again, converted)
         self.assertEqual(rep_again, [])
+
+    def test_unknown_action_after_k_is_flagged_as_leftover_not_corrupted(self):
+        for prefix in (b"~k~", b"~K~"):
+            raw = b"Press " + prefix + b"~NOT_A_REAL_ACTION~ now."
+            converted, replacements = texts.remap_ps2_tokens("MAIN", 0x12345678, raw)
+            # Must not turn ~k~ into ~k~~PED_ANSWER_PHONE~ before the unrecognized action.
+            self.assertEqual(converted, raw)
+            self.assertEqual(replacements, [])
+            leftovers = texts.find_ps2_button_tokens(converted)
+            self.assertEqual(leftovers, [prefix.decode("ascii") + "~NOT_A_REAL_ACTION~"])
+
+        src_gxt = texts.write_gxt({"MAIN": {texts.gxt_hash("BADACT"): b"Use ~k~~UNKNOWN_ACT~"}})
+        _, stats = texts.convert_gxt(src_gxt, "AMERICAN")
+        self.assertEqual(len(stats["leftover_ps2_tokens"]), 1)
+        self.assertEqual(stats["leftover_ps2_tokens"][0][2], ["~k~~UNKNOWN_ACT~"])
 
     def test_all_configured_actions_match_engine_controller_config(self):
         # Validate every configured action name against the engine action set.

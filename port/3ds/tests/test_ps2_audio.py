@@ -236,6 +236,17 @@ class SpuAdpcmTests(unittest.TestCase):
         self.assertEqual(max(pcm_clip), 32767)
         self.assertEqual(min(pcm_clip), -32768)
 
+    def test_terminator_flag_07_mutes_output_and_resets_predictor(self):
+        # First block produces non-zero predictor history; 0x07 block mutes and resets state.
+        blk_loud = make_adpcm_block(0, 2, 0, [7] * 28)
+        blk_term = make_adpcm_block(0, 2, 0x07, [7] * 28)
+        blk_zero = make_adpcm_block(0, 2, 0, [0] * 28)
+        pcm = audio.decode_spu_adpcm(blk_loud + blk_term + blk_zero)
+        self.assertEqual(len(pcm), 84)
+        self.assertNotEqual(list(pcm[:28]), [0] * 28)
+        self.assertEqual(list(pcm[28:56]), [0] * 28)
+        self.assertEqual(list(pcm[56:84]), [0] * 28)
+
     def test_correlation_detects_exact_signal_and_lag(self):
         blocks = b"".join(
             make_adpcm_block(
@@ -464,6 +475,40 @@ class StreamConversionTests(unittest.TestCase):
                 audio.convert_stream_track_streaming(io.BytesIO(hdr_stereo + frame), 0, len(frame), dst)
             self.assertEqual(dst.getvalue(), b"")
 
+    def test_streaming_conversion_writes_zero_bytes_on_truncated_input_and_rejects_p2ad_overflow(self):
+        block = self._make_channel_blocks(4, 2)
+        hdr_mono = make_track_header([], [(len(block), 24000, 0)], num_streams=1)
+        # Truncated disc_payload_len writes 0 bytes.
+        dst = io.BytesIO()
+        with self.assertRaises(audio.AudioError):
+            audio.convert_stream_track_streaming(io.BytesIO(hdr_mono + block), 0, len(block) - 16, dst)
+        self.assertEqual(dst.getvalue(), b"")
+        # Truncated underlying src_file writes 0 bytes even if disc_payload_len claims enough.
+        dst_eof = io.BytesIO()
+        with self.assertRaises(audio.AudioError):
+            audio.convert_stream_track_streaming(io.BytesIO(hdr_mono + block[:-16]), 0, len(block), dst_eof)
+        self.assertEqual(dst_eof.getvalue(), b"")
+
+        # Stereo truncated payload writes 0 bytes.
+        hdr_stereo = make_track_header([], [(len(block), 24000, 0), (len(block), 24000, 0)], num_streams=2)
+        short_stereo = block.ljust(audio.DISC_CHANNEL_CHUNK, b"\x00") + block[:-16]
+        dst_st = io.BytesIO()
+        with self.assertRaises(audio.AudioError):
+            audio.convert_stream_track_streaming(
+                io.BytesIO(hdr_stereo + short_stereo), 0, len(short_stereo), dst_st
+            )
+        self.assertEqual(dst_st.getvalue(), b"")
+
+        # P2AD decoder upper bound exceeded (stereo max_blocks = (0x7FFFFFFF - 16) // 32).
+        too_big = 0x80000000
+        hdr_huge = make_track_header([], [(too_big, 24000, 0), (too_big, 24000, 0)], num_streams=2)
+        with self.assertRaisesRegex(audio.AudioError, "P2AD decoder bounds"):
+            audio.convert_stream_track(hdr_huge, b"")
+        dst_huge = io.BytesIO()
+        with self.assertRaisesRegex(audio.AudioError, "P2AD decoder bounds"):
+            audio.convert_stream_track_streaming(io.BytesIO(hdr_huge), 0, too_big, dst_huge)
+        self.assertEqual(dst_huge.getvalue(), b"")
+
 
 class BankSlotAndGenrlTests(unittest.TestCase):
     def test_bankslot_strips_slot_0_bumps_sizes_and_recomputes_sram(self):
@@ -507,7 +552,8 @@ class BankSlotAndGenrlTests(unittest.TestCase):
             loop = 16 if snd_idx % 3 == 0 else -1
             freq = 10000 + snd_idx * 50
             headroom = (snd_idx * 17) % 1000
-            return (body * (1 + (snd_idx % 2)), loop, freq, headroom)
+            blocks = 2 if loop >= 0 else (1 + (snd_idx % 2))
+            return (body * blocks, loop, freq, headroom)
 
         src_banks = {
             58: [tagged_sound(58, k) for k in range(4)],
@@ -590,6 +636,29 @@ class BankSlotAndGenrlTests(unittest.TestCase):
             audio.rebuild_genrl_pack(
                 io.BytesIO(pack_buf), 0, bank_entries, 1, io.BytesIO(), src_span_size=len(pack_buf) - 1
             )
+
+        # Missing required GENRL reindex bank (e.g. bank 143 absent) raises AudioError.
+        missing_143 = list(bank_entries)
+        missing_143[143] = (0, 0, 0)
+        with self.assertRaisesRegex(audio.AudioError, "missing required banks"):
+            audio.rebuild_genrl_pack(io.BytesIO(pack_buf), 0, missing_143, 1, io.BytesIO())
+
+        # Overlapping GENRL source bank spans raise AudioError.
+        overlap_entries = list(bank_entries)
+        overlap_entries[59] = (1, bank_entries[58][1] + 16, bank_entries[59][2])
+        with self.assertRaisesRegex(audio.AudioError, "overlaps"):
+            audio.rebuild_genrl_pack(io.BytesIO(pack_buf), 0, overlap_entries, 1, io.BytesIO())
+
+        # reindex_sfx_bank rejects bad loop_off, freq == 0, and non-16-byte-aligned sound.
+        bad_loop_hdr, bad_loop_pay = make_sfx_bank([(audio.SILENT_ADPCM_BLOCK, 16, 12000, 0)])
+        with self.assertRaisesRegex(audio.AudioError, "loop offset"):
+            audio.reindex_sfx_bank(bad_loop_hdr, bad_loop_pay, (0,), expected_ps2_sounds=1)
+        bad_freq_hdr, bad_freq_pay = make_sfx_bank([(audio.SILENT_ADPCM_BLOCK, -1, 0, 0)])
+        with self.assertRaisesRegex(audio.AudioError, "sample rate"):
+            audio.reindex_sfx_bank(bad_freq_hdr, bad_freq_pay, (0,), expected_ps2_sounds=1)
+        bad_align_hdr, bad_align_pay = make_sfx_bank([(b"\x00" * 10, -1, 12000, 0)])
+        with self.assertRaisesRegex(audio.AudioError, "16-byte ADPCM aligned"):
+            audio.reindex_sfx_bank(bad_align_hdr, bad_align_pay, (0,), expected_ps2_sounds=1)
 
     def test_bankslot_rejects_excess_slots_and_uint32_sram_overflow(self):
         self.assertFalse(hasattr(audio, "GENRL_DUMMY_SLOTS"))
@@ -699,6 +768,10 @@ class ElfScannerAndConfigTests(unittest.TestCase):
         perm = audio.build_cutscene_permutation(ps2_cuts, pc_map)
         self.assertEqual(perm, {690: 691, 691: 692, 692: 690, 758: 757, 757: 758})
 
+        # Missing (0, 0) terminator sentinel in cutscene overlay must fail.
+        with self.assertRaisesRegex(audio.AudioError, "terminator sentinel"):
+            audio.scan_cutscene_table(elf_bytes, segments, overlay_bytes[:-8], num_tracks=1922)
+
     def test_system_cnf_eventvol_and_pack_tables(self):
         cnf = b"BOOT2 = cdrom0:\\SLES_525.41;1\r\nVER = 2.01\r\nVMODE = PAL\r\n"
         self.assertEqual(audio.parse_system_cnf_boot_file(cnf), "SLES_525.41")
@@ -717,6 +790,10 @@ class ElfScannerAndConfigTests(unittest.TestCase):
         strm_blob = audio.serialize_strmpaks_dat(strm_names)
         self.assertEqual(len(strm_blob), 128)
         self.assertEqual(audio.parse_pack_names(strm_blob, audio.STRM_PAK_ENTRY.size), strm_names)
+
+        # Lowercase pack names are normalized to upper-case.
+        lower_blob = audio.serialize_pakfiles_dat(["genrl"])
+        self.assertEqual(audio.parse_pack_names(lower_blob, audio.PAK_FILE_ENTRY.size), ["GENRL"])
 
     def test_derive_removed_context_ids_with_and_without_candidates(self):
         pc_ctx = [
@@ -788,8 +865,11 @@ class ElfScannerAndConfigTests(unittest.TestCase):
         self.assertEqual(audio.parse_ps2audio_dat(bytes(valid_blob)), valid_cfg)
 
         bad_serialize_cases = [
+            {"flags": 0x04},
             {"script_null_bank": -1},
+            {"script_null_bank": audio.PS2A_MAX_BANK_ID + 1},
             {"scanner_bank_base": -1},
+            {"scanner_bank_base": audio.PS2A_MAX_BANK_ID + 1},
             {"ply_rows": audio.PS2A_PLY_MAX_ROWS + 1},
             {"gfd_rows": audio.PS2A_GFD_MAX_ROWS + 1},
             {"ctx_rows": audio.PS2A_CTX_MAX_ROWS + 1, "removed_ctx_ids": ()},
@@ -799,6 +879,18 @@ class ElfScannerAndConfigTests(unittest.TestCase):
             {"removed_ctx_ids": (-1, 2)},
             {"removed_ctx_ids": (0, 6)},
             {"script_banks_lookup": (-2,) + tuple([159] * (audio.SCRIPT_BANKS_COUNT - 1))},
+            {"script_banks_lookup": (audio.PS2A_MAX_BANK_ID + 1,) + tuple([159] * (audio.SCRIPT_BANKS_COUNT - 1))},
+            # Mirror AEPS2Adpcm.cpp speech pair & context column checks.
+            {"ply_speech_lookup": (-1, 0) + tuple([-1] * (2 * audio.PLY_SPEECH_VOICES * 2 - 2))},
+            {"ply_speech_lookup": (5, 3) + tuple([-1] * (2 * audio.PLY_SPEECH_VOICES * 2 - 2))},
+            {"gfd_speech_lookup": (-1, 2) + tuple([-1] * (2 * audio.GFD_SPEECH_VOICES * 2 - 2))},
+            {"speech_context_lookup": ((361, -1, -1, -1, -1, -1, 7000, 0),) + tuple((i, -1, -1, -1, -1, -1, 7000, 0) for i in range(1, 4))},
+            {"speech_context_lookup": ((0, -1, 34, -1, -1, -1, 7000, 0),) + tuple((i, -1, -1, -1, -1, -1, 7000, 0) for i in range(1, 4))},
+            {"speech_context_lookup": ((0, -1, -1, -1, 112, -1, 7000, 0),) + tuple((i, -1, -1, -1, -1, -1, 7000, 0) for i in range(1, 4))},
+            # Pain row (339 < translatedId < 359) requires columns 1..5 < 22 or -1.
+            {"removed_ctx_ids": (), "speech_context_lookup": ((340, 22, -1, -1, -1, -1, 7000, 0),) + tuple((i, -1, -1, -1, -1, -1, 7000, 0) for i in range(1, 4))},
+            # Int16 overflow raises AudioError rather than struct.error.
+            {"ply_speech_lookup": (0, 40000) + tuple([-1] * (2 * audio.PLY_SPEECH_VOICES * 2 - 2))},
         ]
         for case in bad_serialize_cases:
             with self.subTest(serialize_case=case), self.assertRaises(audio.AudioError):
@@ -811,7 +903,9 @@ class ElfScannerAndConfigTests(unittest.TestCase):
 
         # Mutate header fields, removed_ctx_ids, and script_banks_lookup in raw PS2AUDIO.DAT.
         bad_parse_blobs = [
+            patch_blob(8, "<I", 0x04),
             patch_blob(12, "<i", -1),
+            patch_blob(12, "<i", audio.PS2A_MAX_BANK_ID + 1),
             patch_blob(16, "<i", -1),
             patch_blob(24, "<H", audio.PS2A_PLY_MAX_ROWS + 1),
             patch_blob(26, "<H", audio.PS2A_GFD_MAX_ROWS + 1),
@@ -834,6 +928,18 @@ class ElfScannerAndConfigTests(unittest.TestCase):
             patch_blob(32, "<hh", -1, 2),
             patch_blob(32, "<hh", 0, 6),
             patch_blob(32 + audio.PS2A_MAX_REMOVED_CTX * 2, "<i", -2),
+            # Corrupt ply pair (-1, 0) in raw PS2AUDIO.DAT body.
+            patch_blob(
+                audio.PS2A_HEADER.size
+                + audio.PS2A_MAX_REMOVED_CTX * 2
+                + audio.SCRIPT_BANKS_COUNT * 4
+                + audio.GEN_SPEECH_ROWS * audio.GEN_SPEECH_VOICES * 2,
+                "<hh",
+                -1,
+                0,
+            ),
+            # Corrupt context row rawId = 361 in raw PS2AUDIO.DAT body.
+            patch_blob(len(valid_blob) - 4 * 16, "<h", 361),
         ]
         for idx, bad_blob in enumerate(bad_parse_blobs):
             with self.subTest(parse_case=idx), self.assertRaises(audio.AudioError):
@@ -857,12 +963,28 @@ class ElfScannerAndConfigTests(unittest.TestCase):
 
         for bad_row in (
             (0, -2, -1, -1, -1, -1, 7000, 0),
+            (0, -1, 34, -1, -1, -1, 7000, 0),
             (0, -1, -1, -2, -1, -1, 7000, 0),
+            (0, -1, -1, -1, 112, -1, 7000, 0),
             (0, -1, -1, -1, -1, -2, 7000, 0),
+            (340, 22, -1, -1, -1, -1, 7000, 0),
+            (361, -1, -1, -1, -1, -1, 7000, 0),
         ):
             bad_speech = dict(speech, speech_context_lookup=(bad_row,))
             with self.assertRaises(audio.AudioError):
                 audio.validate_speech_bounds(bad_speech, full_counts)
+
+        # Retail gen_speech_lookup entry (255, 6) stays accepted when first == 255.
+        gen_retail = bytearray(speech["gen_speech_lookup"])
+        gen_retail[0] = 255
+        gen_retail[1] = 6
+        audio.validate_speech_bounds(dict(speech, gen_speech_lookup=bytes(gen_retail)), full_counts)
+
+        # ply/gfd pair (-1, 0) must be rejected.
+        bad_ply = list(speech["ply_speech_lookup"])
+        bad_ply[0], bad_ply[1] = -1, 0
+        with self.assertRaises(audio.AudioError):
+            audio.validate_speech_bounds(dict(speech, ply_speech_lookup=tuple(bad_ply)), full_counts)
 
     def test_corrupt_pak_tables_and_pack_bounds_raise_audio_error(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -876,6 +998,15 @@ class ElfScannerAndConfigTests(unittest.TestCase):
                     audio._read_all_bank_sound_counts(source, ["FEET"], [(1, 0, len(pay))])
                 with self.assertRaises(audio.AudioError):
                     audio._read_all_bank_sound_counts(source, ["FEET"], [(0, 0, len(pay) + 1)])
+
+            # Bank header sound count > 400 raises AudioError.
+            bad_count_hdr = bytearray(hdr)
+            struct.pack_into("<H", bad_count_hdr, 0, audio.BANK_HEADER_SOUNDS + 1)
+            bad_cnt_iso = tmp_path / "bad_cnt.iso"
+            bad_cnt_iso.write_bytes(disc_image({"AUDIO/SFX/FEET01.PAK": bytes(bad_count_hdr) + pay}))
+            with audio.disc.DiscImage(bad_cnt_iso) as source:
+                with self.assertRaisesRegex(audio.AudioError, "exceeds 400"):
+                    audio._read_all_bank_sound_counts(source, ["FEET"], [(0, 0, len(pay))])
 
             # Missing SCRIPT or GENRL in PAKFILES.DAT raises AudioError instead of ValueError.
             with self.assertRaises(audio.AudioError):
@@ -1063,17 +1194,30 @@ class ElfScannerAndConfigTests(unittest.TestCase):
             beat_time, beat_type = struct.unpack_from("<ii", out_pak, off1)
             self.assertEqual((beat_time, beat_type), (300, 2))
 
-            # Verify skipped-GENRL simulation runs cleanly and validates bounds.
+            # Strict subset conversions do not write or overwrite global config tables.
             skip_dir = tmp_path / "out_skip"
             skip_summary = audio.convert_audio(
                 iso_path, skip_dir, game_source_dir=src_dir, sfx_packs="none", stream_packs="none"
             )
             self.assertEqual(skip_summary["sfx_sizes"], {})
             self.assertEqual(skip_summary["stream_sizes"], {})
-            self.assertEqual(
-                (skip_dir / "audio/CONFIG/BankLkup.dat").read_bytes(),
-                (out_dir / "audio/CONFIG/BankLkup.dat").read_bytes(),
+            self.assertEqual(skip_summary["config_sizes"], {})
+            self.assertFalse((skip_dir / "audio/CONFIG/BankLkup.dat").exists())
+            self.assertFalse((skip_dir / "audio/CONFIG/TrakLkup.dat").exists())
+            self.assertFalse((skip_dir / "audio/CONFIG/PS2AUDIO.DAT").exists())
+
+            # Re-converting one SFX pack into an existing full output leaves global configs intact.
+            orig_trak = (out_dir / "audio/CONFIG/TrakLkup.dat").read_bytes()
+            orig_bank = (out_dir / "audio/CONFIG/BankLkup.dat").read_bytes()
+            orig_ps2a = (out_dir / "audio/CONFIG/PS2AUDIO.DAT").read_bytes()
+            partial_summary = audio.convert_audio(
+                iso_path, out_dir, game_source_dir=src_dir, sfx_packs="FEET", stream_packs="none"
             )
+            self.assertEqual(list(partial_summary["sfx_sizes"].keys()), ["FEET"])
+            self.assertEqual(partial_summary["config_sizes"], {})
+            self.assertEqual((out_dir / "audio/CONFIG/TrakLkup.dat").read_bytes(), orig_trak)
+            self.assertEqual((out_dir / "audio/CONFIG/BankLkup.dat").read_bytes(), orig_bank)
+            self.assertEqual((out_dir / "audio/CONFIG/PS2AUDIO.DAT").read_bytes(), orig_ps2a)
 
             # Corrupt TRAKLKUP pack_idx and track size exceeding stream pack span raise AudioError.
             bad_pack_files = dict(disc_files)

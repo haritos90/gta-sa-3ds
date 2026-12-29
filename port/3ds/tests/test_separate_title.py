@@ -39,7 +39,7 @@ class SeparateTitleTest(unittest.TestCase):
         for root, title, name in (("/3ds/saps2", "000400000F8A5B00", "GTA SA PS2 data test"),
                                   ("/3ds/salab", "000400000F8A5C00", "GTA SA PC data test"),
                                   ("/3ds/gtasa-pc", "000400000F8A5D00", "GTA SA PC sandbox"),
-                                  ("/3ds/gtasa-ps2", "000400000F8A5E00", "GTA SA PS2 sandbox"),
+                                  ("/3ds/gtasa-alt", "000400000F8A5E00", "GTA SA alt sandbox"),
                                   ("/3ds/1234567890123456789", "000400000F8A5F00", "GTA SA max root len")):
             for page in (False, True):
                 done, output = self.check(root, title, name, page)
@@ -53,6 +53,9 @@ class SeparateTitleTest(unittest.TestCase):
         self.refused("belong to a build with its own GTASA_3DS_ROOT", name=own["name"])
         for page in (False, True):
             self.refused("names the standard folder", **{**own, "root": "/3ds/gtasa", "page": page})
+            self.refused("names the standard folder", **{**own, "root": "/3ds/GTASA", "page": page})
+            self.refused("names the standard PS2 folder", **{**own, "root": "/3ds/gtasa-ps2", "page": page})
+            self.refused("names the standard PS2 folder", **{**own, "root": "/3ds/GTASA-PS2", "page": page})
             self.refused("is the standard title's", **{**own, "title": "000400000F8A5A00", "page": page})
             self.refused("must tell the title apart", **{**own, "name": "GTA San Andreas", "page": page})
             self.refused("must tell the title apart", **{**own, "name": "", "page": page})

@@ -288,12 +288,11 @@ class DiscTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             target = Path(folder) / "disc.iso"
             target.write_bytes(disc_image(files))
-            image = disc.DiscImage(target)
-            self.assertEqual({name: image.read(name) for name in image.files}, files)
-            self.assertEqual(image.read("data/maps/b.ipl"), files["DATA/MAPS/B.IPL"])
-            with self.assertRaises(disc.DiscError):
-                image.span("NONE")
-            image.close()
+            with disc.DiscImage(target) as image:
+                self.assertEqual({name: image.read(name) for name in image.files}, files)
+                self.assertEqual(image.read("data/maps/b.ipl"), files["DATA/MAPS/B.IPL"])
+                with self.assertRaises(disc.DiscError):
+                    image.span("NONE")
 
     def test_file_without_volume_descriptor_is_refused(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -307,19 +306,20 @@ class DiscTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             target = Path(folder) / "archive.img"
             target.write_bytes(bytes(SECTOR) + archive(entries))
-            source = disc.Archive(target, SECTOR)
-            self.assertEqual([entry[0] for entry in source.entries], [name for name, _ in entries])
-            for entry, (_, data) in zip(source.entries, entries):
-                self.assertEqual(source.read(entry).rstrip(b"\0"), data)
-            source.close()
+            with disc.Archive(target, SECTOR) as source:
+                self.assertEqual([entry[0] for entry in source.entries], [name for name, _ in entries])
+                for entry, (_, data) in zip(source.entries, entries):
+                    self.assertEqual(source.read(entry).rstrip(b"\0"), data)
 
     def test_archive_checks_its_number_of_entries(self):
         with tempfile.TemporaryDirectory() as folder:
-            writer = disc.ArchiveWriter(Path(folder) / "archive.img", 2)
+            out_path = Path(folder) / "archive.img"
+            writer = disc.ArchiveWriter(out_path, 2)
             writer.add("a.dff", b"1")
             with self.assertRaises(disc.DiscError):
                 writer.close()
             self.assertTrue(writer.file.closed)
+            self.assertFalse(out_path.exists())
             with self.assertRaises(disc.DiscError):
                 writer.add("a" * 24, b"1")
 
@@ -404,12 +404,158 @@ class DiscTest(unittest.TestCase):
             full = archive([("a.dff", b"x" * 4096)])
             trunc_entry = Path(folder) / "trunc_entry.img"
             trunc_entry.write_bytes(full[:-512])
-            source = disc.Archive(trunc_entry)
-            try:
+            with disc.Archive(trunc_entry) as source:
                 with self.assertRaises(disc.DiscError):
                     source.read(source.entries[0])
-            finally:
-                source.close()
+
+    def test_disc_image_hardening_traversal_overlap_depth_pvd_dup_multi_extent(self):
+        with tempfile.TemporaryDirectory() as folder:
+            base = bytearray(disc_image({"TOP.TXT": b"hello"}))
+            root_off = 17 * SECTOR
+
+            # Path traversal and invalid ISO 9660 entry names.
+            for idx, bad_name in enumerate(
+                (b"..;1", b".;1", b"A/B;1", b"A\\B;1", b"C:X;1", b"BAD\x01NAME;1", b"...;1")
+            ):
+                mut = bytearray(base)
+                recs = (
+                    disc_record(b"\0", 17, SECTOR, True)
+                    + disc_record(b"\1", 17, SECTOR, True)
+                    + disc_record(bad_name, 18, 5, False)
+                )
+                mut[root_off : root_off + SECTOR] = recs.ljust(SECTOR, b"\0")
+                p = Path(folder) / f"bad_name_{idx}.iso"
+                p.write_bytes(bytes(mut))
+                with self.subTest(bad_name=bad_name), self.assertRaises(disc.DiscError):
+                    disc.DiscImage(p)
+
+            # Corrupt PVD root record: short length, non-directory flag, sector < 17.
+            for label, patch_fn in (
+                ("short_root", lambda buf: buf.__setitem__(16 * SECTOR + 156, 20)),
+                ("non_dir_root", lambda buf: buf.__setitem__(16 * SECTOR + 156 + 25, 0)),
+                ("low_sector_root", lambda buf: struct.pack_into("<I", buf, 16 * SECTOR + 158, 16)),
+            ):
+                mut = bytearray(base)
+                patch_fn(mut)
+                p = Path(folder) / f"{label}.iso"
+                p.write_bytes(bytes(mut))
+                with self.subTest(pvd=label), self.assertRaises(disc.DiscError):
+                    disc.DiscImage(p)
+
+            # Multi-sector directory extent overlap (root covers 17..18, subdir points to 18).
+            overlap = bytearray(19 * SECTOR)
+            overlap[: 17 * SECTOR] = base[: 17 * SECTOR]
+            struct.pack_into("<I", overlap, 16 * SECTOR + 156 + 10, 2 * SECTOR)
+            recs = (
+                disc_record(b"\0", 17, 2 * SECTOR, True)
+                + disc_record(b"\1", 17, 2 * SECTOR, True)
+                + disc_record(b"SUB", 18, SECTOR, True)
+            )
+            overlap[root_off : root_off + SECTOR] = recs.ljust(SECTOR, b"\0")
+            p = Path(folder) / "overlap.iso"
+            p.write_bytes(bytes(overlap))
+            with self.assertRaises(disc.DiscError):
+                disc.DiscImage(p)
+
+            # Duplicate normalized paths in same directory.
+            dup = bytearray(base)
+            recs = (
+                disc_record(b"\0", 17, SECTOR, True)
+                + disc_record(b"\1", 17, SECTOR, True)
+                + disc_record(b"SAME.TXT;1", 18, 5, False)
+                + disc_record(b"SAME.TXT;2", 18, 5, False)
+            )
+            dup[root_off : root_off + SECTOR] = recs.ljust(SECTOR, b"\0")
+            p = Path(folder) / "dup.iso"
+            p.write_bytes(bytes(dup))
+            with self.assertRaises(disc.DiscError):
+                disc.DiscImage(p)
+
+            # Multi-extent flag (0x80) rejected.
+            multi = bytearray(base)
+            rec = bytearray(disc_record(b"BIG.BIN;1", 18, 5, False))
+            rec[25] |= disc.MULTI_EXTENT_FLAG
+            recs = (
+                disc_record(b"\0", 17, SECTOR, True)
+                + disc_record(b"\1", 17, SECTOR, True)
+                + bytes(rec)
+            )
+            multi[root_off : root_off + SECTOR] = recs.ljust(SECTOR, b"\0")
+            p = Path(folder) / "multi.iso"
+            p.write_bytes(bytes(multi))
+            with self.assertRaises(disc.DiscError):
+                disc.DiscImage(p)
+
+            # Directory recursion depth exceeding MAX_DIR_DEPTH.
+            depth_count = disc.MAX_DIR_DEPTH + 2
+            deep = bytearray((17 + depth_count) * SECTOR)
+            deep[: 17 * SECTOR] = base[: 17 * SECTOR]
+            for d in range(depth_count):
+                sec = 17 + d
+                recs = disc_record(b"\0", sec, SECTOR, True) + disc_record(b"\1", max(17, sec - 1), SECTOR, True)
+                if d + 1 < depth_count:
+                    recs += disc_record(f"D{d}".encode(), sec + 1, SECTOR, True)
+                deep[sec * SECTOR : (sec + 1) * SECTOR] = recs.ljust(SECTOR, b"\0")
+            p = Path(folder) / "deep.iso"
+            p.write_bytes(bytes(deep))
+            with self.assertRaises(disc.DiscError):
+                disc.DiscImage(p)
+
+    def test_archive_bounds_realsize_overlap_and_writer_guards(self):
+        with tempfile.TemporaryDirectory() as folder:
+            # Archive bounded by explicit size rejects entry reading past archive span even if file has trailing bytes.
+            img = archive([("a.dff", b"A" * 4096)])
+            padded = Path(folder) / "padded.img"
+            padded.write_bytes(img + b"TRAILING" * 512)
+            with disc.Archive(padded, 0, size=len(img) - 1024) as bounded:
+                with self.assertRaises(disc.DiscError):
+                    bounded.read(bounded.entries[0])
+            with self.assertRaises(disc.DiscError):
+                disc.Archive(padded, -1)
+            with self.assertRaises(disc.DiscError):
+                disc.Archive(padded, 0, size=-1)
+            with self.assertRaises(disc.DiscError):
+                disc.Archive(padded, 0, size=len(img) + 100000)
+
+            # IMG v2 realSize override honored (streaming_size=1, real_size=2 -> reads 4096 bytes).
+            real_buf = bytearray(3 * SECTOR)
+            struct.pack_into("<4sI", real_buf, 0, disc.IMG_MAGIC, 1)
+            disc.IMG_ENTRY.pack_into(real_buf, 8, 1, 1, 2, b"real.dff")
+            real_buf[SECTOR : 2 * SECTOR] = b"X" * SECTOR
+            real_buf[2 * SECTOR : 3 * SECTOR] = b"Y" * SECTOR
+            real_path = Path(folder) / "realsize.img"
+            real_path.write_bytes(bytes(real_buf))
+            with disc.Archive(real_path) as arc:
+                self.assertEqual(arc.entries[0], ("real.dff", 1, 2))
+                self.assertEqual(arc.read(arc.entries[0]), b"X" * SECTOR + b"Y" * SECTOR)
+
+            # Entry overlapping header/directory (sector 0) is rejected.
+            overlap_buf = bytearray(2 * SECTOR)
+            struct.pack_into("<4sI", overlap_buf, 0, disc.IMG_MAGIC, 1)
+            disc.IMG_ENTRY.pack_into(overlap_buf, 8, 0, 1, 0, b"bad.dff")
+            overlap_path = Path(folder) / "overlap.img"
+            overlap_path.write_bytes(bytes(overlap_buf))
+            with self.assertRaises(disc.DiscError):
+                disc.Archive(overlap_path)
+
+            # ArchiveWriter guards: negative count, NUL, non-latin1, overflow count, abort cleanup.
+            with self.assertRaises(disc.DiscError):
+                disc.ArchiveWriter(Path(folder) / "neg.img", -1)
+            wpath = Path(folder) / "guard.img"
+            with disc.ArchiveWriter(wpath, 1) as writer:
+                with self.assertRaises(disc.DiscError):
+                    writer.add("bad\0.dff", b"1")
+                with self.assertRaises(disc.DiscError):
+                    writer.add("bad\u2603.dff", b"1")
+                writer.add("ok.dff", b"1")
+                with self.assertRaises(disc.DiscError):
+                    writer.add("extra.dff", b"2")
+            self.assertTrue(wpath.is_file())
+            abort_path = Path(folder) / "abort.img"
+            with self.assertRaises(RuntimeError):
+                with disc.ArchiveWriter(abort_path, 1):
+                    raise RuntimeError("boom")
+            self.assertFalse(abort_path.exists())
 
 
 class TextureTest(unittest.TestCase):
@@ -446,7 +592,8 @@ class TextureTest(unittest.TestCase):
 
     def test_four_bit_picture_is_packed_low_pixel_first(self):
         rows = bytes((x + y) & 15 for y in range(16) for x in range(16))
-        data = disc_dictionary(disc_texture(b"wall", 16, 16, 4, [(16, 16, rows)], grey_palette(4)))
+        padded = b"".join(rows[y * 16 : (y + 1) * 16] + bytes(16) for y in range(16))
+        data = disc_dictionary(disc_texture(b"wall", 16, 16, 4, [(32, 16, padded)], grey_palette(4)))
         texture = pc_textures(textures.convert_dictionary(data, models.Report()))[0]
         self.assertEqual(texture.raster, textures.RASTER_888 | textures.RASTER_PALETTE_4)
         self.assertEqual(texture.levels, [join_nibbles(rows)])
@@ -461,11 +608,11 @@ class TextureTest(unittest.TestCase):
 
     def test_alpha_counts_only_when_a_pixel_uses_it(self):
         palette = grey_palette(4, lambda index: 64 if index == 5 else 128)
-        without = bytes(256)
-        with_alpha = bytes([5]) + bytes(255)
+        without = bytes(32 * 16)
+        with_alpha = bytes([5]) + bytes(32 * 16 - 1)
         data = disc_dictionary(
-            disc_texture(b"a", 16, 16, 4, [(16, 16, without)], palette),
-            disc_texture(b"b", 16, 16, 4, [(16, 16, with_alpha)], palette),
+            disc_texture(b"a", 16, 16, 4, [(32, 16, without)], palette),
+            disc_texture(b"b", 16, 16, 4, [(32, 16, with_alpha)], palette),
         )
         first, second = pc_textures(textures.convert_dictionary(data, models.Report()))
         self.assertEqual((first.flags, first.format), (0, textures.D3D_X8R8G8B8))
@@ -499,6 +646,87 @@ class TextureTest(unittest.TestCase):
         short = disc_texture(b"wall", 64, 64, 8, [(16, 16, bytes(256))], grey_palette(8))
         with self.assertRaises(textures.TextureError):
             textures.convert_dictionary(disc_dictionary(short), models.Report())
+
+    def test_texture_hardening_1555_odd_nibbles_crop32_mip_alpha_and_bounds(self):
+        # Odd pixel count in pack_nibbles pads trailing 0 nibble instead of dropping pixel.
+        self.assertEqual(textures.pack_nibbles(bytes([7])), bytes([7]))
+        self.assertEqual(textures.pack_nibbles(bytes([1, 2, 3])), bytes([0x21, 0x03]))
+
+        # Bounded lru_cache on block_order and alignment validation.
+        self.assertEqual(textures.block_order.cache_info().maxsize, 32)
+        for bad_w, bad_h in ((0, 4), (16, 0), (8, 4), (16, 2)):
+            with self.assertRaises(textures.TextureError):
+                textures.block_order(bad_w, bad_h)
+
+        # convert_alpha guards length % 4 == 0.
+        with self.assertRaises(textures.TextureError):
+            textures.convert_alpha(b"\x01\x02\x03")
+
+        # has_alpha inspects mipmap levels beyond level 0.
+        pal = grey_palette(8, lambda idx: 64 if idx == 9 else 128)
+        mip_alpha_tex = textures.Texture(
+            b"mip", b"", 0, 16, 16, 8, textures.read_palette(pal, 8), [bytes(256), bytes([9]) * 64]
+        )
+        self.assertTrue(mip_alpha_tex.has_alpha())
+        mip_alpha_32 = textures.Texture(
+            b"mip32", b"", 0, 2, 2, 32, None, [b"\xff\xff\xff\xff" * 4, b"\xff\xff\xff\x80"]
+        )
+        self.assertTrue(mip_alpha_32.has_alpha())
+
+        # 1555 palette decoding for 4-bit and 8-bit rasters; unknown raster format rejected.
+        # Entry 0: transparent black (0x0000); Entry 1: opaque red (0x801F -> r=0xF8,g=0,b=0,a=255).
+        pal1555_4 = struct.pack("<16H", 0x0000, 0x801F, *([0xFFFF] * 14))
+        rows4 = bytes([0, 1] * 256)
+        tex1555 = disc_dictionary(
+            disc_texture(
+                b"icon",
+                32,
+                16,
+                4,
+                [(32, 16, rows4)],
+                pal1555_4.ljust(48, b"\0"),
+                raster=textures.RASTER_PALETTE_4 | textures.RASTER_1555,
+            )
+        )
+        decoded_1555 = pc_textures(textures.convert_dictionary(tex1555, models.Report()))[0]
+        self.assertEqual(decoded_1555.palette[:8], bytes((0, 0, 0, 0, 0xF8, 0, 0, 255)))
+        self.assertEqual(decoded_1555.flags, textures.FLAG_ALPHA)
+
+        pal1555_8 = b"".join(struct.pack("<H", 0x8000 | (i & 31)) for i in range(256))
+        pal8_rgba = textures.read_palette(pal1555_8, 8, textures.RASTER_1555)
+        self.assertEqual(len(pal8_rgba), 1024)
+        # Index 8 swaps with index 16 under CSM1.
+        self.assertEqual(pal8_rgba[8 * 4 : 8 * 4 + 4], bytes(((16 << 3) & 0xF8, 0, 0, 255)))
+
+        bad_fmt = disc_dictionary(
+            disc_texture(b"bad", 32, 16, 4, [(32, 16, bytes(512))], grey_palette(4), raster=0x0200)
+        )
+        with self.assertRaises(textures.TextureError):
+            textures.convert_dictionary(bad_fmt, models.Report())
+
+        # 32-bit upload cropping when across > width.
+        row_a = b"\x01\x02\x03\x80\x04\x05\x06\x80" + b"\xaa\xbb\xcc\x80\xdd\xee\xff\x80"
+        row_b = b"\x07\x08\x09\x80\x0a\x0b\x0c\x80" + b"\x11\x22\x33\x80\x44\x55\x66\x80"
+        cropped = textures.read_level(row_a + row_b, 4, 2, 2, 2, 32)
+        self.assertEqual(
+            cropped,
+            b"\x01\x02\x03\xff\x04\x05\x06\xff\x07\x08\x09\xff\x0a\x0b\x0c\xff",
+        )
+        with self.assertRaises(textures.TextureError):
+            textures.read_level(row_a, 1, 2, 2, 2, 32)
+
+        # Untwiddled large 4-bit texture (((h * w * 4) >> 7) >= 0x7FFF) skips doubling and block_order.
+        big_w, big_h = 992, 1057
+        big_pixels = bytes([0x21]) * ((big_w * big_h) // 2)
+        untwiddled = textures.read_level(big_pixels, big_w, big_h, big_w, big_h, 4)
+        self.assertEqual(untwiddled[:4], bytes([1, 2, 1, 2]))
+        self.assertEqual(len(untwiddled), big_w * big_h)
+
+        # Truncated upload header and texel overrun into palette rejected cleanly.
+        with self.assertRaises(textures.TextureError):
+            textures.read_upload(bytes(40), 0)
+        with self.assertRaises(textures.TextureError):
+            textures.read_dictionary(struct.pack("<III", textures.DICTIONARY, 9999, VERSION))
 
 
 class ModelTest(unittest.TestCase):
@@ -612,6 +840,82 @@ class ModelTest(unittest.TestCase):
             with self.assertRaises(models.ModelError):
                 models.convert_model(data, models.Report())
 
+    def test_model_hardening_dma_vif_mixed_positions_and_corrupt_chunks(self):
+        # Recursion depth guard in parse_chunks.
+        nested = chunk(models.STRUCT, b"")
+        for _ in range(models.MAX_CHUNK_DEPTH + 3):
+            nested = chunk(models.EXTENSION, nested)
+        with self.assertRaises(models.ModelError):
+            models.parse_chunks(nested, 0, len(nested))
+
+        # REF without its own unpack after a previous CNT unpack must raise ModelError.
+        pos_data = b"".join(struct.pack("<3hH", *p, 0) for p in SQUARE)
+        cnt_payload = unpack_command(models.SLOT_POSITION, models.SHORT4, 4, pos_data)
+        cnt_payload = cnt_payload.ljust((len(cnt_payload) + 15) & ~15, b"\0")
+        bad_ref_mesh = (
+            struct.pack("<4I", (models.DMA_CNT << 28) | (len(cnt_payload) // 16), 0, 0, 0)
+            + cnt_payload
+            + struct.pack("<4I", (models.DMA_REF << 28) | 1, 0, 0, 0)
+        )
+        with self.assertRaises(models.ModelError):
+            models.mesh_batches(bad_ref_mesh)
+
+        # REFS + REFE + MPG + DIRECT + ITOP-before-UNPACKs committed by MSCAL.
+        ref_unpack = ((0x60 | models.SHORT4) << 24) | (4 << 16) | models.SLOT_POSITION
+        mpg_cmd = struct.pack("<I", (models.VIF_MPG << 24) | (1 << 16)) + bytes(8)
+        direct_cmd = struct.pack("<I", (models.VIF_DIRECT << 24) | 1) + bytes(16)
+        itop_cmd = struct.pack("<I", (models.VIF_SET_COUNT << 24) | 4)
+        mscal_cmd = struct.pack("<I", models.VIF_MSCAL << 24)
+        inline_buf = (mpg_cmd + direct_cmd + itop_cmd).ljust(48, b"\0")
+        # Layout: [0..16) CNT(3 qwc) + [16..64) inline(48B) + [64..80) REFS(qwc=2, addr=6) + [80..96) REFE(MSCAL) + [96..128) pos_data
+        mesh_refs = (
+            struct.pack("<4I", (models.DMA_CNT << 28) | 3, 0, 0, 0)
+            + inline_buf
+            + struct.pack("<4I", (models.DMA_REFS << 28) | 2, 6, 0, ref_unpack)
+            + struct.pack("<4I", (models.DMA_REFE << 28) | 0, 0, struct.unpack("<I", mscal_cmd)[0], 0)
+            + pos_data.ljust(32, b"\0")
+        )
+        parsed_batches = models.mesh_batches(mesh_refs)
+        self.assertEqual(len(parsed_batches), 1)
+        self.assertEqual(parsed_batches[0].count, 4)
+
+        # Truncated VIF STMASK / STROW rejected.
+        trunc_mask = struct.pack("<4I", (models.DMA_END << 28) | 0, 0, 0, models.VIF_MASK << 24)
+        with self.assertRaises(models.ModelError):
+            models.mesh_batches(trunc_mask)
+
+        # Mixed SHORT4 and FLOAT3 batches scale only integer vertices.
+        float_pos = b"".join(struct.pack("<3f", float(x), float(y), float(z)) for x, y, z in ((2, 0, 0), (3, 0, 0), (2, 1, 0), (3, 1, 0)))
+        float_batch = unpack_command(models.SLOT_POSITION, models.FLOAT3, 4, float_pos) + struct.pack(
+            "<I", models.VIF_SET_COUNT << 24 | 4
+        )
+        mixed_mesh = native_mesh(batch(SQUARE, (0, 1)), float_batch)
+        geom = self.convert(disc_geometry([mixed_mesh], models.FLAG_POSITIONS))
+        self.assertIn((1.0, 0.0, 0.0), geom.positions)
+        self.assertIn((3.0, 1.0, 0.0), geom.positions)
+
+        # Non-finite skin weight rejected.
+        with self.assertRaises(models.ModelError):
+            models.weights_and_bones((float("nan"), 0.0, 0.0, 0.0))
+        with self.assertRaises(models.ModelError):
+            models.weights_and_bones((float("inf"), 0.0, 0.0, 0.0))
+
+        # Invalid position format and missing geometry/atomic structs raise ModelError.
+        bad_pos_batch = unpack_command(models.SLOT_POSITION, models.BYTE4, 4, bytes(16)) + struct.pack(
+            "<I", models.VIF_SET_COUNT << 24 | 4
+        )
+        with self.assertRaises(models.ModelError):
+            models.convert_model(disc_model(disc_geometry([native_mesh(bad_pos_batch)], 0)), models.Report())
+        oob_atomic = chunk(
+            models.CLUMP,
+            struct_chunk("<3I", 1, 0, 0),
+            chunk(models.GEOMETRY_LIST, struct_chunk("<I", 0)),
+            chunk(models.ATOMIC, struct_chunk("<4I", 0, 5, 0, 0), chunk(models.EXTENSION)),
+            chunk(models.EXTENSION),
+        )
+        with self.assertRaises(models.ModelError):
+            models.convert_model(oob_atomic, models.Report())
+
 
 class ConvertTest(unittest.TestCase):
     def setUp(self):
@@ -620,7 +924,9 @@ class ConvertTest(unittest.TestCase):
         self.work = Path(self.folder.name)
         self.game = self.work / "pc"
         self.model = disc_model(disc_geometry([native_mesh(batch(SQUARE, (0, 1), FLAT))], models.FLAG_TEXTURED))
-        self.dictionary = disc_dictionary(disc_texture(b"wall", 16, 16, 4, [(16, 16, bytes(256))], grey_palette(4)))
+        self.dictionary = disc_dictionary(
+            disc_texture(b"wall", 16, 16, 4, [(32, 16, bytes(512))], grey_palette(4))
+        )
 
     def build(self, world, *options):
         files = {
@@ -668,20 +974,18 @@ class ConvertTest(unittest.TestCase):
         self.assertEqual((out / "stream.ini").read_bytes(), b"pc stream")
         self.assertFalse((out / "data/maps/old.ide").exists())
         self.assertFalse((out / "data/main.jpb").exists())
-        source = disc.Archive(out / "models/gta3.img")
-        entries = {entry[0]: source.read(entry) for entry in source.entries}
-        self.assertEqual(entries["town.col"].rstrip(b"\0"), b"boxes")
-        self.assertEqual(len(PcGeometry(entries["wall.dff"]).triangles), 2)
-        self.assertEqual(pc_textures(entries["wall.txd"])[0].depth, 4)
-        source.close()
+        with disc.Archive(out / "models/gta3.img") as source:
+            entries = {entry[0]: source.read(entry) for entry in source.entries}
+            self.assertEqual(entries["town.col"].rstrip(b"\0"), b"boxes")
+            self.assertEqual(len(PcGeometry(entries["wall.dff"]).triangles), 2)
+            self.assertEqual(pc_textures(entries["wall.txd"])[0].depth, 4)
 
     def test_the_players_clothes_get_true_colours_and_keep_their_models(self):
         self.build([])
-        source = disc.Archive(self.work / "out/models/player.img")
-        shirt, picture = (source.read(entry) for entry in source.entries)
-        self.assertEqual(shirt.rstrip(b"\0"), b"plain model")
-        self.assertEqual(pc_textures(picture)[0].depth, 32)
-        source.close()
+        with disc.Archive(self.work / "out/models/player.img") as source:
+            shirt, picture = (source.read(entry) for entry in source.entries)
+            self.assertEqual(shirt.rstrip(b"\0"), b"plain model")
+            self.assertEqual(pc_textures(picture)[0].depth, 32)
         vehicle = (self.work / "out/models/generic/vehicle.txd").read_bytes()
         self.assertEqual(pc_textures(vehicle)[0].depth, 32)
 
@@ -703,14 +1007,32 @@ class ConvertTest(unittest.TestCase):
         self.assertIn("left out: models/gta3.img/bad.dff", out)
         report = json.loads((self.work / "out-report.json").read_text())
         self.assertEqual(list(report["failures"]["models/gta3.img"]), ["bad.dff"])
-        source = disc.Archive(self.work / "out/models/gta3.img")
-        self.assertEqual([entry[0] for entry in source.entries], ["wall.dff"])
-        source.close()
+        with disc.Archive(self.work / "out/models/gta3.img") as source:
+            self.assertEqual([entry[0] for entry in source.entries], ["wall.dff"])
 
     def test_present_output_is_not_touched(self):
         (self.work / "out").mkdir()
         with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
             self.build([])
+
+    def test_cli_rejects_bad_jobs_dangling_symlink_and_path_escape(self):
+        with self.assertRaises(disc.DiscError):
+            disc.resolve_output_path(self.work / "out", "../escape.txt")
+        with self.assertRaises(disc.DiscError):
+            disc.resolve_output_path(self.work / "out", "/etc/passwd")
+        with self.assertRaises(disc.DiscError):
+            convert._load_canonical_paths(self.work / "does-not-exist.list")
+
+        dangling = self.work / "out"
+        dangling.symlink_to(self.work / "missing-target")
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            self.build([])
+        dangling.unlink()
+
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            convert.main(
+                ["--disc", str(self.work / "disc.iso"), "--output", str(self.work / "out2"), "--jobs", "0"]
+            )
 
 
 if __name__ == "__main__":

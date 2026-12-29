@@ -9,6 +9,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <string>
+#include <unistd.h>
 #include <vector>
 
 namespace {
@@ -43,9 +44,13 @@ void AppendU32LE(Bytes &out, uint32_t v)
 
 void AppendI32LE(Bytes &out, int32_t v) { AppendU32LE(out, (uint32_t)v); }
 
-CAEDataStream *NewMemoryStream(int id, const Bytes &data)
+int gMockStreamsAlive = 0;
+
+CAEDataStream *NewMemoryStream(int id, const Bytes &data, unsigned int start = 0u,
+                               unsigned int reportedSize = UINT_MAX)
 {
-    return new CAEDataStream(id, const_cast<char *>(reinterpret_cast<const char *>(&data)), 0, (int)data.size(), false);
+    const unsigned int sz = (reportedSize == UINT_MAX) ? (unsigned int)data.size() : reportedSize;
+    return new CAEDataStream(id, const_cast<char *>(reinterpret_cast<const char *>(&data)), (int)start, (int)sz, false);
 }
 
 // Reference Sony SPU-ADPCM block decoder for cross-checking against the engine.
@@ -160,6 +165,20 @@ void TestAdpcmBlockHandVectors()
     CHECK(out[27] == -32768);
     CHECK(s1 == -32768 && s2 == -32768);
 
+    // Verify entry predictor clamping avoids signed 32-bit overflow.
+    {
+        uint8_t blk[16];
+        MakePatternBlock(blk, 4u, 6u, 37u);
+        int16_t gotHuge[28] = {};
+        int16_t gotClamped[28] = {};
+        int32_t hs1 = 100000000, hs2 = -100000000;
+        int32_t cs1 = 32767, cs2 = -32768;
+        AEPS2DecodeAdpcmBlock(blk, gotHuge, hs1, hs2);
+        AEPS2DecodeAdpcmBlock(blk, gotClamped, cs1, cs2);
+        CHECK(memcmp(gotHuge, gotClamped, sizeof(gotHuge)) == 0);
+        CHECK(hs1 == cs1 && hs2 == cs2);
+    }
+
     // Verify all 5 filter modes + invalid filter (>4) & invalid shift (>12) safety.
     for (uint8_t filter = 0; filter <= 7; filter++) {
         for (uint8_t shift = 0; shift <= 15; shift++) {
@@ -221,9 +240,48 @@ void TestAdpcmMonoAndConversions()
     for (size_t i = 84u; i < 100u; i++)
         CHECK(gotPadded[i] == 0);
 
+    // Decode truncated destination shorter than one 28-sample block.
+    int16_t gotSmall[10];
+    n = AEPS2DecodeAdpcmMono(src, sizeof(src), gotSmall, 10u);
+    CHECK(n == 10u);
+    CHECK(memcmp(gotSmall, ref, 10u * sizeof(int16_t)) == 0);
+
     // Null / zero safety.
     CHECK(AEPS2DecodeAdpcmMono(src, sizeof(src), nullptr, 28u) == 0u);
     CHECK(AEPS2DecodeAdpcmMono(src, sizeof(src), gotPadded, 0u) == 0u);
+
+    // Shared silent lead-in stripping helper.
+    {
+        uint8_t leadBuf[32] = {};
+        MakePatternBlock(leadBuf + 16, 1u, 6u, 13u);
+        const uint8_t *p = leadBuf;
+        size_t bytes = sizeof(leadBuf);
+        int loop = 16;
+        CHECK(AEPS2StripSilentAdpcmLeadIn(&p, &bytes, &loop));
+        CHECK(p == leadBuf + 16 && bytes == 16u && loop == 0);
+
+        // Must not strip when loop != 16, size < 32, or lead-in block is non-zero.
+        p = leadBuf;
+        bytes = sizeof(leadBuf);
+        loop = 32;
+        CHECK(!AEPS2StripSilentAdpcmLeadIn(&p, &bytes, &loop));
+        CHECK(p == leadBuf && bytes == sizeof(leadBuf) && loop == 32);
+
+        p = leadBuf;
+        bytes = 16u;
+        loop = 16;
+        CHECK(!AEPS2StripSilentAdpcmLeadIn(&p, &bytes, &loop));
+
+        leadBuf[15] = 0x01u;
+        p = leadBuf;
+        bytes = sizeof(leadBuf);
+        loop = 16;
+        CHECK(!AEPS2StripSilentAdpcmLeadIn(&p, &bytes, &loop));
+
+        CHECK(!AEPS2StripSilentAdpcmLeadIn(nullptr, &bytes, &loop));
+        CHECK(!AEPS2StripSilentAdpcmLeadIn(&p, nullptr, &loop));
+        CHECK(!AEPS2StripSilentAdpcmLeadIn(&p, &bytes, nullptr));
+    }
 
     // Overflow guard in AEPS2AdpcmToPcmBytes.
     CHECK(AEPS2AdpcmToPcmBytes(SIZE_MAX) == 0u);
@@ -234,19 +292,48 @@ void TestAdpcmMonoAndConversions()
 
 void TestAdpcmTerminatorsAndLoops()
 {
-    // Direct terminator block (00 07 77...) outputs silence and clears predictor state.
-    {
+    // Direct terminator blocks (00 07 77... and 00 07 00...) output silence and clear predictor state.
+    const uint8_t termFills[2] = {0x77u, 0x00u};
+    for (int i = 0; i < 2; i++) {
         uint8_t term[16];
         term[0] = 0x00u;
         term[1] = 0x07u;
-        memset(term + 2, 0x77u, 14u);
+        memset(term + 2, termFills[i], 14u);
         int16_t out[28];
         memset(out, 0x55, sizeof(out));
         int32_t s1 = 1234, s2 = -567;
         AEPS2DecodeAdpcmBlock(term, out, s1, s2);
-        for (int i = 0; i < 28; i++)
-            CHECK(out[i] == 0);
+        for (int s = 0; s < 28; s++)
+            CHECK(out[s] == 0);
         CHECK(s1 == 0 && s2 == 0);
+    }
+
+    // Blocks with flag 0x07 that do not match the canonical terminator pattern decode normally.
+    {
+        uint8_t nonTermCases[3][16];
+        // Non-zero filter/shift header with 0x77 payload.
+        nonTermCases[0][0] = 0x18u;
+        nonTermCases[0][1] = 0x07u;
+        memset(nonTermCases[0] + 2, 0x77u, 14u);
+        // Zero header with real ADPCM payload.
+        MakePatternBlock(nonTermCases[1], 0u, 0u, 17u);
+        nonTermCases[1][1] = 0x07u;
+        // Zero header with mixed 0x77/0x00 payload.
+        nonTermCases[2][0] = 0x00u;
+        nonTermCases[2][1] = 0x07u;
+        memset(nonTermCases[2] + 2, 0x77u, 14u);
+        nonTermCases[2][5] = 0x00u;
+
+        for (int c = 0; c < 3; c++) {
+            int16_t got[28] = {};
+            int16_t ref[28] = {};
+            int32_t gs1 = 300, gs2 = -150;
+            int32_t rs1 = 300, rs2 = -150;
+            AEPS2DecodeAdpcmBlock(nonTermCases[c], got, gs1, gs2);
+            ReferenceDecodeBlock(nonTermCases[c], ref, rs1, rs2);
+            CHECK(memcmp(got, ref, sizeof(got)) == 0);
+            CHECK(gs1 == rs1 && gs2 == rs2);
+        }
     }
 
     // One-shot END block (flags == 0x01) followed by either 00 07 77... or 07 00 77...
@@ -332,27 +419,39 @@ Bytes BuildValidPs2AudioDat(uint32_t flags, uint16_t plyRows, uint16_t gfdRows, 
     for (uint32_t i = 0u; i < PS2A_SCRIPT_BANKS_COUNT; i++)
         AppendI32LE(out, (int32_t)(250 + i));
 
-    // genSpeechLookup[103][209][2]
+    // genSpeechLookup[103][209][2], including the retail (20, 106) = (255, 6) sentinel.
     for (uint32_t r = 0u; r < PS2A_GEN_ROWS; r++) {
         for (uint32_t v = 0u; v < PS2A_GEN_VOICES; v++) {
-            out.push_back((uint8_t)((r + v) & 0xFFu));
-            out.push_back((uint8_t)((r * 3u + v) & 0xFFu));
+            if (r == 20u && v == 106u) {
+                out.push_back(255u);
+                out.push_back(6u);
+            } else if ((r + v) % 7u == 0u) {
+                out.push_back(255u);
+                out.push_back(255u);
+            } else {
+                const uint8_t first = (uint8_t)((r + v) % 250u);
+                const uint8_t last = (uint8_t)(first + ((r + v) % 4u));
+                out.push_back(first);
+                out.push_back(last);
+            }
         }
     }
 
-    // plySpeechLookup[plyRows][20][2]
+    // plySpeechLookup[plyRows][20][2] (sound IDs in [0, 399]).
     for (uint32_t r = 0u; r < plyRows; r++) {
         for (uint32_t v = 0u; v < PS2A_PLY_VOICES; v++) {
-            AppendI16LE(out, (int16_t)(r * 20 + v));
-            AppendI16LE(out, (int16_t)(r * 20 + v + 1));
+            const int16_t first = (int16_t)((r * 3u + v) % 398u);
+            AppendI16LE(out, first);
+            AppendI16LE(out, (int16_t)(first + 1));
         }
     }
 
-    // gfdSpeechLookup[gfdRows][18][2]
+    // gfdSpeechLookup[gfdRows][18][2] (sound IDs in [0, 399]).
     for (uint32_t r = 0u; r < gfdRows; r++) {
         for (uint32_t v = 0u; v < PS2A_GFD_VOICES; v++) {
-            AppendI16LE(out, (int16_t)(r * 18 + v));
-            AppendI16LE(out, (int16_t)(r * 18 + v + 2));
+            const int16_t first = (int16_t)((r * 3u + v) % 397u);
+            AppendI16LE(out, first);
+            AppendI16LE(out, (int16_t)(first + 2));
         }
     }
 
@@ -421,8 +520,9 @@ void TestPs2AudioTableLoader()
     const Bytes valid = BuildValidPs2AudioDat(PS2A_FLAG_SFX_ADPCM | PS2A_FLAG_STREAMS_ADPCM, 107u, 116u, 354u, gaps);
     CHECK(valid.size() == 65814u);
 
-    // Load from file on disk to verify AEPS2AudioLoad(path) too.
-    const char *tmpPath = "/tmp/test_ps2audio_unit.dat";
+    // Load from file on disk using a PID-scoped path to verify AEPS2AudioLoad(path) too.
+    char tmpPath[128];
+    snprintf(tmpPath, sizeof(tmpPath), "/tmp/test_ps2audio_unit_%ld.dat", (long)getpid());
     FILE *fp = fopen(tmpPath, "wb");
     CHECK(fp != nullptr);
     if (fp) {
@@ -448,16 +548,17 @@ void TestPs2AudioTableLoader()
     const uint8_t (*gen)[PS2A_GEN_VOICES][2] = AEPS2GenSpeechLookup();
     CHECK(gen != nullptr);
     if (gen) {
-        CHECK(gen[0][0][0] == 0 && gen[0][0][1] == 0);
-        CHECK(gen[102][208][0] == ((102u + 208u) & 0xFFu));
-        CHECK(gen[102][208][1] == ((102u * 3u + 208u) & 0xFFu));
+        CHECK(gen[0][0][0] == 255u && gen[0][0][1] == 255u);
+        CHECK(gen[20][106][0] == 255u && gen[20][106][1] == 6u);
+        CHECK(gen[102][208][0] == ((102u + 208u) % 250u));
+        CHECK(gen[102][208][1] == (uint8_t)(((102u + 208u) % 250u) + ((102u + 208u) % 4u)));
     }
 
     const int16_t (*ply)[PS2A_PLY_VOICES][2] = AEPS2PlySpeechLookup();
     CHECK(ply != nullptr);
     if (ply) {
         CHECK(ply[0][0][0] == 0 && ply[0][0][1] == 1);
-        CHECK(ply[106][19][0] == 106 * 20 + 19);
+        CHECK(ply[106][19][0] == (int16_t)((106u * 3u + 19u) % 398u));
         for (uint32_t r = 107u; r < PS2A_PLY_MAX_ROWS; r++) {
             for (uint32_t v = 0u; v < PS2A_PLY_VOICES; v++) {
                 CHECK(ply[r][v][0] == -1);
@@ -469,7 +570,7 @@ void TestPs2AudioTableLoader()
     const int16_t (*gfd)[PS2A_GFD_VOICES][2] = AEPS2GfdSpeechLookup();
     CHECK(gfd != nullptr);
     if (gfd) {
-        CHECK(gfd[115][17][0] == 115 * 18 + 17);
+        CHECK(gfd[115][17][0] == (int16_t)((115u * 3u + 17u) % 397u));
         for (uint32_t r = 116u; r < PS2A_GFD_MAX_ROWS; r++) {
             for (uint32_t v = 0u; v < PS2A_GFD_VOICES; v++) {
                 CHECK(gfd[r][v][0] == -1);
@@ -527,6 +628,9 @@ void TestPs2AudioTableLoader()
     CHECK(AEPS2TranslateScriptSpeechContext(285) == 289);
     CHECK(AEPS2TranslateScriptSpeechContext(286) == 291);
     CHECK(AEPS2TranslateScriptSpeechContext(353) == 358);
+    CHECK(AEPS2TranslateScriptSpeechContext(360) == 360);
+    CHECK(AEPS2TranslateScriptSpeechContext(65536 + 117) == 65536 + 117);
+    CHECK(AEPS2TranslateScriptSpeechContext(-32769) == -32769);
 
     // Individual flag bits.
     const Bytes sfxOnly = BuildValidPs2AudioDat(PS2A_FLAG_SFX_ADPCM, 107u, 116u, 354u, gaps);
@@ -597,10 +701,11 @@ void TestPs2AudioTableLoader()
     CHECK(!AEPS2AudioLoad("/tmp/nonexistent_ps2audio_unit_file.dat"));
     CHECK(!AEPS2AudioActive());
 
-    // Validate ply/gfd sound range pairs and speechContextLookup index bounds.
-    const size_t plyOff = PS2A_HEADER_BYTES + PS2A_MAX_REMOVED_CTX * 2u +
-                          PS2A_SCRIPT_BANKS_COUNT * 4u +
-                          PS2A_GEN_ROWS * PS2A_GEN_VOICES * 2u;
+    // Validate flags, bank bounds, trailing removedIds, gen/ply/gfd pairs, and speechContextLookup bounds.
+    const size_t removedOff = PS2A_HEADER_BYTES;
+    const size_t scriptBanksOff = removedOff + PS2A_MAX_REMOVED_CTX * 2u;
+    const size_t genOff = scriptBanksOff + PS2A_SCRIPT_BANKS_COUNT * 4u;
+    const size_t plyOff = genOff + PS2A_GEN_ROWS * PS2A_GEN_VOICES * 2u;
     const size_t gfdOff = plyOff + 107u * PS2A_PLY_VOICES * 4u;
     const size_t ctxOff = gfdOff + 116u * PS2A_GFD_VOICES * 4u;
     auto writeI16 = [](Bytes &b, size_t off, int16_t val) {
@@ -608,8 +713,73 @@ void TestPs2AudioTableLoader()
         b[off] = (uint8_t)(u & 0xFFu);
         b[off + 1u] = (uint8_t)((u >> 8) & 0xFFu);
     };
+    auto writeU32 = [](Bytes &b, size_t off, uint32_t val) {
+        b[off] = (uint8_t)(val & 0xFFu);
+        b[off + 1u] = (uint8_t)((val >> 8) & 0xFFu);
+        b[off + 2u] = (uint8_t)((val >> 16) & 0xFFu);
+        b[off + 3u] = (uint8_t)((val >> 24) & 0xFFu);
+    };
 
-    // Inverted ply range (first > last), half-negative (-1, 5), and negative (-2, -2).
+    // Unknown flags bits must be rejected.
+    {
+        Bytes bad = valid;
+        writeU32(bad, 8u, 0x04u);
+        CHECK(!AEPS2AudioLoadFromMemory(bad.data(), bad.size()));
+    }
+    {
+        Bytes bad = valid;
+        writeU32(bad, 8u, 0x80000003u);
+        CHECK(!AEPS2AudioLoadFromMemory(bad.data(), bad.size()));
+    }
+    // Upper bounds on scriptNullBank, scannerBankBase, and scriptBanks.
+    {
+        Bytes bad = valid;
+        writeU32(bad, 12u, 32768u);
+        CHECK(!AEPS2AudioLoadFromMemory(bad.data(), bad.size()));
+        writeU32(bad, 12u, 32767u);
+        CHECK(AEPS2AudioLoadFromMemory(bad.data(), bad.size()));
+    }
+    {
+        Bytes bad = valid;
+        writeU32(bad, 16u, 32763u);
+        CHECK(!AEPS2AudioLoadFromMemory(bad.data(), bad.size()));
+        writeU32(bad, 16u, 32762u);
+        CHECK(AEPS2AudioLoadFromMemory(bad.data(), bad.size()));
+    }
+    {
+        Bytes bad = valid;
+        writeU32(bad, scriptBanksOff, 32768u);
+        CHECK(!AEPS2AudioLoadFromMemory(bad.data(), bad.size()));
+        writeU32(bad, scriptBanksOff, 32767u);
+        CHECK(AEPS2AudioLoadFromMemory(bad.data(), bad.size()));
+    }
+    // Trailing removedIds entries past removedCtxCount must be -1.
+    {
+        Bytes bad = valid;
+        writeI16(bad, removedOff + 5u * 2u, 0);
+        CHECK(!AEPS2AudioLoadFromMemory(bad.data(), bad.size()));
+    }
+    // genSpeechLookup validation: reject inverted pair and last==255 when first<255; accept (255, 6).
+    {
+        Bytes bad = valid;
+        bad[genOff + 2u] = 10u;
+        bad[genOff + 3u] = 5u;
+        CHECK(!AEPS2AudioLoadFromMemory(bad.data(), bad.size()));
+    }
+    {
+        Bytes bad = valid;
+        bad[genOff + 2u] = 5u;
+        bad[genOff + 3u] = 255u;
+        CHECK(!AEPS2AudioLoadFromMemory(bad.data(), bad.size()));
+    }
+    {
+        Bytes ok = valid;
+        ok[genOff + (20u * PS2A_GEN_VOICES + 106u) * 2u] = 255u;
+        ok[genOff + (20u * PS2A_GEN_VOICES + 106u) * 2u + 1u] = 6u;
+        CHECK(AEPS2AudioLoadFromMemory(ok.data(), ok.size()));
+    }
+
+    // Inverted ply range (first > last), half-negative (-1, 5), negative (-2, -2), and >= 400.
     {
         Bytes bad = valid;
         writeI16(bad, plyOff, 5);
@@ -628,16 +798,24 @@ void TestPs2AudioTableLoader()
         writeI16(bad, plyOff + 2u, -2);
         CHECK(!AEPS2AudioLoadFromMemory(bad.data(), bad.size()));
     }
-    // Single-sound ply pair (5, 5) and sentinel (-1, -1) remain valid.
+    {
+        Bytes bad = valid;
+        writeI16(bad, plyOff, 0);
+        writeI16(bad, plyOff + 2u, 400);
+        CHECK(!AEPS2AudioLoadFromMemory(bad.data(), bad.size()));
+    }
+    // Single-sound ply pair (5, 5), max 399, and sentinel (-1, -1) remain valid.
     {
         Bytes ok = valid;
         writeI16(ok, plyOff, 5);
         writeI16(ok, plyOff + 2u, 5);
-        writeI16(ok, plyOff + 4u, -1);
-        writeI16(ok, plyOff + 6u, -1);
+        writeI16(ok, plyOff + 4u, 399);
+        writeI16(ok, plyOff + 6u, 399);
+        writeI16(ok, plyOff + 8u, -1);
+        writeI16(ok, plyOff + 10u, -1);
         CHECK(AEPS2AudioLoadFromMemory(ok.data(), ok.size()));
     }
-    // Invalid gfd pairs.
+    // Invalid gfd pairs (including last >= 400).
     {
         Bytes bad = valid;
         writeI16(bad, gfdOff, 8);
@@ -649,6 +827,34 @@ void TestPs2AudioTableLoader()
         writeI16(bad, gfdOff, 0);
         writeI16(bad, gfdOff + 2u, -1);
         CHECK(!AEPS2AudioLoadFromMemory(bad.data(), bad.size()));
+    }
+    {
+        Bytes bad = valid;
+        writeI16(bad, gfdOff, 10);
+        writeI16(bad, gfdOff + 2u, 400);
+        CHECK(!AEPS2AudioLoadFromMemory(bad.data(), bad.size()));
+    }
+    // speechContextLookup col 6 >= 0 and col 7 in {0, 1}.
+    {
+        Bytes bad = valid;
+        writeI16(bad, ctxOff + 6u * 2u, -1);
+        CHECK(!AEPS2AudioLoadFromMemory(bad.data(), bad.size()));
+    }
+    {
+        Bytes bad = valid;
+        writeI16(bad, ctxOff + 7u * 2u, 2);
+        CHECK(!AEPS2AudioLoadFromMemory(bad.data(), bad.size()));
+    }
+    {
+        Bytes bad = valid;
+        writeI16(bad, ctxOff + 7u * 2u, -1);
+        CHECK(!AEPS2AudioLoadFromMemory(bad.data(), bad.size()));
+    }
+    {
+        Bytes ok = valid;
+        writeI16(ok, ctxOff + 6u * 2u, 0);
+        writeI16(ok, ctxOff + 7u * 2u, 1);
+        CHECK(AEPS2AudioLoadFromMemory(ok.data(), ok.size()));
     }
     // Invalid speechContextLookup rawId < 0 or translatedId > 360.
     {
@@ -844,7 +1050,20 @@ void TestP2adDecoderStreamingAndSeek()
         CHECK(dec.Initialise());
         CHECK(dec.GetStreamLengthMs() == 8000);
 
-        const unsigned long seekPointsMs[] = {1u, 37u, 1234u, 4567u, 7990u, 500u};
+        // SetCursor(1) matches CAEVorbisDecoder loop-rewind semantics and jumps to frame 0.
+        dec.SetCursor(1u);
+        CHECK(dec.GetStreamPlayTimeMs() == 0);
+        {
+            std::vector<int16_t> got(64u * 2u);
+            CHECK(dec.FillBuffer(got.data(), (unsigned long)(got.size() * sizeof(int16_t))) ==
+                  (long)(got.size() * sizeof(int16_t)));
+            for (uint32_t i = 0u; i < 64u; i++) {
+                CHECK(got[(size_t)i * 2u] == decL[i]);
+                CHECK(got[(size_t)i * 2u + 1u] == decR[i]);
+            }
+        }
+
+        const unsigned long seekPointsMs[] = {2u, 37u, 1234u, 4567u, 7990u, 500u};
         for (size_t s = 0; s < sizeof(seekPointsMs) / sizeof(seekPointsMs[0]); s++) {
             const unsigned long ms = seekPointsMs[s];
             const uint32_t targetFrame = (uint32_t)(((uint64_t)ms * 24000ULL) / 1000ULL);
@@ -859,38 +1078,191 @@ void TestP2adDecoderStreamingAndSeek()
                 CHECK(got[(size_t)i * 2u + 1u] == decR[targetFrame + i]);
             }
         }
+
+        // Huge timeMs overflow guard moves cleanly to EOF.
+        dec.SetCursor(ULONG_MAX);
+        CHECK(dec.GetStreamPlayTimeMs() == dec.GetStreamLengthMs());
+        int16_t eofBuf[8];
+        CHECK(dec.FillBuffer(eofBuf, sizeof(eofBuf)) == 0);
     }
 
-    // 3. Stereo stream with larger interleave chunk (chunk_adpcm_bytes = 64).
+    // 2b. Filters 1-4 seek + 4-block pre-roll warm-up verification.
+    for (uint8_t filter = 1u; filter <= 4u; filter++) {
+        const uint32_t frames = 24000u; // 1 second (858 blocks)
+        Bytes stream;
+        stream.push_back('P');
+        stream.push_back('2');
+        stream.push_back('A');
+        stream.push_back('D');
+        AppendU16LE(stream, 24000u);
+        AppendU16LE(stream, 2u);
+        AppendU32LE(stream, frames);
+        AppendU32LE(stream, 16u);
+        const uint32_t blocks = (frames + 27u) / 28u;
+        Bytes rawL, rawR;
+        for (uint32_t b = 0u; b < blocks; b++) {
+            uint8_t blkL[16], blkR[16];
+            MakePatternBlock(blkL, filter, 8u, (uint8_t)(b * 3u + filter));
+            MakePatternBlock(blkR, filter, 8u, (uint8_t)(b * 7u + filter + 5u));
+            stream.insert(stream.end(), blkL, blkL + 16);
+            stream.insert(stream.end(), blkR, blkR + 16);
+            rawL.insert(rawL.end(), blkL, blkL + 16);
+            rawR.insert(rawR.end(), blkR, blkR + 16);
+        }
+
+        CAEPS2AdpcmDecoder dec(NewMemoryStream(100 + filter, stream), false);
+        CHECK(dec.Initialise());
+        const unsigned long seekMs = 400u;
+        const uint32_t targetFrame = (uint32_t)(((uint64_t)seekMs * 24000ULL) / 1000ULL);
+        const uint32_t targetBlock = targetFrame / 28u;
+        const uint32_t preRollBlock = targetBlock - 4u;
+        const uint32_t preRollStartFrame = preRollBlock * 28u;
+        const uint32_t checkFrames = 112u;
+        const uint32_t warmTotal = (targetFrame - preRollStartFrame) + checkFrames;
+
+        std::vector<int16_t> refWarmL(warmTotal), refWarmR(warmTotal);
+        AEPS2DecodeAdpcmMono(rawL.data() + preRollBlock * 16u, rawL.size() - preRollBlock * 16u, refWarmL.data(),
+                             warmTotal);
+        AEPS2DecodeAdpcmMono(rawR.data() + preRollBlock * 16u, rawR.size() - preRollBlock * 16u, refWarmR.data(),
+                             warmTotal);
+
+        dec.SetCursor(seekMs);
+        CHECK(dec.GetStreamPlayTimeMs() == (long)seekMs);
+        std::vector<int16_t> got((size_t)checkFrames * 2u);
+        CHECK(dec.FillBuffer(got.data(), (unsigned long)(got.size() * sizeof(int16_t))) ==
+              (long)(got.size() * sizeof(int16_t)));
+        const uint32_t skip = targetFrame - preRollStartFrame;
+        for (uint32_t i = 0u; i < checkFrames; i++) {
+            CHECK(got[(size_t)i * 2u] == refWarmL[skip + i]);
+            CHECK(got[(size_t)i * 2u + 1u] == refWarmR[skip + i]);
+        }
+    }
+
+    // 3. Stereo stream with larger interleave chunk (chunk_adpcm_bytes = 64): decode + seek + decode.
     {
-        const uint32_t frames = 1000u;
-        std::vector<int16_t> ref;
-        const Bytes chunk64 = BuildP2adStream(24000u, 2u, frames, 64u, &ref);
+        const uint32_t frames = 2000u;
+        Bytes chunk64;
+        chunk64.push_back('P');
+        chunk64.push_back('2');
+        chunk64.push_back('A');
+        chunk64.push_back('D');
+        AppendU16LE(chunk64, 24000u);
+        AppendU16LE(chunk64, 2u);
+        AppendU32LE(chunk64, frames);
+        AppendU32LE(chunk64, 64u);
+        const uint32_t totalBlocks = (frames + 27u) / 28u;
+        const uint32_t blocksPerUnit = 4u;
+        const uint32_t units = (totalBlocks + blocksPerUnit - 1u) / blocksPerUnit;
+        Bytes rawL, rawR;
+        for (uint32_t u = 0u; u < units; u++) {
+            Bytes uL, uR;
+            for (uint32_t b = 0u; b < blocksPerUnit; b++) {
+                uint8_t blkL[16], blkR[16];
+                MakePatternBlock(blkL, 0u, (uint8_t)(5u + ((u + b) % 7u)), (uint8_t)(u * 13u + b * 3u));
+                MakePatternBlock(blkR, 0u, (uint8_t)(4u + ((u + b) % 8u)), (uint8_t)(u * 17u + b * 5u + 9u));
+                uL.insert(uL.end(), blkL, blkL + 16);
+                uR.insert(uR.end(), blkR, blkR + 16);
+                rawL.insert(rawL.end(), blkL, blkL + 16);
+                rawR.insert(rawR.end(), blkR, blkR + 16);
+            }
+            chunk64.insert(chunk64.end(), uL.begin(), uL.end());
+            chunk64.insert(chunk64.end(), uR.begin(), uR.end());
+        }
+        std::vector<int16_t> decL(frames), decR(frames);
+        AEPS2DecodeAdpcmMono(rawL.data(), rawL.size(), decL.data(), frames);
+        AEPS2DecodeAdpcmMono(rawR.data(), rawR.size(), decR.data(), frames);
+
         CAEPS2AdpcmDecoder dec(NewMemoryStream(7, chunk64), false);
         CHECK(dec.Initialise());
         std::vector<int16_t> got((size_t)frames * 2u);
         CHECK(dec.FillBuffer(got.data(), (unsigned long)(got.size() * sizeof(int16_t))) ==
               (long)(got.size() * sizeof(int16_t)));
-        CHECK(memcmp(got.data(), ref.data(), ref.size() * sizeof(int16_t)) == 0);
-        // Seek into middle of a 64-byte interleave unit.
-        dec.SetCursor(20u);
-        CHECK(dec.GetStreamPlayTimeMs() == 20);
+        for (uint32_t i = 0u; i < frames; i++) {
+            CHECK(got[(size_t)i * 2u] == decL[i]);
+            CHECK(got[(size_t)i * 2u + 1u] == decR[i]);
+        }
+
+        // Seek into middle of a 64-byte interleave unit and decode across unit boundaries.
+        const unsigned long seekPoints[] = {20u, 55u, 1u};
+        for (size_t s = 0u; s < 3u; s++) {
+            const unsigned long ms = seekPoints[s];
+            const uint32_t targetFrame = (ms <= 1u) ? 0u : (uint32_t)(((uint64_t)ms * 24000ULL) / 1000ULL);
+            dec.SetCursor(ms);
+            CHECK(dec.GetStreamPlayTimeMs() == (long)(ms <= 1u ? 0u : ms));
+            const uint32_t count = 200u;
+            std::vector<int16_t> slice((size_t)count * 2u);
+            CHECK(dec.FillBuffer(slice.data(), (unsigned long)(slice.size() * sizeof(int16_t))) ==
+                  (long)(slice.size() * sizeof(int16_t)));
+            for (uint32_t i = 0u; i < count; i++) {
+                CHECK(slice[(size_t)i * 2u] == decL[targetFrame + i]);
+                CHECK(slice[(size_t)i * 2u + 1u] == decR[targetFrame + i]);
+            }
+        }
     }
 
-    // 4. Mono stream: duplicates each decoded sample to both L and R channels.
+    // 4. Mono stream: duplicates each decoded sample to both L and R channels, including after seeks.
     {
-        const uint32_t frames = 500u;
-        std::vector<int16_t> ref;
-        const Bytes mono = BuildP2adStream(16000u, 1u, frames, 16u, &ref);
+        const uint32_t frames = 1200u;
+        Bytes mono;
+        mono.push_back('P');
+        mono.push_back('2');
+        mono.push_back('A');
+        mono.push_back('D');
+        AppendU16LE(mono, 16000u);
+        AppendU16LE(mono, 1u);
+        AppendU32LE(mono, frames);
+        AppendU32LE(mono, 16u);
+        const uint32_t blocks = (frames + 27u) / 28u;
+        Bytes rawM;
+        for (uint32_t b = 0u; b < blocks; b++) {
+            uint8_t blk[16];
+            MakePatternBlock(blk, 0u, (uint8_t)(5u + (b % 6u)), (uint8_t)(b * 9u + 2u));
+            mono.insert(mono.end(), blk, blk + 16);
+            rawM.insert(rawM.end(), blk, blk + 16);
+        }
+        std::vector<int16_t> refMono(frames);
+        AEPS2DecodeAdpcmMono(rawM.data(), rawM.size(), refMono.data(), frames);
+
         CAEPS2AdpcmDecoder dec(NewMemoryStream(11, mono), false);
         CHECK(dec.Initialise());
         CHECK(dec.GetSampleRate() == 16000);
         std::vector<int16_t> got((size_t)frames * 2u);
         CHECK(dec.FillBuffer(got.data(), (unsigned long)(got.size() * sizeof(int16_t))) ==
               (long)(got.size() * sizeof(int16_t)));
-        CHECK(memcmp(got.data(), ref.data(), ref.size() * sizeof(int16_t)) == 0);
-        for (uint32_t i = 0u; i < frames; i++)
-            CHECK(got[(size_t)i * 2u] == got[(size_t)i * 2u + 1u]);
+        for (uint32_t i = 0u; i < frames; i++) {
+            CHECK(got[(size_t)i * 2u] == refMono[i]);
+            CHECK(got[(size_t)i * 2u + 1u] == refMono[i]);
+        }
+
+        // Seek inside mono stream and verify exact duplicated stereo samples.
+        const unsigned long monoSeeks[] = {1u, 25u, 50u};
+        for (size_t s = 0u; s < 3u; s++) {
+            const unsigned long ms = monoSeeks[s];
+            const uint32_t targetFrame = (ms <= 1u) ? 0u : (uint32_t)(((uint64_t)ms * 16000ULL) / 1000ULL);
+            dec.SetCursor(ms);
+            CHECK(dec.GetStreamPlayTimeMs() == (long)(ms <= 1u ? 0u : ms));
+            std::vector<int16_t> slice(80u * 2u);
+            CHECK(dec.FillBuffer(slice.data(), (unsigned long)(slice.size() * sizeof(int16_t))) ==
+                  (long)(slice.size() * sizeof(int16_t)));
+            for (uint32_t i = 0u; i < 80u; i++) {
+                CHECK(slice[(size_t)i * 2u] == refMono[targetFrame + i]);
+                CHECK(slice[(size_t)i * 2u + 1u] == refMono[targetFrame + i]);
+            }
+        }
+    }
+
+    // 4b. Non-zero stream start offset (m_start > 0) decodes and seeks identically, and FillBuffer clamps ULONG_MAX.
+    {
+        CAEPS2AdpcmDecoder dec(NewMemoryStream(15, stereoData, 8068u), false);
+        CHECK(dec.Initialise());
+        std::vector<int16_t> got(refStereo.size());
+        CHECK(dec.FillBuffer(got.data(), ULONG_MAX) == (long)(refStereo.size() * sizeof(int16_t)));
+        CHECK(memcmp(got.data(), refStereo.data(), refStereo.size() * sizeof(int16_t)) == 0);
+        dec.SetCursor(0u);
+        std::vector<int16_t> head(56u * 2u);
+        CHECK(dec.FillBuffer(head.data(), (unsigned long)(head.size() * sizeof(int16_t))) ==
+              (long)(head.size() * sizeof(int16_t)));
+        CHECK(memcmp(head.data(), refStereo.data(), head.size() * sizeof(int16_t)) == 0);
     }
 
     // 5. Validation & malformed header rejection + truncated payload safety.
@@ -941,9 +1313,16 @@ void TestP2adDecoderStreamingAndSeek()
         CHECK(!dec.Initialise());
     }
     {
-        // Truncated payload stops cleanly at available blocks without looping forever.
+        // Header claiming more payload bytes than stream->GetSize() is rejected at Initialise().
         Bytes trunc(stereoData.begin(), stereoData.begin() + 16 + 32 * 3);
         CAEPS2AdpcmDecoder dec(NewMemoryStream(5, trunc), false);
+        CHECK(!dec.Initialise());
+    }
+    {
+        // Mid-unit backing truncation (stream reports full size, file ends halfway through unit 4)
+        // stops cleanly after complete units without looping forever.
+        Bytes midTrunc(stereoData.begin(), stereoData.begin() + 16 + 32 * 3 + 16);
+        CAEPS2AdpcmDecoder dec(NewMemoryStream(6, midTrunc, 0u, (unsigned int)stereoData.size()), false);
         CHECK(dec.Initialise());
         std::vector<int16_t> out(200u * 2u);
         long got = dec.FillBuffer(out.data(), (unsigned long)(out.size() * sizeof(int16_t)));
@@ -951,7 +1330,13 @@ void TestP2adDecoderStreamingAndSeek()
         CHECK(dec.FillBuffer(out.data(), 256u) == 0);
     }
     {
-        // Reject P2AD headers whose payload span exceeds signed 32-bit / LONG_MAX seek limits.
+        // Initialise() fails when Seek(0, FILE_BEGIN) returns < 0.
+        CAEPS2AdpcmDecoder badInitSeek(NewMemoryStream(-998, stereoData), false);
+        CHECK(!badInitSeek.Initialise());
+    }
+    {
+        // Reject P2AD headers whose payload span exceeds signed 32-bit / LONG_MAX seek limits
+        // or pushes m_start + payload over kMaxSeekOffset.
         const uint64_t maxSeek = (uint64_t)LONG_MAX < (uint64_t)INT_MAX ? (uint64_t)LONG_MAX : (uint64_t)INT_MAX;
         const uint64_t maxUnits = (maxSeek - 16ULL) / 32ULL;
 
@@ -961,7 +1346,7 @@ void TestP2adDecoderStreamingAndSeek()
         hugeHdr[9] = 0xFFu;
         hugeHdr[10] = 0xFFu;
         hugeHdr[11] = 0xFFu;
-        CAEPS2AdpcmDecoder hugeDec(NewMemoryStream(1, hugeHdr), false);
+        CAEPS2AdpcmDecoder hugeDec(NewMemoryStream(1, hugeHdr, 0u, (unsigned int)maxSeek), false);
         CHECK(!hugeDec.Initialise());
 
         const uint32_t overFrames = (uint32_t)(maxUnits * 28ULL + 1ULL);
@@ -974,10 +1359,11 @@ void TestP2adDecoderStreamingAndSeek()
         AppendU16LE(overHdr, 2u);
         AppendU32LE(overHdr, overFrames);
         AppendU32LE(overHdr, 16u);
-        CAEPS2AdpcmDecoder overDec(NewMemoryStream(1, overHdr), false);
+        CAEPS2AdpcmDecoder overDec(NewMemoryStream(1, overHdr, 0u, UINT_MAX - 1u), false);
         CHECK(!overDec.Initialise());
 
         const uint32_t edgeFrames = (uint32_t)(maxUnits * 28ULL);
+        const unsigned int edgeBytes = (unsigned int)(16ULL + maxUnits * 32ULL);
         Bytes edgeHdr;
         edgeHdr.push_back('P');
         edgeHdr.push_back('2');
@@ -987,8 +1373,12 @@ void TestP2adDecoderStreamingAndSeek()
         AppendU16LE(edgeHdr, 2u);
         AppendU32LE(edgeHdr, edgeFrames);
         AppendU32LE(edgeHdr, 16u);
-        CAEPS2AdpcmDecoder edgeDec(NewMemoryStream(1, edgeHdr), false);
+        CAEPS2AdpcmDecoder edgeDec(NewMemoryStream(1, edgeHdr, 0u, edgeBytes), false);
         CHECK(edgeDec.Initialise());
+
+        // Same header with m_start > 0 overflows kMaxSeekOffset and must be rejected.
+        CAEPS2AdpcmDecoder edgeStartOver(NewMemoryStream(1, edgeHdr, 32u, edgeBytes), false);
+        CHECK(!edgeStartOver.Initialise());
 
         // Seek failure in SetCursor moves cursor cleanly to EOF without decoding stale bytes.
         CAEPS2AdpcmDecoder seekFailDec(NewMemoryStream(-999, stereoData), false);
@@ -998,42 +1388,68 @@ void TestP2adDecoderStreamingAndSeek()
         int16_t dummy[16];
         CHECK(seekFailDec.FillBuffer(dummy, sizeof(dummy)) == 0);
     }
+
+    // Verify mock CAEDataStream Release() refcount deletion and Seek() error handling.
+    {
+        const int aliveBefore = gMockStreamsAlive;
+        CAEDataStream *s = NewMemoryStream(77, stereoData, 100u);
+        CHECK(gMockStreamsAlive == aliveBefore + 1);
+        CHECK(s->GetStart() == 100u);
+        CHECK(s->GetSize() == (unsigned int)stereoData.size());
+        CHECK(s->Seek(16, FILE_BEGIN) == 16);
+        CHECK(s->Seek(-1, FILE_BEGIN) == -1);
+        CHECK(s->GetCurrentPosition() == 16);
+        CHECK(s->AddRef() == 2u);
+        CHECK(s->Release() == 0xbadu);
+        CHECK(gMockStreamsAlive == aliveBefore + 1);
+        CHECK(s->Release() == 0u);
+        CHECK(gMockStreamsAlive == aliveBefore);
+    }
 }
 
 } // namespace
 
 // In-memory CAEDataStream implementation for host decoder tests.
 CAEDataStream::CAEDataStream(int ID, char *file, int start, int size, bool encrypted)
-    : m_File(nullptr), m_pFileName(file), m_bInitialised(true), m_cur(0u), m_start((unsigned int)start),
+    : m_File(nullptr), m_pFileName(file), m_bInitialised(true), m_cur((unsigned int)start), m_start((unsigned int)start),
       m_size((unsigned int)size), m_ID(ID), m_bEncrypted(encrypted), m_cRefs(1)
 {
+    gMockStreamsAlive++;
 }
-CAEDataStream::~CAEDataStream() {}
+CAEDataStream::~CAEDataStream() { gMockStreamsAlive--; }
 size_t CAEDataStream::FillBuffer(void *dest, size_t destSize)
 {
     const Bytes &data = *reinterpret_cast<const Bytes *>(m_pFileName);
-    if ((size_t)m_cur >= data.size())
+    const size_t rel = (size_t)(m_cur - m_start);
+    const size_t limit = data.size() < (size_t)m_size ? data.size() : (size_t)m_size;
+    if (rel >= limit)
         return 0u;
-    const size_t left = data.size() - (size_t)m_cur;
+    const size_t left = limit - rel;
     const size_t n = destSize < left ? destSize : left;
-    memcpy(dest, data.data() + m_cur, n);
+    memcpy(dest, data.data() + rel, n);
     m_cur += (unsigned int)n;
     return n;
 }
-long CAEDataStream::GetCurrentPosition() { return (long)m_cur; }
+long CAEDataStream::GetCurrentPosition() { return (long)(m_cur - m_start); }
 int CAEDataStream::Seek(long pos, int whence)
 {
+    if (m_ID == -998)
+        return -1;
     if (m_ID == -999 && pos > 0)
         return -1;
-    const Bytes &data = *reinterpret_cast<const Bytes *>(m_pFileName);
-    const long size = (long)data.size();
-    long target = (whence == FILE_BEGIN) ? pos : (whence == FILE_CURRENT) ? (long)m_cur + pos : size - pos;
-    if (target < 0)
-        target = 0;
-    else if (target > size)
-        target = size;
+    int64_t target = 0;
+    if (whence == FILE_BEGIN)
+        target = (int64_t)m_start + (int64_t)pos;
+    else if (whence == FILE_CURRENT)
+        target = (int64_t)m_cur + (int64_t)pos;
+    else if (whence == FILE_END)
+        target = (int64_t)m_start + (int64_t)m_size - (int64_t)pos;
+    else
+        return -1;
+    if (target < (int64_t)m_start || target > (int64_t)INT_MAX || target > (int64_t)LONG_MAX)
+        return -1;
     m_cur = (unsigned int)target;
-    return (int)m_cur;
+    return (int)(m_cur - m_start);
 }
 void CAEDataStream::Close() {}
 bool CAEDataStream::Initialise() { return true; }
@@ -1042,7 +1458,14 @@ HRESULT CAEDataStream::Seek(LARGE_INTEGER, DWORD, ULARGE_INTEGER *) { return E_N
 HRESULT CAEDataStream::Stat(STATSTG *, DWORD) { return E_NOTIMPL; }
 HRESULT CAEDataStream::QueryInterface(REFIID, void **) { return E_NOINTERFACE; }
 ULONG CAEDataStream::AddRef() { return (ULONG)++m_cRefs; }
-ULONG CAEDataStream::Release() { return (ULONG)--m_cRefs; }
+ULONG CAEDataStream::Release()
+{
+    if (--m_cRefs == 0) {
+        delete this;
+        return 0;
+    }
+    return 0xbad;
+}
 
 int main()
 {

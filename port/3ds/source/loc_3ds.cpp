@@ -73,11 +73,11 @@ std::string g_overrideDir;
 LanguageOverrides g_overridesByLang[PORT_LOC_LANGUAGE_COUNT];
 
 // Stable per-(key, language) buffers for strings rewritten to the active runtime data root.
-const int MAX_ROOT_REWRITE_SLOTS = 80;
+const int MAX_ROOT_REWRITE_SLOTS = 128;
 struct RootRewriteSlot {
     int entryIndex;
     int langIdx;
-    char text[320];
+    char text[512];
 };
 RootRewriteSlot g_rootRewrites[MAX_ROOT_REWRITE_SLOTS];
 int g_rootRewriteCount = 0;
@@ -96,6 +96,13 @@ bool IsRootNameContinuation(char c)
     return c == '-' || c == '_' || (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z');
 }
 
+bool IsRootPathBoundary(const char *raw, const char *match, size_t needleLen)
+{
+    const bool leftOk = (match == raw) || !IsRootNameContinuation(match[-1]);
+    const bool rightOk = !IsRootNameContinuation(match[needleLen]);
+    return leftOk && rightOk;
+}
+
 const char *RewriteRootPathLocked(int entryIndex, int langIdx, const char *raw)
 {
     if (!raw || !raw[0])
@@ -106,7 +113,7 @@ const char *RewriteRootPathLocked(int entryIndex, int langIdx, const char *raw)
     const size_t needleLen = strlen(GTASA_3DS_ROOT);
     bool hasMatch = false;
     for (const char *scan = raw; (scan = strstr(scan, GTASA_3DS_ROOT)) != NULL; scan += needleLen) {
-        if (!IsRootNameContinuation(scan[needleLen])) {
+        if (IsRootPathBoundary(raw, scan, needleLen)) {
             hasMatch = true;
             break;
         }
@@ -125,42 +132,53 @@ const char *RewriteRootPathLocked(int entryIndex, int langIdx, const char *raw)
     if (g_rootRewriteCount >= MAX_ROOT_REWRITE_SLOTS)
         return raw;
 
-    RootRewriteSlot &slot = g_rootRewrites[g_rootRewriteCount++];
-    slot.entryIndex = entryIndex;
-    slot.langIdx = langIdx;
-
     const size_t replLen = strlen(activeRoot);
+    char candidate[sizeof(g_rootRewrites[0].text)];
     size_t outPos = 0;
+    bool truncated = false;
     const char *src = raw;
-    while (*src && outPos + 1 < sizeof(slot.text)) {
+    while (*src) {
         const char *next = strstr(src, GTASA_3DS_ROOT);
         if (!next) {
-            size_t tail = strlen(src);
-            if (tail > sizeof(slot.text) - 1 - outPos)
-                tail = sizeof(slot.text) - 1 - outPos;
-            memcpy(slot.text + outPos, src, tail);
+            const size_t tail = strlen(src);
+            if (tail > sizeof(candidate) - 1 - outPos) {
+                truncated = true;
+                break;
+            }
+            memcpy(candidate + outPos, src, tail);
             outPos += tail;
             break;
         }
-        size_t chunk = (size_t)(next - src);
-        if (chunk > sizeof(slot.text) - 1 - outPos)
-            chunk = sizeof(slot.text) - 1 - outPos;
+        const size_t chunk = (size_t)(next - src);
+        if (chunk > sizeof(candidate) - 1 - outPos) {
+            truncated = true;
+            break;
+        }
         if (chunk > 0) {
-            memcpy(slot.text + outPos, src, chunk);
+            memcpy(candidate + outPos, src, chunk);
             outPos += chunk;
         }
-        const bool boundaryOk = !IsRootNameContinuation(next[needleLen]);
+        const bool boundaryOk = IsRootPathBoundary(raw, next, needleLen);
         const char *insert = boundaryOk ? activeRoot : next;
-        size_t copyLen = boundaryOk ? replLen : needleLen;
-        if (copyLen > sizeof(slot.text) - 1 - outPos)
-            copyLen = sizeof(slot.text) - 1 - outPos;
+        const size_t copyLen = boundaryOk ? replLen : needleLen;
+        if (copyLen > sizeof(candidate) - 1 - outPos) {
+            truncated = true;
+            break;
+        }
         if (copyLen > 0) {
-            memcpy(slot.text + outPos, insert, copyLen);
+            memcpy(candidate + outPos, insert, copyLen);
             outPos += copyLen;
         }
         src = next + needleLen;
     }
-    slot.text[outPos] = '\0';
+    if (truncated)
+        return raw;
+    candidate[outPos] = '\0';
+
+    RootRewriteSlot &slot = g_rootRewrites[g_rootRewriteCount++];
+    slot.entryIndex = entryIndex;
+    slot.langIdx = langIdx;
+    memcpy(slot.text, candidate, outPos + 1);
     return slot.text;
 }
 

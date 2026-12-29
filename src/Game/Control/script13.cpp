@@ -581,7 +581,7 @@ Int8 CRunningScript::ProcessCommands2500To2599(Int32 CurrCommand) {
 
 #ifdef PLATFORM_3DS
     ScriptParams[0] = pPed->Say(
-        AEPS2TranslateScriptSpeechContext((int16_t)ScriptParams[1]), 0, 1.0f,
+        AEPS2TranslateScriptSpeechContext(ScriptParams[1]), 0, 1.0f,
         ScriptParams[2], ScriptParams[3], ScriptParams[4]);
 #else
     ScriptParams[0] = pPed->Say(ScriptParams[1], 0, 1.0f, ScriptParams[2],

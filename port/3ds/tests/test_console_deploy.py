@@ -1582,9 +1582,13 @@ class ExcludeTests(DeployCase):
         self.assertEqual(self.console.requests, [])
 
     def test_the_defaults_match_no_name_the_sources_open(self):
-        # the game writes and reads its own saves as .bak in user/, which a sync never touches
+        # the game writes and reads its own saves and launcher config as .bak, which a sync never touches
         suffixes = tuple(pattern[1:] for pattern in console_deploy.DEFAULT_EXCLUDES if pattern.startswith("*."))
-        allowed = {("port/3ds/source/persistence_3ds.cpp", ".bak"), ("src/Game/SaveLoad/PCSave.cpp", ".bak")}
+        allowed = {
+            ("port/3ds/source/data_root_3ds.cpp", ".bak"),
+            ("port/3ds/source/persistence_3ds.cpp", ".bak"),
+            ("src/Game/SaveLoad/PCSave.cpp", ".bak"),
+        }
         found = set()
         for top in ("port/3ds/source", "src"):
             for path in (ROOT / top).rglob("*"):
@@ -6452,7 +6456,7 @@ class QueueTests(SessionCase):
         self.assertIn("--resume", out)
         self.assertTrue(self.queue_state.is_file())
 
-        # Console finishes queue while disconnected, then KGB returns.
+        # Console finishes queue while disconnected, then file server returns.
         self.console.away = 0
         self.simulate_queue_finish([
             ("one", {"headless.log": self.NEW, "measure.log": self.MEASURE_LOG,

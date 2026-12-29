@@ -5,6 +5,7 @@
 #include "playercache_3ds.h"
 
 #include <dirent.h>
+#include <errno.h>
 #include <stdio.h>
 #include <string.h>
 #include <strings.h>
@@ -15,6 +16,17 @@
 #undef mkdir
 
 namespace {
+
+const size_t LAUNCHER_PATH_BUF_BYTES = 96;
+const size_t STREAMING_NAME_BYTES = 64;
+
+// Verify compile-time cache paths fit streaming name buffers and launcher temp paths.
+typedef char CheckRootTexCacheFits[sizeof(GTASA_3DS_ROOT_PATH "/texcache/textures.cache") <= STREAMING_NAME_BYTES ? 1 : -1] __attribute__((unused));
+typedef char CheckPs2TexCacheFits[sizeof(GTASA_3DS_PS2_ROOT_PATH "/texcache/textures.cache") <= STREAMING_NAME_BYTES ? 1 : -1] __attribute__((unused));
+typedef char CheckRootGeoCacheFits[sizeof(GTASA_3DS_ROOT_PATH "/cache/geometry.cache") <= STREAMING_NAME_BYTES ? 1 : -1] __attribute__((unused));
+typedef char CheckPs2GeoCacheFits[sizeof(GTASA_3DS_PS2_ROOT_PATH "/cache/geometry.cache") <= STREAMING_NAME_BYTES ? 1 : -1] __attribute__((unused));
+typedef char CheckLauncherTmpFits[sizeof(GTASA_3DS_LAUNCHER_INI_PATH ".tmp") <= LAUNCHER_PATH_BUF_BYTES ? 1 : -1] __attribute__((unused));
+typedef char CheckLauncherBakFits[sizeof(GTASA_3DS_LAUNCHER_INI_PATH ".bak") <= LAUNCHER_PATH_BUF_BYTES ? 1 : -1] __attribute__((unused));
 
 bool g_activePs2 = false;
 bool g_hasPc = false;
@@ -96,22 +108,183 @@ const char *ChoiceName(PortDataRootChoice choice)
     return NULL;
 }
 
+#ifndef GTASA_3DS_SEPARATE_ROOT
+bool PathExists(const char *path, bool *existsOut)
+{
+    struct stat info;
+    if (stat(path, &info) == 0) {
+        *existsOut = true;
+        return true;
+    }
+    if (errno == ENOENT) {
+        *existsOut = false;
+        return true;
+    }
+    return false;
+}
+
+bool RemoveIfExists(const char *path)
+{
+    return unlink(path) == 0 || errno == ENOENT;
+}
+
+bool FormatLauncherAuxPath(char *out, size_t outSize, const char *suffix)
+{
+    int n = snprintf(out, outSize, "%s%s", GTASA_3DS_LAUNCHER_INI_PATH, suffix);
+    return n > 0 && (size_t)n < outSize;
+}
+
+// Restore a backup left behind by an interrupted replacement, or prune stale backups.
+bool RecoverLauncherConfig()
+{
+    char bakPath[LAUNCHER_PATH_BUF_BYTES];
+    if (!FormatLauncherAuxPath(bakPath, sizeof(bakPath), ".bak"))
+        return false;
+    bool iniExists = false;
+    bool bakExists = false;
+    if (!PathExists(GTASA_3DS_LAUNCHER_INI_PATH, &iniExists) || !PathExists(bakPath, &bakExists))
+        return false;
+    if (!bakExists)
+        return true;
+    if (iniExists) {
+        RemoveIfExists(bakPath);
+        return true;
+    }
+    return rename(bakPath, GTASA_3DS_LAUNCHER_INI_PATH) == 0;
+}
+
+bool LoadLauncherConfigInternal(PortDataLauncherConfig *out, bool *missingOut)
+{
+    if (missingOut)
+        *missingOut = false;
+    out->remembered = PORT_DATA_CHOICE_NONE;
+    out->oneShot = PORT_DATA_CHOICE_NONE;
+
+    RecoverLauncherConfig();
+
+    FILE *file = fopen(GTASA_3DS_LAUNCHER_INI_PATH, "rb");
+    if (!file) {
+        int openErr = errno;
+        if (openErr == ENOENT) {
+            // Fall back to reading .bak directly if recovery rename failed on a read-only card.
+            char bakPath[LAUNCHER_PATH_BUF_BYTES];
+            if (FormatLauncherAuxPath(bakPath, sizeof(bakPath), ".bak"))
+                file = fopen(bakPath, "rb");
+            if (!file) {
+                if (errno == ENOENT) {
+                    if (missingOut)
+                        *missingOut = true;
+                    g_cachedRemembered = PORT_DATA_CHOICE_NONE;
+                    g_launcherCacheValid = true;
+                }
+                return false;
+            }
+        } else {
+            return false;
+        }
+    }
+
+    char line[256];
+    bool inLauncherSection = false;
+    while (fgets(line, (int)sizeof(line), file)) {
+        size_t len = strlen(line);
+        bool truncated = (len == sizeof(line) - 1 && line[len - 1] != '\n');
+        if (truncated) {
+            // Drain overlong lines so their tail is never parsed as a separate key.
+            int ch;
+            while ((ch = fgetc(file)) != EOF && ch != '\n') {
+            }
+            continue;
+        }
+
+        char *start = line;
+        while (*start && IsSpaceChar(*start))
+            start++;
+        if (*start == '\0' || *start == '#' || *start == ';')
+            continue;
+        if (*start == '[') {
+            char *close = strchr(start + 1, ']');
+            if (!close) {
+                inLauncherSection = false;
+                continue;
+            }
+            char *secStart = start + 1;
+            while (secStart < close && IsSpaceChar(*secStart))
+                secStart++;
+            char *secEnd = close;
+            while (secEnd > secStart && IsSpaceChar(secEnd[-1]))
+                secEnd--;
+            *secEnd = '\0';
+            inLauncherSection = (strcasecmp(secStart, "Launcher") == 0);
+            continue;
+        }
+        if (!inLauncherSection)
+            continue;
+
+        char *eq = strchr(start, '=');
+        if (!eq)
+            continue;
+        char *keyEnd = eq;
+        while (keyEnd > start && IsSpaceChar(keyEnd[-1]))
+            keyEnd--;
+        *keyEnd = '\0';
+
+        char *val = eq + 1;
+        while (*val && IsSpaceChar(*val))
+            val++;
+        char *valEnd = val + strlen(val);
+        while (valEnd > val && IsSpaceChar(valEnd[-1]))
+            valEnd--;
+        *valEnd = '\0';
+
+        if (strcasecmp(start, "Remembered") == 0)
+            out->remembered = ParseChoice(val);
+        else if (strcasecmp(start, "OneShot") == 0)
+            out->oneShot = ParseChoice(val);
+    }
+
+    const bool readErr = ferror(file) != 0;
+    fclose(file);
+    if (readErr) {
+        out->remembered = PORT_DATA_CHOICE_NONE;
+        out->oneShot = PORT_DATA_CHOICE_NONE;
+        return false;
+    }
+
+    g_cachedRemembered = out->remembered;
+    g_launcherCacheValid = true;
+    return true;
+}
+#endif
+
 bool WriteLauncherConfig(const PortDataLauncherConfig &cfg)
 {
 #ifdef GTASA_3DS_SEPARATE_ROOT
     (void)cfg;
     return false;
 #else
+    char tmpPath[LAUNCHER_PATH_BUF_BYTES];
+    char bakPath[LAUNCHER_PATH_BUF_BYTES];
+    if (!FormatLauncherAuxPath(tmpPath, sizeof(tmpPath), ".tmp") ||
+        !FormatLauncherAuxPath(bakPath, sizeof(bakPath), ".bak"))
+        return false;
+
     if (cfg.remembered == PORT_DATA_CHOICE_NONE && cfg.oneShot == PORT_DATA_CHOICE_NONE) {
-        unlink(GTASA_3DS_LAUNCHER_INI_PATH);
+        bool ok = RemoveIfExists(GTASA_3DS_LAUNCHER_INI_PATH);
+        if (!RemoveIfExists(bakPath))
+            ok = false;
+        RemoveIfExists(tmpPath);
+        if (!ok)
+            return false;
         g_cachedRemembered = PORT_DATA_CHOICE_NONE;
         g_launcherCacheValid = true;
         return true;
     }
 
+    if (!RecoverLauncherConfig())
+        return false;
+
     mkdir("sdmc:/3ds", 0755);
-    char tmpPath[96];
-    snprintf(tmpPath, sizeof(tmpPath), "%s.tmp", GTASA_3DS_LAUNCHER_INI_PATH);
     FILE *file = fopen(tmpPath, "wb");
     if (!file)
         return false;
@@ -124,7 +297,7 @@ bool WriteLauncherConfig(const PortDataLauncherConfig &cfg)
     if (ok)
         ok = fflush(file) == 0;
     if (ok)
-        fsync(fileno(file));
+        ok = fsync(fileno(file)) == 0;
     if (fclose(file) != 0)
         ok = false;
 
@@ -132,13 +305,27 @@ bool WriteLauncherConfig(const PortDataLauncherConfig &cfg)
         unlink(tmpPath);
         return false;
     }
-    if (rename(tmpPath, GTASA_3DS_LAUNCHER_INI_PATH) != 0) {
-        unlink(GTASA_3DS_LAUNCHER_INI_PATH);
-        if (rename(tmpPath, GTASA_3DS_LAUNCHER_INI_PATH) != 0) {
+
+    bool targetExists = false;
+    if (!PathExists(GTASA_3DS_LAUNCHER_INI_PATH, &targetExists)) {
+        unlink(tmpPath);
+        return false;
+    }
+    if (targetExists) {
+        if (!RemoveIfExists(bakPath) || rename(GTASA_3DS_LAUNCHER_INI_PATH, bakPath) != 0) {
             unlink(tmpPath);
             return false;
         }
     }
+    if (rename(tmpPath, GTASA_3DS_LAUNCHER_INI_PATH) != 0) {
+        if (targetExists)
+            rename(bakPath, GTASA_3DS_LAUNCHER_INI_PATH);
+        unlink(tmpPath);
+        return false;
+    }
+    if (targetExists)
+        RemoveIfExists(bakPath);
+
     g_cachedRemembered = cfg.remembered;
     g_launcherCacheValid = true;
     return true;
@@ -241,45 +428,7 @@ bool PortDataLoadLauncherConfig(PortDataLauncherConfig *out)
     g_launcherCacheValid = true;
     return false;
 #else
-    FILE *file = fopen(GTASA_3DS_LAUNCHER_INI_PATH, "rb");
-    if (!file) {
-        g_cachedRemembered = PORT_DATA_CHOICE_NONE;
-        g_launcherCacheValid = true;
-        return false;
-    }
-
-    char line[128];
-    while (fgets(line, (int)sizeof(line), file)) {
-        char *start = line;
-        while (*start && IsSpaceChar(*start))
-            start++;
-        if (*start == '\0' || *start == '#' || *start == ';' || *start == '[')
-            continue;
-        char *eq = strchr(start, '=');
-        if (!eq)
-            continue;
-        char *keyEnd = eq;
-        while (keyEnd > start && IsSpaceChar(keyEnd[-1]))
-            keyEnd--;
-        *keyEnd = '\0';
-
-        char *val = eq + 1;
-        while (*val && IsSpaceChar(*val))
-            val++;
-        char *valEnd = val + strlen(val);
-        while (valEnd > val && IsSpaceChar(valEnd[-1]))
-            valEnd--;
-        *valEnd = '\0';
-
-        if (strcasecmp(start, "Remembered") == 0)
-            out->remembered = ParseChoice(val);
-        else if (strcasecmp(start, "OneShot") == 0)
-            out->oneShot = ParseChoice(val);
-    }
-    fclose(file);
-    g_cachedRemembered = out->remembered;
-    g_launcherCacheValid = true;
-    return true;
+    return LoadLauncherConfigInternal(out, NULL);
 #endif
 }
 
@@ -290,7 +439,9 @@ bool PortDataSaveRememberedChoice(PortDataRootChoice choice)
     return false;
 #else
     PortDataLauncherConfig cfg;
-    PortDataLoadLauncherConfig(&cfg);
+    bool missing = false;
+    if (!LoadLauncherConfigInternal(&cfg, &missing) && !missing)
+        return false;
     cfg.remembered = choice;
     return WriteLauncherConfig(cfg);
 #endif
@@ -303,7 +454,9 @@ bool PortDataWriteOneShotChoice(PortDataRootChoice choice)
     return false;
 #else
     PortDataLauncherConfig cfg;
-    PortDataLoadLauncherConfig(&cfg);
+    bool missing = false;
+    if (!LoadLauncherConfigInternal(&cfg, &missing) && !missing)
+        return false;
     cfg.oneShot = choice;
     return WriteLauncherConfig(cfg);
 #endif
@@ -349,19 +502,23 @@ PortDataRootResolution PortDataResolveBoot(bool holdPicker)
         return PORT_DATA_RES_NONE_AVAILABLE;
     }
 
-    // Both folders are valid: check one-shot relaunch before boot hold or remembered choice.
+    // Both folders are valid: holding the picker key always overrides stale OneShot state.
     PortDataLauncherConfig cfg;
     PortDataLoadLauncherConfig(&cfg);
+    if (holdPicker) {
+        if (cfg.oneShot != PORT_DATA_CHOICE_NONE) {
+            cfg.oneShot = PORT_DATA_CHOICE_NONE;
+            WriteLauncherConfig(cfg);
+        }
+        g_activePs2 = (cfg.remembered == PORT_DATA_CHOICE_PS2);
+        return PORT_DATA_RES_PICKER_REQUIRED;
+    }
     if (cfg.oneShot != PORT_DATA_CHOICE_NONE) {
         const PortDataRootChoice target = cfg.oneShot;
         cfg.oneShot = PORT_DATA_CHOICE_NONE;
         WriteLauncherConfig(cfg);
         g_activePs2 = (target == PORT_DATA_CHOICE_PS2);
         return PORT_DATA_RES_SELECTED;
-    }
-    if (holdPicker) {
-        g_activePs2 = (cfg.remembered == PORT_DATA_CHOICE_PS2);
-        return PORT_DATA_RES_PICKER_REQUIRED;
     }
     if (cfg.remembered != PORT_DATA_CHOICE_NONE) {
         g_activePs2 = (cfg.remembered == PORT_DATA_CHOICE_PS2);

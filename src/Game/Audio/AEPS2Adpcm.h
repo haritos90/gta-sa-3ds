@@ -35,7 +35,7 @@ const int16_t (*AEPS2PlySpeechLookup())[PS2A_PLY_VOICES][2];
 const int16_t (*AEPS2GfdSpeechLookup())[PS2A_GFD_VOICES][2];
 const int16_t (*AEPS2SpeechContextLookup())[PS2A_CTX_COLS];
 
-int16_t AEPS2TranslateScriptSpeechContext(int16_t ctx);
+int32_t AEPS2TranslateScriptSpeechContext(int32_t ctx);
 
 void AEPS2DecodeAdpcmBlock(const uint8_t block[16], int16_t out[28],
                            int32_t &s1, int32_t &s2);
@@ -43,3 +43,5 @@ size_t AEPS2DecodeAdpcmMono(const uint8_t *src, size_t srcBytes, int16_t *dst,
                             size_t dstSamples, int32_t *s1 = nullptr,
                             int32_t *s2 = nullptr);
 size_t AEPS2AdpcmToPcmBytes(size_t adpcmBytes);
+bool AEPS2StripSilentAdpcmLeadIn(const uint8_t **src, size_t *srcBytes,
+                                 int *loopStartOffset);

@@ -12,8 +12,7 @@
 #include "../Audio/AEPS2Adpcm.h"
 
 static inline Int32 TranslatePositivePS2SpeechContext(Int32 speech) {
-  return speech > 0 ? (Int32)AEPS2TranslateScriptSpeechContext((int16_t)speech)
-                    : speech;
+  return speech > 0 ? (Int32)AEPS2TranslateScriptSpeechContext(speech) : speech;
 }
 #endif
 #include "../Clothes/clothes.h"
@@ -1728,7 +1727,7 @@ Int8 CRunningScript::ProcessCommands2300To2399(Int32 CurrCommand) {
     pPed = CPools::GetPedPool().GetAt(ScriptParams[0]);
 #ifdef PLATFORM_3DS
     ScriptParams[0] = pPed->Say(
-        AEPS2TranslateScriptSpeechContext((int16_t)ScriptParams[1]), 0, 1.0f,
+        AEPS2TranslateScriptSpeechContext(ScriptParams[1]), 0, 1.0f,
         false, false, false);
 #else
     ScriptParams[0] = pPed->Say(ScriptParams[1], 0, 1.0f, false, false, false);

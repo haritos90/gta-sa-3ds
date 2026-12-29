@@ -100,16 +100,18 @@ void ApplyMemoryCaps()
 {
     char text[32];
     unsigned texture = 0, streaming = 0;
+    char trailing = '\0';
     if (PortReadMemoryCapsFile(text, sizeof(text)) < 0)
         return;
-    if (sscanf(text, "%u %u", &texture, &streaming) != 2 || texture < 1 || texture > 64 || streaming < 1 ||
-        streaming > 64) {
+    if (sscanf(text, "%u %u %c", &texture, &streaming, &trailing) != 2 || texture < 1 || texture > 64 ||
+        streaming < 1 || streaming > 64) {
         PortDiagEvent("test switch", "memory caps ignored");
         return;
     }
     PortHeapSplitSetCapsForDataSet(&grant.split, texture * 1024 * 1024, streaming * 1024 * 1024, PortDataIsPs2());
-    char detail[64];
-    snprintf(detail, sizeof(detail), "memory caps texture=%u MiB streaming=%u MiB", texture, streaming);
+    char detail[96];
+    snprintf(detail, sizeof(detail), "memory caps texture=%lu KiB streaming=%lu KiB", Kib(grant.split.texture),
+             Kib(grant.split.streaming));
     PortDiagEvent("test switch", detail);
 }
 

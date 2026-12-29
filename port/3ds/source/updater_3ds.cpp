@@ -1492,21 +1492,37 @@ extern "C" void PortUpdateRequestRestart()
 {
     FlushPendingBannerPreset();
     restartPending = true;
-    const char *markerUserDir = PortGameUserDirectory();
-    // Preserve an explicit edition switch or pin the current edition across self-restart.
-    if (PortDataBothAvailable()) {
-        PortDataLauncherConfig cfg;
-        if (!PortDataLoadLauncherConfig(&cfg) || cfg.oneShot == PORT_DATA_CHOICE_NONE) {
-            PortDataWriteOneShotChoice(PortDataIsPs2() ? PORT_DATA_CHOICE_PS2 : PORT_DATA_CHOICE_PC);
-        } else {
-            const PortDataRootChoice current = PortDataIsPs2() ? PORT_DATA_CHOICE_PS2 : PORT_DATA_CHOICE_PC;
-            if (cfg.oneShot != current) {
-                markerUserDir =
-                    (cfg.oneShot == PORT_DATA_CHOICE_PS2) ? GTASA_3DS_PS2_USER_PATH : GTASA_3DS_USER_PATH;
-            }
-        }
+    // Pin the current edition explicitly instead of trusting any stale OneShot entry.
+    if (PortDataBothAvailable())
+        PortDataWriteOneShotChoice(PortDataIsPs2() ? PORT_DATA_CHOICE_PS2 : PORT_DATA_CHOICE_PC);
+    PortUpdateWriteRestartSkipMarker(PortGameUserDirectory());
+}
+
+bool PortUpdateRequestEditionSwitch(bool targetPs2)
+{
+    if (!PortDataBothAvailable())
+        return false;
+    bool isCia = false;
+    if (stateInitialized) {
+        LockState();
+        isCia = currentStatus.isCia;
+        UnlockState();
     }
+#ifdef __3DS__
+    if (!isCia || envIsHomebrew())
+        return false;
+#else
+    if (!isCia)
+        return false;
+#endif
+    const PortDataRootChoice targetChoice = targetPs2 ? PORT_DATA_CHOICE_PS2 : PORT_DATA_CHOICE_PC;
+    if (!PortDataWriteOneShotChoice(targetChoice))
+        return false;
+    FlushPendingBannerPreset();
+    restartPending = true;
+    const char *markerUserDir = targetPs2 ? GTASA_3DS_PS2_USER_PATH : GTASA_3DS_USER_PATH;
     PortUpdateWriteRestartSkipMarker(markerUserDir);
+    return true;
 }
 
 extern "C" void PortUpdateMarkRestartSkip()
@@ -1528,5 +1544,6 @@ extern "C" void PortUpdateFinishRestart(uint64_t titleId)
 {
     if (!restartPending)
         return;
-    PortUpdateNetRelaunchCia(titleId);
+    if (PortUpdateNetRelaunchCia(titleId) != 0)
+        PortDiagEvent("relaunch", "unavailable");
 }

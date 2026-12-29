@@ -365,6 +365,7 @@ void CAudioEngine::Shutdown() {
   CAEPedSpeechAudioEntity::Reset();
 
   delete m_pGlobalWeaponAudioEntity;
+  m_pGlobalWeaponAudioEntity = nullptr;
 
   AESoundManager.Reset();
   AESoundManager.Terminate();

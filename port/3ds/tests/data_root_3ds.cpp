@@ -281,6 +281,79 @@ void TestRuntimeBootResolution()
     CHECK(PortDataResolveBoot(false) == PORT_DATA_RES_SELECTED);
     CHECK(PortDataIsPs2());
 
+    // Atomic .bak recovery restores gtasa-launcher.ini if power was lost mid-replace.
+    const std::string launcherBak = launcherIni + ".bak";
+    const std::string launcherTmp = launcherIni + ".tmp";
+    CHECK(rename(launcherIni.c_str(), launcherBak.c_str()) == 0);
+    CHECK(!Exists(launcherIni) && Exists(launcherBak));
+    CHECK(PortDataLoadLauncherConfig(&cfg));
+    CHECK(cfg.remembered == PORT_DATA_CHOICE_PS2 && cfg.oneShot == PORT_DATA_CHOICE_NONE);
+    CHECK(Exists(launcherIni) && !Exists(launcherBak));
+
+    // Stale .bak beside an intact .ini is pruned without overwriting live config.
+    {
+        FILE *bakFile = fopen(launcherBak.c_str(), "wb");
+        CHECK(bakFile != NULL);
+        if (bakFile) {
+            fputs("[Launcher]\nRemembered=pc\n", bakFile);
+            fclose(bakFile);
+        }
+    }
+    CHECK(PortDataLoadLauncherConfig(&cfg));
+    CHECK(cfg.remembered == PORT_DATA_CHOICE_PS2);
+    CHECK(!Exists(launcherBak));
+
+    // Write failure preserves the existing launcher INI and cached choice untouched.
+    CHECK(mkdir(launcherTmp.c_str(), 0755) == 0);
+    CHECK(!PortDataWriteOneShotChoice(PORT_DATA_CHOICE_PC));
+    CHECK(!PortDataSaveRememberedChoice(PORT_DATA_CHOICE_PC));
+    CHECK(PortDataGetRememberedChoice() == PORT_DATA_CHOICE_PS2);
+    CHECK(rmdir(launcherTmp.c_str()) == 0);
+    CHECK(PortDataLoadLauncherConfig(&cfg));
+    CHECK(cfg.remembered == PORT_DATA_CHOICE_PS2 && cfg.oneShot == PORT_DATA_CHOICE_NONE);
+
+    // Failed OneShot clear never locks out the boot picker when holdPicker is pressed.
+    CHECK(PortDataWriteOneShotChoice(PORT_DATA_CHOICE_PC));
+    CHECK(mkdir(launcherTmp.c_str(), 0755) == 0);
+    CHECK(PortDataResolveBoot(true) == PORT_DATA_RES_PICKER_REQUIRED);
+    CHECK(PortDataIsPs2());
+    CHECK(PortDataResolveBoot(false) == PORT_DATA_RES_SELECTED);
+    CHECK(!PortDataIsPs2());
+    CHECK(PortDataResolveBoot(true) == PORT_DATA_RES_PICKER_REQUIRED);
+    CHECK(rmdir(launcherTmp.c_str()) == 0);
+    CHECK(PortDataResolveBoot(true) == PORT_DATA_RES_PICKER_REQUIRED);
+    CHECK(PortDataLoadLauncherConfig(&cfg));
+    CHECK(cfg.oneShot == PORT_DATA_CHOICE_NONE && cfg.remembered == PORT_DATA_CHOICE_PS2);
+
+    // Long lines (>255 bytes) and unrelated sections never spoof [Launcher] keys.
+    {
+        FILE *iniFile = fopen(launcherIni.c_str(), "wb");
+        CHECK(iniFile != NULL);
+        if (iniFile) {
+            std::string longComment = "; " + std::string(300, 'x') + "Remembered=pc\n";
+            fputs("[Other]\nRemembered=pc\nOneShot=pc\n", iniFile);
+            fputs("[Launcher]\n", iniFile);
+            fputs(longComment.c_str(), iniFile);
+            fputs("Remembered=ps2\n", iniFile);
+            fputs("[Extra]\nRemembered=pc\nOneShot=pc\n", iniFile);
+            fclose(iniFile);
+        }
+    }
+    CHECK(PortDataLoadLauncherConfig(&cfg));
+    CHECK(cfg.remembered == PORT_DATA_CHOICE_PS2 && cfg.oneShot == PORT_DATA_CHOICE_NONE);
+
+    // Distinct cache path helpers return stable non-aliased pointers across calls.
+    PortDataSetActive(true);
+    const char *colPath = PortColCachePath();
+    const char *playerDir = PortPlayerCacheDir();
+    const char *rootPath = PortDataRootPath();
+    const char *userPath = PortDataUserPath();
+    CHECK(colPath != playerDir && colPath != rootPath && colPath != userPath);
+    CHECK(strcmp(colPath, ("sdmc:" + PS2_ROOT + "/cache/collision.cache").c_str()) == 0);
+    CHECK(strcmp(playerDir, ("sdmc:" + PS2_ROOT + "/cache/player").c_str()) == 0);
+    CHECK(strcmp(rootPath, ("sdmc:" + PS2_ROOT).c_str()) == 0);
+    CHECK(strcmp(userPath, ("sdmc:" + PS2_ROOT + "/user").c_str()) == 0);
+
     // Clearing Remembered removes gtasa-launcher.ini and shows picker again.
     CHECK(PortDataSaveRememberedChoice(PORT_DATA_CHOICE_NONE));
     CHECK(!Exists(launcherIni));
