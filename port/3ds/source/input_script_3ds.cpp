@@ -301,7 +301,7 @@ bool ParseNumber(const char *field, long low, long high, long *value)
 
 bool ParseBottomScreenArg(const char *field, long *value)
 {
-    if (ParseNumber(field, 0, 4, value))
+    if (ParseNumber(field, 0, 5, value))
         return true;
     if (strcasecmp(field, "full") == 0) {
         *value = 0;
@@ -321,6 +321,10 @@ bool ParseBottomScreenArg(const char *field, long *value)
     }
     if (strcasecmp(field, "sticks") == 0) {
         *value = 4;
+        return true;
+    }
+    if (strcasecmp(field, "old") == 0 || strcasecmp(field, "old3ds") == 0) {
+        *value = 5;
         return true;
     }
     return false;

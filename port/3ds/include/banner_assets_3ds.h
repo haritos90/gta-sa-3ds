@@ -129,6 +129,9 @@ bool PortBannerDecodePs2VagBlock(const uint8_t block[16],
                                  int16_t outSamples[28], int32_t *hist1,
                                  int32_t *hist2, bool *outEnd);
 
+bool PortBannerHasRequiredAssets(const char *gameRootDir);
+uint32_t PortBannerComputeAssetsSignature(const char *gameRootDir);
+
 PortBannerExtractStatus PortBannerExtractScene(
     const char *gameRoot, PortBannerPreset preset,
     PortBannerExtractedScene *outScene);

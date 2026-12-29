@@ -1521,7 +1521,8 @@ void CCheat::AdrenalineCheat() {
         pData->m_bAdrenaline = false;
         pData->m_AdrenalineEndTime = 0;
         if (wasAdrenaline) {
-          if (!CSpecialFX::bSnapShotActive)
+          if (!CSpecialFX::bSnapShotActive &&
+              CTimer::GetTimeScale() == 1.0f / 3.0f)
             CTimer::SetTimeScale(1.0f);
           if (pPlayer->m_pRwObject) {
             const AnimationId moveAnims[] = {ANIM_STD_STARTWALK, ANIM_STD_WALK,

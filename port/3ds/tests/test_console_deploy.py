@@ -4285,7 +4285,7 @@ class ScriptTests(DeployCase):
 
     def test_the_game_limits_are_checked_before_anything_is_sent(self):
         check = console_deploy.read_script
-        line = b"1000 " + b"-" * 122
+        line = b"1000 A #" + b"a" * 119
         self.assertEqual(len(line), 127)
         cases = {
             "size": self.comments(console_deploy.SCRIPT_MAX_BYTES + 1),
@@ -4297,6 +4297,11 @@ class ScriptTests(DeployCase):
             "zero byte": b"0 -\n\x00 20 A\n",
             "cue word": b"0 cue eightlet turn left\n",
             "cue text": b"0 cue hold " + b"a" * 25 + b"\n",
+            "empty": b"",
+            "comments only": b"# only\n\n   \t\n",
+            "unknown command": b"0 -\n10 car 492 100,200 90\n",
+            "long name": b"0 name longscript\n",
+            "non-monotonic": b"10 A\n5 B\n",
         }
         for name, data in cases.items():
             with self.assertRaises(console_deploy.ConfigError, msg=name):
@@ -4305,7 +4310,7 @@ class ScriptTests(DeployCase):
             self.assertEqual(code, 2, name)
         self.assertEqual(self.console.requests, [])
         for name, data in {
-            "largest size": self.comments(console_deploy.SCRIPT_MAX_BYTES),
+            "largest size": self.comments(console_deploy.SCRIPT_MAX_BYTES - 4) + b"0 -\n",
             "127 byte line": b"0 -\n" + line + b"\n",
             "most steps": b"".join(b"%d A\n" % number for number in range(console_deploy.SCRIPT_MAX_STEPS)),
             "six fields": b"0 A 1 2 3 4\n",
@@ -4319,7 +4324,6 @@ class ScriptTests(DeployCase):
             "cue text": b"0 cue press a b c d e f g h i j k l # note\n",
             "comments and blanks": b"# only\n\n   \t\n0 -  # note\r\n",
             "no final newline": b"0 -",
-            "empty": b"",
         }.items():
             check(self.script(data))
 
@@ -4394,7 +4398,16 @@ class ScriptTests(DeployCase):
 
     def test_steps_count_only_lines_with_fields(self):
         self.assertEqual(console_deploy.read_script(self.script(b"# a\n\n0 -\n  \t 10 A # b\n"))[1], 2)
-        self.assertEqual(console_deploy.read_script(self.script(b""))[1], 0)
+        with self.assertRaises(console_deploy.ConfigError):
+            console_deploy.read_script(self.script(b""))
+
+    def test_script_place_warns_without_terminal_exit(self):
+        code, out, err = self.deploy("script", "place", str(self.script(b"0 -\n10 A\n")))
+        self.assertEqual((code, err), (0, ""), out)
+        self.assertIn("warning: script has no terminal exit command", out)
+        code, out, err = self.deploy("script", "place", str(self.script(b"0 -\n10 quit\n")))
+        self.assertEqual((code, err), (0, ""), out)
+        self.assertNotIn("warning: script has no terminal exit command", out)
 
     def test_bad_arguments_are_refused_without_a_request(self):
         path = str(self.script())
@@ -5196,9 +5209,33 @@ class SessionTests(SessionCase):
     def test_keep_open_places_the_session_script_unchanged(self):
         original = b"0 -\n1500 A"
         self.script.write_bytes(original)
-        data, steps, out = self.placed_script("--keep-open")
+        with self.assertRaises(console_deploy.ConfigError) as caught:
+            self.placed_script("--keep-open")
+        self.assertIn("terminal exit", str(caught.exception))
+        data, steps, out = self.placed_script("--keep-open", "--allow-no-quit")
         self.assertEqual((data, steps, out), (original, 2, ""))
         self.assertEqual(self.script.read_bytes(), original)
+
+    def test_session_refuses_missing_loadsave_slot_before_upload(self):
+        self.script.write_bytes(b"0 loadsave 2\n100 quit\n")
+        code, _, err = self.session("--launch", "--script", str(self.script))
+        self.assertEqual(code, 1)
+        self.assertIn("GTASAsf2.b is missing", err)
+        self.assertEqual(self.puts(), [])
+        self.assertEqual(self.console.launched, [])
+        self.console.files[f"{self.user}/GTASAsf2.b"] = bytearray(b"save")
+        self.game(measure=self.MEASURE)
+        code, out, err = self.session("--launch", "--script", str(self.script))
+        self.assertEqual((code, err), (0, ""), out + err)
+        self.assertEqual(len(self.console.launched), 1)
+
+    def test_session_accepts_lowercase_loadsave_slot_on_card(self):
+        self.script.write_bytes(b"0 loadsave 3\n100 quit\n")
+        self.console.files[f"{self.user}/gtasasf3.b"] = bytearray(b"save")
+        self.game(measure=self.MEASURE)
+        code, out, err = self.session("--launch", "--script", str(self.script))
+        self.assertEqual((code, err), (0, ""), out + err)
+        self.assertEqual(len(self.console.launched), 1)
 
     def test_a_launched_session_runs_the_sequence_and_ends_with_the_summary(self):
         self.game(measure=self.MEASURE)
@@ -6442,12 +6479,55 @@ class QueueTests(SessionCase):
         bad_manifest.write_text("../evil --set core0-only\n", encoding="utf-8")
         dup_manifest = self.root / "dup.txt"
         dup_manifest.write_text("same --set core0-only\nsame --set core0-only\n", encoding="utf-8")
+        bad_script = self.root / "bad-script.input"
+        bad_script.write_bytes(b"0 car 492 100,200 90\n")
+        bad_script_manifest = self.root / "bad-script.txt"
+        bad_script_manifest.write_text(f"alpha --script {bad_script.name}\n", encoding="utf-8")
+        no_quit_manifest = self.root / "no-quit.txt"
+        no_quit_manifest.write_text(f"alpha --script {self.script_a.name} --keep-open\n", encoding="utf-8")
+        bad_switch_manifest = self.root / "bad-switch.txt"
+        bad_switch_manifest.write_text("alpha --set no-such-switch\n", encoding="utf-8")
         for args in ((), ("--manifest", str(bad_manifest)), ("--manifest", str(dup_manifest)),
+                     ("--manifest", str(bad_script_manifest)), ("--manifest", str(no_quit_manifest)),
+                     ("--manifest", str(bad_switch_manifest)),
                      ("--resume", "x.json", "--manifest", str(self.manifest)),
                      ("--resume", "x.json", "--launch")):
             code, _, _ = self.queue(*args)
             self.assertEqual(code, 2, args)
         self.assertEqual(self.console.requests, [])
+
+        # Missing loadsave slot in any queue entry stops before backups, uploads, or launch.
+        save_script = self.root / "save.input"
+        save_script.write_bytes(b"0 loadsave 4\n100 quit\n")
+        save_manifest = self.root / "save-queue.txt"
+        save_manifest.write_text(
+            f"alpha --script {self.script_a.name}\n"
+            f"beta --script {save_script.name}\n",
+            encoding="utf-8",
+        )
+        code, _, err = self.queue("--manifest", str(save_manifest), "--return-title", "none", "--launch")
+        self.assertEqual(code, 1)
+        self.assertIn("queue entry beta", err)
+        self.assertIn("GTASAsf4.b is missing", err)
+        self.assertEqual(self.puts(), [])
+        self.assertEqual(self.console.launched, [])
+
+        # Earlier savegame N satisfies later loadsave N without a pre-existing file on card.
+        creator_script = self.root / "create-save.input"
+        creator_script.write_bytes(b"0 -\n10 savegame 4\n20 quit\n")
+        fake_console = mock.Mock()
+        fake_console.tree.return_value = {f"{console_deploy.USER_ROOT}/gtasasf3.b": 128}
+        console_deploy.check_loadsave_slots(fake_console, [
+            ("queue entry first", creator_script.read_bytes()),
+            ("queue entry second", save_script.read_bytes()),
+            ("queue entry third", b"0 loadsave 3\n10 quit\n"),
+        ])
+        with self.assertRaises(console_deploy.DeployError) as caught:
+            console_deploy.check_loadsave_slots(mock.Mock(tree=mock.Mock(return_value={})), [
+                ("queue entry first", save_script.read_bytes()),
+                ("queue entry second", creator_script.read_bytes()),
+            ])
+        self.assertIn("GTASAsf4.b is missing", str(caught.exception))
 
     def test_home_abort_fetches_completed_and_restores_without_relaunch(self):
         player_ini = b"[Display]\nDrawDistance=40\n"

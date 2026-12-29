@@ -139,12 +139,15 @@ void CMessages::InsertNumberInString(char *text, Int32, Int32, Int32, Int32, Int
 }
 
 int unicodeBindCalls;
+bool unicodeReady = true;
 
 bool PortHudFrontendActive() { return frontend; }
 bool PortRenderIsBottomPass() { return bottomPass; }
 int PortRenderPhysical2DWidth() { return physicalWidth; }
 bool PortPixelFontReady() { return true; }
 void PortPixelFontSetRenderState() {}
+void PortPixelFontUnicodeInit() {}
+bool PortPixelFontUnicodeReady() { return unicodeReady; }
 void PortPixelFontUnicodeSetRenderState() { unicodeBindCalls++; }
 void PortPixelFontShutdown() {}
 
@@ -514,6 +517,36 @@ void CheckUnicodeUtf8Rendering()
     CHECK(PortPixelFontComputeUnicodeQuad(0x041Fu, 10.0f, 20.0f, 0.32f, 0.62f, true, false, 1.0f, 1.0f, 0.0f, &qBold));
     CHECK(qBold.v0 > qRegular.v0);
     CHECK((qBold.x1 - qBold.x0) > (qRegular.x1 - qRegular.x0));
+
+    // When the Unicode atlas fails to initialize, rendering skips binding it without crashing.
+    unicodeReady = false;
+    quads.clear();
+    unicodeBindCalls = 0;
+    CFont::SetScale(0.35f, 0.70f);
+    CFont::PrintString(10.0f, 40.0f, utf8Sample);
+    CFont::RenderFontBuffer();
+    CHECK(unicodeBindCalls == 0);
+    unicodeReady = true;
+}
+
+void CheckMsgClampUtf8()
+{
+    // Standalone EFIGS single-byte accented characters (0x80..0xB1) must remain intact.
+    CHECK(PortMsgClampUtf8("Caf\x9a", 4) == 4);
+    CHECK(PortMsgClampUtf8("\x80", 1) == 1);
+    CHECK(PortMsgClampUtf8("\x94\x9b\xa2\xae", 4) == 4);
+    CHECK(PortMsgClampUtf8("abc\xb1", 4) == 4);
+    CHECK(PortMsgClampUtf8("a\xC3\xA9\x94", 4) == 4);
+    // Complete UTF-8 sequences must remain intact.
+    CHECK(PortMsgClampUtf8("a\xC3\xA9", 3) == 3);
+    CHECK(PortMsgClampUtf8("a\xE2\x80\x94", 4) == 4);
+    CHECK(PortMsgClampUtf8("a\xF0\x9F\x98\x80", 5) == 5);
+    // Truncated trailing UTF-8 sequences must be stripped to their lead byte.
+    CHECK(PortMsgClampUtf8("a\xC3", 2) == 1);
+    CHECK(PortMsgClampUtf8("a\xE2\x80", 3) == 1);
+    CHECK(PortMsgClampUtf8("a\xF0\x9F\x98", 4) == 1);
+    CHECK(PortMsgClampUtf8("\xE2\x80", 2) == 0);
+    CHECK(PortMsgClampUtf8("", 0) == 0);
 }
 
 }  // namespace
@@ -526,6 +559,7 @@ int main()
     RsGlobal.screenWidth = 400;
     RsGlobal.screenHeight = 240;
     BakeLetters();
+    CheckMsgClampUtf8();
 
     for (int layout = 0; layout < 2; layout++) {
         PortHudLayoutSetMode(layout);

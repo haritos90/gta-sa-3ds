@@ -10,9 +10,19 @@
 
 struct PortBannerState {
     bool prompted;
+    bool declined;
+    int wantedPreset;
     int appliedPreset;
-    char appliedVersion[32];
+    char appliedVersion[65];
     uint32_t appliedHash;
+    char failedVersion[65];
+    uint32_t failedAssetSig;
+};
+
+enum PortBannerLaunchAction {
+    PORT_BANNER_LAUNCH_NONE = 0,
+    PORT_BANNER_LAUNCH_PROMPT = 1,
+    PORT_BANNER_LAUNCH_RESUME = 2
 };
 
 int PortBannerClampPreset(int preset);
@@ -30,6 +40,9 @@ bool PortBannerLoadState(const char *userDir, PortBannerState *outState);
 bool PortBannerSaveState(const char *userDir, const PortBannerState &state);
 bool PortBannerShouldPromptFirstLaunch(bool installedCia, bool customBrandingBuild,
                                        const char *userDir, int savedPreset);
+PortBannerLaunchAction PortBannerEvaluateLaunch(bool installedCia, bool customBrandingBuild,
+                                                const char *gameRootDir, const char *userDir,
+                                                int savedPreset, const char *currentVersion);
 
 // Inspect a staged release CIA header and decide whether streaming patch or version bump is needed.
 bool PortBannerReadCiaTmdVersion(const char *ciaPath, uint16_t *outVersion);

@@ -8,8 +8,11 @@
 #include "bottom_pickers_3ds.h"
 #include "bottom_ui_3ds.h"
 #include "cheat_keyboard_3ds.h"
+#include "control_map_3ds.h"
+#include "data_root_3ds.h"
 #include "frontend_3ds.h"
 #include "gyro_3ds.h"
+#include "input_3ds.h"
 #include "loc_3ds.h"
 #include "mission_retry_3ds.h"
 #include "pixel_font_3ds.h"
@@ -161,6 +164,9 @@ bool g_retryPromptTouchDown = false;
 PortMissionRetryPromptHit g_retryPromptPressedHit = PORT_MISSION_RETRY_HIT_NONE;
 int g_retryPromptTouchX = 0;
 int g_retryPromptTouchY = 0;
+PortOldLayoutLatch g_oldLayoutLatch;
+// Control acting in the last input frame, either held or tap-latched.
+PortOldLayoutControl g_oldLayoutActing = PORT_OLD_LAYOUT_NONE;
 
 bool IsMissionRetryBannerActive()
 {
@@ -178,6 +184,12 @@ void ResetRetryPromptTouch()
 {
     g_retryPromptTouchDown = false;
     g_retryPromptPressedHit = PORT_MISSION_RETRY_HIT_NONE;
+}
+
+void ResetOldLayoutLatch()
+{
+    memset(&g_oldLayoutLatch, 0, sizeof(g_oldLayoutLatch));
+    g_oldLayoutActing = PORT_OLD_LAYOUT_NONE;
 }
 
 PortBottomMenuItemId ResolveActiveMenuItem(const char **outFallbackScreen);
@@ -356,6 +368,8 @@ void SyncLiveInteractionFlags()
 {
     g_uiState.waypointActive = FrontEndMenuManager.waypoint_blip != 0;
     g_uiState.poolActive = PortPoolUiSync();
+    g_uiState.oldLayoutPauseMap = FrontEndMenuManager.PortCurrentScreen() == SCR_MAP;
+    g_uiState.oldConsole = PortFrontendConsoleModel() == PORT_CONSOLE_OLD_3DS;
 
     CPlayerPed *ped = FindPlayerPed();
     uint16_t carriedMask = (uint16_t)(1u << WEAPONSLOT_TYPE_UNARMED);
@@ -398,6 +412,59 @@ bool IsOldModelProcessorActive()
     return isOldHardware;
 }
 
+// Context describing what ZL and ZR control during active gameplay.
+enum OldLayoutUse { OLD_USE_WEAPON, OLD_USE_TARGET, OLD_USE_STRAFE, OLD_USE_LOOK, OLD_USE_TURN, OLD_USE_NONE };
+
+OldLayoutUse GetOldLayoutUse(CPlayerPed *ped)
+{
+    if (!ped)
+        return OLD_USE_WEAPON;
+    const CPlayerInfo &player = CWorld::Players[CWorld::PlayerInFocus];
+    CVehicle *vehicle = FindPlayerVehicle(-1, true);
+    if (vehicle && (player.pRemoteVehicle || ped->GetPedState() == PED_DRIVING)) {
+        const eVehicleAppearance kind = vehicle->GetVehicleAppearance();
+        return kind == APR_HELI || kind == APR_PLANE ? OLD_USE_TURN : OLD_USE_LOOK;
+    }
+    if (ped->GetPedIntelligence()->GetTaskJetPack())
+        return OLD_USE_STRAFE;
+    const int mode = TheCamera.Cams[TheCamera.ActiveCam].Mode;
+    // Scoped views omit ZL and ZR because jump and sprint control zoom.
+    if (mode == CCam::MODE_SNIPER || mode == CCam::MODE_CAMERA || mode == CCam::MODE_ROCKETLAUNCHER ||
+        mode == CCam::MODE_ROCKETLAUNCHER_HS || mode == CCam::MODE_M16_1STPERSON || mode == CCam::MODE_1STPERSON)
+        return OLD_USE_NONE;
+    return mode == CCam::MODE_AIMWEAPON || ped->GetWeaponLockOnTarget() ? OLD_USE_TARGET : OLD_USE_WEAPON;
+}
+
+int OldLayoutFunction(PortOldLayoutControl control)
+{
+    return Port3dsInputHolder(PortControlMap(), PortControlSet(),
+                              control == PORT_OLD_LAYOUT_ZL ? PORT3DS_BUTTON_ZL : PORT3DS_BUTTON_ZR);
+}
+
+// Latch only camera look bindings so horns or weapons never stay stuck on.
+bool IsOldLayoutLook(PortOldLayoutControl control)
+{
+    if (control == PORT_OLD_LAYOUT_BACK)
+        return true;
+    if (control != PORT_OLD_LAYOUT_ZL && control != PORT_OLD_LAYOUT_ZR)
+        return false;
+    const int function = OldLayoutFunction(control);
+    return function == PORT3DS_FUNCTION_LEFT || function == PORT3DS_FUNCTION_RIGHT ||
+           function == PORT3DS_FUNCTION_LOOK_BACK;
+}
+
+uint32_t OldLayoutHash(CPlayerPed *ped)
+{
+    const PortOldLayoutPage page = PortBottomOldLayoutPage(g_uiState);
+    if (page == PORT_OLD_LAYOUT_PAGE_NONE)
+        return 0;
+    if (page == PORT_OLD_LAYOUT_PAGE_PAUSE_MAP)
+        return (uint32_t)g_oldLayoutActing | (1u << 24);
+    return (uint32_t)g_oldLayoutActing | (uint32_t)GetOldLayoutUse(ped) << 4 |
+           (uint32_t)(OldLayoutFunction(PORT_OLD_LAYOUT_ZL) + 1) << 8 |
+           (uint32_t)(OldLayoutFunction(PORT_OLD_LAYOUT_ZR) + 1) << 16;
+}
+
 int EffectiveMovingMapRateHz()
 {
     if (g_movingMapRateOverride >= 0)
@@ -429,6 +496,7 @@ PortBottomRenderFingerprint BuildRenderFingerprint(PortBottomUiView view, CPlaye
     fp.activeWeaponSlot = g_uiState.activeWeaponSlot;
     fp.activeRadioStation = g_uiState.activeRadioStation;
     fp.hasUserTracks = g_uiState.hasUserTracks;
+    fp.oldLayoutHash = OldLayoutHash(ped);
     fp.locRevision = PortLocRevision();
     if (IsMissionRetryBannerActive()) {
         const uint32_t secs = (uint32_t)PortMissionRetryPromptSecondsLeft((uint32_t)osGetTime());
@@ -522,6 +590,8 @@ PortBottomRenderFingerprint BuildRenderFingerprint(PortBottomUiView view, CPlaye
         textHash ^= HashGxtText(updateStatus.latestVersion) * 16777619u;
         textHash ^= HashGxtText(updateStatus.detail) * 2166136261u;
         textHash = (textHash ^ HashGxtText(updateStatus.releaseNotes)) * 16777619u;
+        textHash ^= ((uint32_t)updateStatus.channel << 1) | (updateStatus.isDowngrade ? 1u : 0u);
+        textHash *= 16777619u;
         fp.updateTextHash = textHash;
         return fp;
     }
@@ -537,7 +607,7 @@ PortBottomRenderFingerprint BuildRenderFingerprint(PortBottomUiView view, CPlaye
         fp.headingQ = PortBottomQuantizeHeading(heading, g_uiState.rotateWithCamera, stereoActive, coarseMap);
         fp.playerHeadingQ = ped ? PortBottomQuantizeHeading(FindPlayerHeading(0), true, stereoActive, coarseMap) : 0;
 
-        if (view == PORT_BOTTOM_VIEW_FULL_MAP || PortBottomViewHasHud(view))
+        if (view == PORT_BOTTOM_VIEW_FULL_MAP || (PortBottomViewHasHud(view) && view != PORT_BOTTOM_VIEW_OLD_3DS))
             fp.zoneNameHash = HashGxtText(GetActiveZoneName());
 
         AircraftTelemetry telemetry;
@@ -756,7 +826,7 @@ void PrintGxtFit(float x, float y, float scaleX, float scaleY, uint8 style, uint
     if (!gxtText || !gxtText[0])
         return;
     ConfigureFont(scaleX, scaleY, style, orientation, proportional, edge, color);
-    char buf[160];
+    char buf[192];
     int i = 0;
     while (gxtText[i] && i < (int)sizeof(buf) - 1) {
         buf[i] = gxtText[i];
@@ -781,8 +851,8 @@ void PrintAsciiFit(float x, float y, float scaleX, float scaleY, uint8 style, ui
 {
     if (!asciiText || !asciiText[0])
         return;
-    char gxtBuf[160];
-    char clipped[160];
+    char gxtBuf[192];
+    char clipped[192];
     int i = 0;
     while (asciiText[i] && i < (int)sizeof(clipped) - 1) {
         clipped[i] = asciiText[i];
@@ -793,6 +863,33 @@ void PrintAsciiFit(float x, float y, float scaleX, float scaleY, uint8 style, ui
     clipped[i] = '\0';
     AsciiToGxtChar(clipped, gxtBuf);
     PrintGxtFit(x, y, scaleX, scaleY, style, orientation, proportional, edge, color, gxtBuf, maxWidth);
+}
+
+void PrintFittedMetaLine(float x, float y, float scaleX, float scaleY, const CRGBA &color,
+                         const char *asciiText, float maxWidth)
+{
+    if (!asciiText || !asciiText[0])
+        return;
+    char clipped[192];
+    char gxtBuf[192];
+    int i = 0;
+    while (asciiText[i] && i < (int)sizeof(clipped) - 1) {
+        clipped[i] = asciiText[i];
+        i++;
+    }
+    if (asciiText[i] != '\0')
+        i = (int)ClampUtf8Boundary(clipped, (size_t)i);
+    clipped[i] = '\0';
+    AsciiToGxtChar(clipped, gxtBuf);
+    ConfigureFont(scaleX, scaleY, FO_FONT_STYLE_STANDARD, FO_LEFT, true, 0, color);
+    if (maxWidth > 0.0f && CFont::GetStringWidth(gxtBuf, true, false) > maxWidth) {
+        if (!CFont::PortFitPixelLetters(gxtBuf, maxWidth)) {
+            float measured = CFont::GetStringWidth(gxtBuf, true, false);
+            PortUiFitScaleUniform(maxWidth, measured, &scaleX, &scaleY);
+            CFont::SetScale(scaleX, scaleY);
+        }
+    }
+    CFont::PrintString(x, y, gxtBuf);
 }
 
 // Render pixel-exact bitmap text for picker labels without falling back below tier zero.
@@ -2188,6 +2285,158 @@ void DrawTouchSticksView(const PortBottomLayout &layout, CPlayerPed *ped)
     DrawTouchStick(PORT_TOUCH_STICK_RIGHT, "R");
 }
 
+void DrawOldLayoutButton(PortOldLayoutPage page, PortOldLayoutControl control, int inset, const char *name,
+                         const char *word, const char *leftArrow, const char *rightArrow, bool usable)
+{
+    PortBottomRect r;
+    if (!PortOldLayoutRect(page, control, &r))
+        return;
+    const bool acts = usable && g_oldLayoutActing == control;
+    DrawBorderedRect(r.x0 + inset, r.y0 + inset, r.x1 - inset, r.y1 - inset,
+                     acts ? COL_PICKER_ACTIVE_BG : COL_MENU_CARD_BG, acts ? COL_GOLD : COL_TRACK_DIVIDER);
+    const CRGBA &color = acts ? COL_GOLD : (usable ? COL_TEXT_PRIMARY : COL_ARROW_LOCKED);
+    const float cx = 0.5f * (float)(r.x0 + r.x1);
+    const float cy = 0.5f * (float)(r.y0 + r.y1);
+    const float width = (float)(r.x1 - r.x0 - 2 * inset - 6);
+    const bool compact = (r.y1 - r.y0 - 2 * inset) < 44;
+    const float nameY = compact ? (cy - 16.0f) : (cy - 19.0f);
+    const float nameSx = compact ? 0.40f : 0.45f;
+    const float nameSy = compact ? 0.80f : 0.90f;
+    const float wordY = compact ? (cy + 3.0f) : (cy + 4.0f);
+    const float wordSx = compact ? 0.28f : 0.30f;
+    const float wordSy = compact ? 0.56f : 0.60f;
+    PrintAsciiFit(cx, nameY, nameSx, nameSy, FO_FONT_STYLE_STANDARD, FO_CENTRE, true, 0, color, name, width);
+    PrintAsciiFit(cx, wordY, wordSx, wordSy, FO_FONT_STYLE_STANDARD, FO_CENTRE, true, 0, color, word, width);
+    PrintAsciiFit((float)(r.x0 + inset + 12), nameY, nameSx, nameSy, FO_FONT_STYLE_STANDARD, FO_CENTRE, true, 0, color,
+                  leftArrow, 20.0f);
+    PrintAsciiFit((float)(r.x1 - inset - 12), nameY, nameSx, nameSy, FO_FONT_STYLE_STANDARD, FO_CENTRE, true, 0, color,
+                  rightArrow, 20.0f);
+}
+
+void DrawOldLayoutStrip(CPlayerPed *ped)
+{
+    const char *const words[][2] = {
+        {PortLocGet("picker.slot.weapon"), PortLocGet("picker.slot.weapon")},
+        {PortLocGet("old.act.target"), PortLocGet("old.act.target")},
+        {PortLocGet("old.act.strafe"), PortLocGet("old.act.strafe")},
+        {PortLocGet("ctrl.fn.look_left.label"), PortLocGet("ctrl.fn.look_right.label")},
+        {PortLocGet("old.act.turn_left"), PortLocGet("old.act.turn_right")},
+        {"", ""},
+    };
+    const OldLayoutUse use = GetOldLayoutUse(ped);
+    const bool usable = use != OLD_USE_NONE && (use != OLD_USE_WEAPON || !g_uiState.weaponsLocked);
+    for (int side = 0; side < 2; side++) {
+        const PortOldLayoutControl control = side ? PORT_OLD_LAYOUT_ZR : PORT_OLD_LAYOUT_ZL;
+        const int function = OldLayoutFunction(control);
+        const bool previous = function == PORT3DS_FUNCTION_LEFT;
+        const bool next = function == PORT3DS_FUNCTION_RIGHT;
+        const char *word = previous || next ? words[use][next]
+                           : function >= 0  ? Port3dsFunctionLabel(PortControlSet(), function)
+                                            : "";
+        DrawOldLayoutButton(PORT_OLD_LAYOUT_PAGE_PLAY, control, 2, side ? "ZR" : "ZL", word, previous ? "<" : "",
+                            next ? ">" : "", usable || (!previous && !next));
+    }
+    // Aimed views lock the camera forward, so look-back stays disabled there.
+    const bool looksBack = use != OLD_USE_NONE && use != OLD_USE_TARGET;
+    DrawOldLayoutButton(PORT_OLD_LAYOUT_PAGE_PLAY, PORT_OLD_LAYOUT_BACK, 2, "ZL+ZR",
+                        use == OLD_USE_STRAFE ? PortLocGet("old.act.hover")
+                                              : (looksBack ? PortLocGet("ctrl.fn.look_back.label") : ""),
+                        "", "", looksBack);
+}
+
+void DrawOldLayoutWeapon(const PortBottomLayout &layout, CPlayerPed *ped)
+{
+    PortBottomRect r;
+    if (!PortBottomFindButtonRect(layout, PORT_BOTTOM_HIT_WEAPON_ICON, &r))
+        return;
+    if (IsHitPressed(PORT_BOTTOM_HIT_WEAPON_ICON, r))
+        DrawPressedFill(r);
+    const eWeaponType weaponType = ped->GetWeapon()->GetWeaponType();
+    const PortBottomRect &icon = layout.weaponIconRect;
+    if (!DrawWeaponIconSprite(weaponType, (float)icon.x0, (float)icon.y0, (float)icon.x1, (float)icon.y1)) {
+        PrintAsciiFit(0.5f * (float)(icon.x0 + icon.x1), 0.5f * (float)(icon.y0 + icon.y1) - 6.0f, 0.32f, 0.60f,
+                      FO_FONT_STYLE_STANDARD, FO_CENTRE, true, 0, COL_TEXT_PRIMARY,
+                      PortBottomWeaponTypeShortName((int)weaponType), (float)(icon.x1 - icon.x0));
+    }
+    char ammoText[24];
+    FormatWeaponAmmoString(ped, ped->GetWeapon(), ammoText, sizeof(ammoText));
+    PrintAsciiFit(0.5f * (float)(icon.x1 + r.x1), 0.5f * (float)(r.y0 + r.y1) - 7.0f, 0.36f, 0.70f,
+                  FO_FONT_STYLE_STANDARD, FO_CENTRE, true, 0, COL_OXYGEN, ammoText, (float)(r.x1 - icon.x1 - 4));
+}
+
+void DrawOldLayoutStick()
+{
+    const bool held = g_oldLayoutActing == PORT_OLD_LAYOUT_STICK;
+    float cx = (float)PORT_OLD_LAYOUT_STICK_X;
+    float cy = (float)PORT_OLD_LAYOUT_STICK_Y;
+    float shareX = 0.0f;
+    float shareY = 0.0f;
+    if (held) {
+        cx = (float)g_uiState.startX;
+        cy = (float)g_uiState.startY;
+        PortOldLayoutDeflection(g_uiState.startX, g_uiState.startY, g_uiState.lastX, g_uiState.lastY, &shareX, &shareY);
+    }
+    const float knobX = cx + shareX * (float)PORT_OLD_LAYOUT_STICK_TRAVEL;
+    const float knobY = cy + shareY * (float)PORT_OLD_LAYOUT_STICK_TRAVEL;
+    const float base = (float)PORT_OLD_LAYOUT_STICK_RADIUS;
+    const float knob = (float)PORT_OLD_LAYOUT_KNOB_RADIUS;
+    DrawDisc(cx, cy, base, held ? COL_GOLD : COL_TRACK_DIVIDER);
+    DrawDisc(cx, cy, base - 2.0f, COL_MENU_CARD_BG);
+    DrawDisc(knobX, knobY, knob, held ? COL_GOLD : COL_TEXT_MUTED);
+    DrawDisc(knobX, knobY, knob - 2.0f, COL_PRESSED_FILL);
+    PrintAsciiFit(knobX, knobY - 7.0f, 0.32f, 0.60f, FO_FONT_STYLE_STANDARD, FO_CENTRE, true, 0,
+                  held ? COL_GOLD : COL_TEXT_PRIMARY, "C", 2.0f * knob);
+}
+
+void DrawOldLayoutView(const PortBottomLayout &layout, CPlayerPed *ped)
+{
+    const bool inInterior = IsPlayerInInterior(ped);
+    AircraftTelemetry telemetry;
+    SampleAircraftTelemetry(ped, &telemetry);
+    // Draw the HUD band and map after the stick so edge rings stay clipped.
+    DrawOldLayoutStick();
+    // Flush the stick rings and label before drawing the HUD band and map.
+    FlushBottomRects();
+    CSprite2d::RenderVertexBuffer();
+    CFont::RenderFontBuffer();
+    CSprite::FlushSpriteBuffer();
+    DrawSolidRect(0, 0, PORT_BOTTOM_SCREEN_WIDTH, PORT_OLD_LAYOUT_HUD_BOTTOM, COL_BG_WARM_BLACK);
+
+    PortBottomRect badge;
+    badge.x0 = layout.mapViewport.x0 + 6;
+    badge.y0 = layout.mapViewport.y0 + 6;
+    badge.x1 = badge.x0 + 34;
+    badge.y1 = badge.y0 + 18;
+    PortBottomRect overlays[PORT_BOTTOM_MAX_MAP_OVERLAYS];
+    int overlayCount = 0;
+    overlays[overlayCount++] = badge;
+    if (inInterior)
+        overlays[overlayCount++] = ComputeInteriorBadgeRect(layout);
+    AppendAircraftTelemetryOverlays(layout, telemetry, overlays, &overlayCount);
+    PortBottomSetMapOverlayClearance(overlayCount, overlays);
+    DrawMapViewport(layout, 5.0f);
+    PortBottomSetMapOverlayClearance(0, NULL);
+
+    const bool mapPressed = IsHitPressed(PORT_BOTTOM_HIT_FULL_TOGGLE, layout.mapViewport);
+    DrawBorderedRect(badge.x0, badge.y0, badge.x1, badge.y1, mapPressed ? COL_PRESSED_FILL : COL_MAP_SCRIM_BG,
+                     mapPressed ? COL_GOLD : COL_MAP_SCRIM_BORDER);
+    PrintAsciiFit(0.5f * (float)(badge.x0 + badge.x1), (float)(badge.y0 + 3), 0.28f, 0.56f, FO_FONT_STYLE_STANDARD,
+                  FO_CENTRE, true, 0, mapPressed ? COL_GOLD : COL_TEXT_PRIMARY, PortLocGet("menu.opt.map"),
+                  (float)(badge.x1 - badge.x0 - 4));
+    DrawInteriorBadge(layout, inInterior);
+    DrawAircraftTelemetry(layout, telemetry);
+
+    DrawSolidRect(0, PORT_OLD_LAYOUT_STRIP_BOTTOM - 1, PORT_BOTTOM_SCREEN_WIDTH, PORT_OLD_LAYOUT_STRIP_BOTTOM,
+                  COL_TRACK_DIVIDER);
+    DrawSolidRect(0, PORT_OLD_LAYOUT_HUD_BOTTOM - 1, PORT_BOTTOM_SCREEN_WIDTH, PORT_OLD_LAYOUT_HUD_BOTTOM,
+                  COL_TRACK_DIVIDER);
+    DrawSolidRect(PORT_OLD_LAYOUT_MAP_SIDE, PORT_OLD_LAYOUT_HUD_BOTTOM, PORT_OLD_LAYOUT_MAP_SIDE + 1,
+                  PORT_BOTTOM_SCREEN_HEIGHT, COL_TRACK_DIVIDER);
+    DrawOldLayoutStrip(ped);
+    DrawOldLayoutWeapon(layout, ped);
+    DrawHudElements(layout, ped);
+}
+
 void DrawExpandedMapView(const PortBottomLayout &layout, CPlayerPed *ped)
 {
     const bool inInterior = IsPlayerInInterior(ped);
@@ -2224,8 +2473,9 @@ void DrawExpandedMapView(const PortBottomLayout &layout, CPlayerPed *ped)
     DrawUnboxedButton(layout, PORT_BOTTOM_HIT_CLEAR_WP, PortLocGet("kbd.clear"),
                       g_uiState.waypointActive ? COL_TEXT_PRIMARY : COL_TEXT_MUTED, 0.32f, 0.60f, 0, false,
                       !g_uiState.waypointActive);
-    DrawUnboxedButton(layout, PORT_BOTTOM_HIT_FULL_TOGGLE, PortLocGet("btm.btn.split"), COL_TEXT_PRIMARY, 0.32f, 0.60f,
-                      0, false, false);
+    const char *closeLabel = PortLocGet(g_uiState.screenMode == PORT_BOTTOM_MODE_OLD_3DS ? "common.close"
+                                                                                     : "btm.btn.split");
+    DrawUnboxedButton(layout, PORT_BOTTOM_HIT_FULL_TOGGLE, closeLabel, COL_TEXT_PRIMARY, 0.32f, 0.60f, 0, false, false);
 }
 
 void DrawIdleView(const PortBottomLayout &layout)
@@ -2897,9 +3147,21 @@ void DrawMenuDescriptionView(const PortBottomLayout &layout)
     if (!desc.hasContent)
         return;
 
-    const bool hasWarning = desc.warning && desc.warning[0] != '\0';
+    const bool hasDescWarning = desc.warning && desc.warning[0] != '\0';
+    const bool isUpdaterItem = (itemId == PORT_MENU_ITEM_SCREEN_UPDATE || itemId == PORT_MENU_ITEM_OPT_CHECK_UPDATES ||
+                                itemId == PORT_MENU_ITEM_MAIN_UPDATE_AVAILABLE);
+#ifdef GTASA_3DS_SEPARATE_ROOT
+    const bool showUnstableWarn = false;
+#else
+    const bool showUnstableWarn = isUpdaterItem && updateStatus.channel == PORT_UPDATE_CHANNEL_UNSTABLE;
+#endif
+    const bool showCustomAndUnstable = hasDescWarning && showUnstableWarn;
+    const bool compactUnstableWarn = !hasDescWarning && showUnstableWarn;
+    const bool hasWarning = hasDescWarning || showUnstableWarn;
+    const char *warningText = hasDescWarning ? desc.warning
+                              : (showUnstableWarn ? PortLocGet("upd.panel.unstable_warn") : "");
     const bool hasCustomBadge = (desc.badges & PORT_MENU_BADGE_CUSTOM_BUILD) != 0;
-    const CRGBA &accentCol = hasCustomBadge ? COL_WARN_EDGE : COL_GOLD;
+    const CRGBA &accentCol = (hasCustomBadge || showUnstableWarn) ? COL_WARN_EDGE : COL_GOLD;
 
     // Warm dark framed description card with gold or amber left accent bar.
     DrawBorderedRect(10, 36, 310, 230, COL_MENU_CARD_BG, COL_TRACK_DIVIDER);
@@ -2931,18 +3193,19 @@ void DrawMenuDescriptionView(const PortBottomLayout &layout)
 
     if (hasTitle || desc.badges != PORT_MENU_BADGE_NONE) {
         DrawSolidRect(22, (int)curY, 298, (int)curY + 1, COL_TRACK_DIVIDER);
-        curY += hasWarning ? 6.0f : 8.0f;
+        curY += compactUnstableWarn ? 4.0f : (hasWarning ? 6.0f : 8.0f);
     } else {
         curY += 4.0f;
     }
 
-    const bool isUpdaterItem = (itemId == PORT_MENU_ITEM_SCREEN_UPDATE || itemId == PORT_MENU_ITEM_OPT_CHECK_UPDATES ||
-                                itemId == PORT_MENU_ITEM_MAIN_UPDATE_AVAILABLE);
     const bool hasReleaseNotes = isUpdaterItem && updateStatus.releaseNotes[0] != '\0';
     const float bodySx = hasWarning ? 0.30f : 0.32f;
     const float bodySy = hasWarning ? 0.58f : 0.62f;
-    const float bodyStep = hasWarning ? 13.0f : 15.0f;
-    const float bodyMaxY = hasWarning ? (isUpdaterItem ? 136.0f : 152.0f) : (isUpdaterItem ? 182.0f : 222.0f);
+    const float bodyStep = showCustomAndUnstable ? 12.0f : (hasWarning ? 13.0f : 15.0f);
+    const float bodyMaxY = hasWarning
+                               ? (isUpdaterItem ? (showCustomAndUnstable ? 126.0f : (compactUnstableWarn ? 150.0f : 136.0f))
+                                                : 152.0f)
+                               : (isUpdaterItem ? 182.0f : 222.0f);
     if (!hasReleaseNotes)
         curY = DrawWrappedAscii(22.0f, curY, 276.0f, bodyMaxY, bodySx, bodySy, bodyStep, COL_TEXT_PRIMARY, desc.body);
     if (stickCard)
@@ -2950,49 +3213,69 @@ void DrawMenuDescriptionView(const PortBottomLayout &layout)
                          mapCard.body);
 
     if (isUpdaterItem) {
-        char infoLine[160];
+        char infoLine[192];
+        char trackLine[128];
         const char *ver = updateStatus.currentVersion[0] ? updateStatus.currentVersion : "0.0.0";
+        const char *trackName = updateStatus.channel == PORT_UPDATE_CHANNEL_UNSTABLE
+                                    ? PortLocGet("upd.track.unstable")
+                                    : PortLocGet("upd.track.stable");
         if (updateStatus.latestVersion[0])
             snprintf(infoLine, sizeof(infoLine), PortLocGet("upd.panel.installed_latest_fmt"), ver,
                      updateStatus.latestVersion);
         else
             snprintf(infoLine, sizeof(infoLine), PortLocGet("upd.panel.installed_fmt"), ver);
+        snprintf(trackLine, sizeof(trackLine),
+                 PortLocGet(showCustomAndUnstable ? "upd.track_unstable_fmt" : "upd.track_fmt"), trackName);
+        const CRGBA &trackCol = showUnstableWarn ? COL_WARN_EDGE : COL_MENU_LIGHTBLUE;
 
         if (hasReleaseNotes) {
-            const float notesMaxY = hasWarning ? 154.0f : 224.0f;
-            float metaY = DrawWrappedAscii(22.0f, curY, 276.0f, curY + 28.0f, 0.29f, 0.56f, 14.0f, COL_MENU_LIGHTBLUE,
-                                           infoLine);
+            const float notesMaxY = compactUnstableWarn ? 174.0f : (hasWarning ? 154.0f : 224.0f);
+            const float notesStep = compactUnstableWarn ? 11.0f : 12.5f;
+            float metaY = curY;
+            PrintFittedMetaLine(22.0f, metaY, 0.29f, 0.56f, COL_MENU_LIGHTBLUE, infoLine, 276.0f);
+            metaY += 12.5f;
+            PrintFittedMetaLine(22.0f, metaY, 0.29f, 0.56f, trackCol, trackLine, 276.0f);
+            metaY += 12.5f;
             if (metaY + 14.0f <= notesMaxY) {
-                DrawSolidRect(22, (int)metaY + 2, 298, (int)metaY + 3, COL_TRACK_DIVIDER);
-                metaY += 6.0f;
+                DrawSolidRect(22, (int)metaY, 298, (int)metaY + 1, COL_TRACK_DIVIDER);
+                metaY += compactUnstableWarn ? 3.0f : 5.0f;
                 PrintAsciiFit(22.0f, metaY, 0.27f, 0.52f, FO_FONT_STYLE_SPACEAGE, FO_LEFT, true, 0, COL_GOLD,
                               PortLocGet("upd.panel.release_notes"), 276.0f);
-                metaY += 13.0f;
-                DrawWrappedAscii(22.0f, metaY, 276.0f, notesMaxY, 0.27f, 0.52f, 12.5f, COL_TEXT_PRIMARY,
+                metaY += compactUnstableWarn ? 11.0f : 13.0f;
+                DrawWrappedAscii(22.0f, metaY, 276.0f, notesMaxY, 0.27f, 0.52f, notesStep, COL_TEXT_PRIMARY,
                                  updateStatus.releaseNotes);
             }
         } else if (!hasWarning) {
             float metaY = curY + 4.0f;
             if (metaY < 186.0f) {
-                metaY = DrawWrappedAscii(22.0f, metaY, 276.0f, 206.0f, 0.29f, 0.56f, 14.0f, COL_MENU_LIGHTBLUE,
-                                         infoLine);
+                PrintFittedMetaLine(22.0f, metaY, 0.29f, 0.56f, COL_MENU_LIGHTBLUE, infoLine, 276.0f);
+                metaY += 12.5f;
+                PrintFittedMetaLine(22.0f, metaY, 0.29f, 0.56f, trackCol, trackLine, 276.0f);
+                metaY += 12.5f;
                 if (itemId == PORT_MENU_ITEM_SCREEN_UPDATE && updateStatus.detail[0] && metaY < 210.0f) {
                     DrawWrappedAscii(22.0f, metaY + 2.0f, 276.0f, 224.0f, 0.28f, 0.54f, 13.5f, COL_TEXT_MUTED,
                                      updateStatus.detail);
                 }
             }
         } else {
-            const float infoY = curY + 5.0f;
-            if (infoY + 11.0f <= 156.0f) {
-                PrintAsciiFit(22.0f, infoY, 0.27f, 0.52f, FO_FONT_STYLE_STANDARD, FO_LEFT, true, 0,
-                              COL_MENU_LIGHTBLUE, infoLine, 276.0f);
+            const float metaMaxY = compactUnstableWarn ? 174.0f : 154.0f;
+            const float metaY = curY + 4.0f;
+            if (metaY + 24.0f <= metaMaxY) {
+                PrintFittedMetaLine(22.0f, metaY, 0.28f, 0.54f, COL_MENU_LIGHTBLUE, infoLine, 276.0f);
+                PrintFittedMetaLine(22.0f, metaY + 12.5f, 0.28f, 0.54f, trackCol, trackLine, 276.0f);
+            } else if (metaY + 11.0f <= metaMaxY) {
+                PrintFittedMetaLine(22.0f, metaY, 0.28f, 0.54f, showCustomAndUnstable ? trackCol : COL_MENU_LIGHTBLUE,
+                                    showCustomAndUnstable ? trackLine : infoLine, 276.0f);
             }
         }
     }
 
     if (hasWarning) {
-        DrawBorderedRect(18, 158, 302, 224, COL_WARN_BG, COL_WARN_EDGE);
-        DrawWrappedAscii(24.0f, 163.0f, 272.0f, 222.0f, 0.28f, 0.54f, 13.0f, COL_WARN_TXT, desc.warning);
+        const int warnTop = compactUnstableWarn ? 178 : 158;
+        const float warnStep = compactUnstableWarn ? 12.0f : 13.0f;
+        DrawBorderedRect(18, warnTop, 302, 224, COL_WARN_BG, COL_WARN_EDGE);
+        DrawWrappedAscii(24.0f, (float)(warnTop + 4), 272.0f, 222.0f, 0.28f, 0.54f, warnStep, COL_WARN_TXT,
+                         warningText);
     }
 }
 
@@ -3019,12 +3302,24 @@ void DrawMapControlsView(const PortBottomLayout &layout)
                   headerMaxW);
     DrawDiagButton(layout, false);
 
+    const PortOldLayoutPage pausePage = PortBottomOldLayoutPage(g_uiState);
+    const bool showTouchZoom = pausePage == PORT_OLD_LAYOUT_PAGE_PAUSE_MAP;
+    const int cardY0 = showTouchZoom ? 33 : 36;
+    const int cardY1 = showTouchZoom ? 160 : 194;
+    const int titleY = showTouchZoom ? 37 : 43;
+    const int divY = showTouchZoom ? 54 : 62;
+    const int rowStartY = showTouchZoom ? 58 : 68;
+    const int rowStepY = showTouchZoom ? 20 : 25;
+    const int wpY0 = showTouchZoom ? 163 : 200;
+    const int wpY1 = showTouchZoom ? 187 : 232;
+    const int wpTextY = showTouchZoom ? 169 : 209;
+
     // Structured map controls card replacing top-screen helper text on the full-screen map.
-    DrawBorderedRect(10, 36, 310, 194, COL_MENU_CARD_BG, COL_TRACK_DIVIDER);
-    DrawSolidRect(10, 36, 13, 194, COL_GOLD);
-    PrintAsciiFit(22.0f, 43.0f, 0.38f, 0.74f, FO_FONT_STYLE_SPACEAGE, FO_LEFT, true, 1, COL_GOLD,
-                  PortLocGet("desc.title.map_controls"), 278.0f);
-    DrawSolidRect(22, 62, 298, 63, COL_TRACK_DIVIDER);
+    DrawBorderedRect(10, cardY0, 310, cardY1, COL_MENU_CARD_BG, COL_TRACK_DIVIDER);
+    DrawSolidRect(10, cardY0, 13, cardY1, COL_GOLD);
+    PrintAsciiFit(22.0f, (float)titleY, showTouchZoom ? 0.36f : 0.38f, showTouchZoom ? 0.70f : 0.74f,
+                  FO_FONT_STYLE_SPACEAGE, FO_LEFT, true, 1, COL_GOLD, PortLocGet("desc.title.map_controls"), 278.0f);
+    DrawSolidRect(22, divY, 298, divY + 1, COL_TRACK_DIVIDER);
 
     const char *const keys[5] = {
         PortLocGet("map.key.circle_pad"),
@@ -3043,7 +3338,7 @@ void DrawMapControlsView(const PortBottomLayout &layout)
 
     const bool legendOn = FrontEndMenuManager.m_PrefsShowLegend != 0;
     for (int i = 0; i < 5; i++) {
-        const int rowY = 68 + i * 25;
+        const int rowY = rowStartY + i * rowStepY;
         DrawMapControlKeyBadge(22, rowY, 86, 18, keys[i]);
         const int maxDescW = (i == 3) ? 140 : 182;
         PrintAsciiFit(116.0f, (float)(rowY + 3), 0.30f, 0.58f, FO_FONT_STYLE_STANDARD, FO_LEFT, true, 0,
@@ -3063,10 +3358,15 @@ void DrawMapControlsView(const PortBottomLayout &layout)
     const CRGBA wpEdge = hasWaypoint ? COL_KB_OK_EDGE : COL_TRACK_DIVIDER;
     const CRGBA wpAccent = hasWaypoint ? COL_KB_OK_EDGE : COL_MENU_STEEL;
     const CRGBA wpTxt = hasWaypoint ? COL_KB_OK_TXT : COL_TEXT_MUTED;
-    DrawBorderedRect(10, 200, 310, 232, wpBg, wpEdge);
-    DrawSolidRect(10, 200, 13, 232, wpAccent);
-    PrintAsciiFit(22.0f, 209.0f, 0.29f, 0.56f, FO_FONT_STYLE_STANDARD, FO_LEFT, true, 0, wpTxt,
+    DrawBorderedRect(10, wpY0, 310, wpY1, wpBg, wpEdge);
+    DrawSolidRect(10, wpY0, 13, wpY1, wpAccent);
+    PrintAsciiFit(22.0f, (float)wpTextY, 0.29f, 0.56f, FO_FONT_STYLE_STANDARD, FO_LEFT, true, 0, wpTxt,
                   PortLocGet(hasWaypoint ? "map.status.waypoint_set" : "map.status.waypoint_none"), 276.0f);
+
+    if (showTouchZoom) {
+        DrawOldLayoutButton(pausePage, PORT_OLD_LAYOUT_ZL, 2, "ZL", PortLocGet("old.act.zoom_in"), "", "", true);
+        DrawOldLayoutButton(pausePage, PORT_OLD_LAYOUT_ZR, 2, "ZR", PortLocGet("old.act.zoom_out"), "", "", true);
+    }
 }
 
 // Draw a raised, chamfered keycap with top highlight and lower extrusion.
@@ -3491,6 +3791,8 @@ void PortBottomUiInit()
 void PortBottomUiSyncState(bool uiReady, bool inMenu, bool inGameplayScene, int screenMode, int topHudMode)
 {
     EnsureInitialized();
+    if (g_uiState.inMenu != inMenu)
+        PortBottomTouchCancel(g_uiState);
     PortBottomStateSetScreenMode(g_uiState, screenMode);
     PortBottomStateSetTopHudMode(g_uiState, topHudMode);
     g_uiState.gameplayStarted = uiReady;
@@ -3503,8 +3805,9 @@ void PortBottomUiSyncState(bool uiReady, bool inMenu, bool inGameplayScene, int 
 void PortBottomUiOnMenuTransition(bool menuOpen)
 {
     EnsureInitialized();
+    PortBottomTouchCancel(g_uiState);
     if (menuOpen) {
-        PortBottomTouchCancel(g_uiState);
+        ResetOldLayoutLatch();
         ResetRetryPromptTouch();
         PortMissionRetryOnPauseMenuOpened();
     }
@@ -3609,6 +3912,7 @@ void PortBottomUiResetForMenu()
     g_uiState.mapRange = PORT_BOTTOM_MAP_DEFAULT_RANGE;
     g_lastRenderedView = PORT_BOTTOM_VIEW_NONE;
     ResetRetryPromptTouch();
+    ResetOldLayoutLatch();
     PortBottomTouchCancel(g_uiState);
     PortBottomThrottleReset(g_bottomThrottle);
 }
@@ -3778,6 +4082,7 @@ void PortBottomUiTouchCancel()
     if (PortCheatsIsScreenActive())
         PortCheatsHandleTouchCancel();
     ResetRetryPromptTouch();
+    ResetOldLayoutLatch();
     PortPoolTouchCancel(PortPoolUiState());
     PortBottomTouchCancel(g_uiState);
     PortBottomThrottleForceDirty(g_bottomThrottle);
@@ -3795,6 +4100,47 @@ void PortBottomUiMergeTouchSticks(int *ioLeftX, int *ioLeftY, int *ioRightX, int
         PortTouchStickMerge(x, y, ioLeftX, ioLeftY);
     else
         PortTouchStickMerge(x, y, ioRightX, ioRightY);
+}
+
+unsigned PortBottomUiOldLayoutInput(Port3dsInputState *input)
+{
+    EnsureInitialized();
+    const PortOldLayoutPage page = PortBottomOldLayoutPage(g_uiState);
+    if (page == PORT_OLD_LAYOUT_PAGE_NONE) {
+        ResetOldLayoutLatch();
+        return 0;
+    }
+
+    const OldLayoutUse use = page == PORT_OLD_LAYOUT_PAGE_PLAY ? GetOldLayoutUse(FindPlayerPed()) : OLD_USE_NONE;
+    const bool backDisabled = page == PORT_OLD_LAYOUT_PAGE_PLAY && (use == OLD_USE_NONE || use == OLD_USE_TARGET);
+    PortOldLayoutControl touched = PortBottomActiveOldControl(g_uiState);
+    if (backDisabled && touched == PORT_OLD_LAYOUT_BACK)
+        touched = PORT_OLD_LAYOUT_NONE;
+    const bool keepsLooks = page == PORT_OLD_LAYOUT_PAGE_PLAY && use == OLD_USE_LOOK &&
+                            IsOldLayoutLook(touched != PORT_OLD_LAYOUT_NONE ? touched : g_oldLayoutActing);
+    g_oldLayoutActing = PortOldLayoutStep(&g_oldLayoutLatch, touched, (unsigned)osGetTime(), keepsLooks);
+    if (backDisabled && g_oldLayoutActing == PORT_OLD_LAYOUT_BACK) {
+        g_oldLayoutLatch.latched = PORT_OLD_LAYOUT_NONE;
+        g_oldLayoutActing = PORT_OLD_LAYOUT_NONE;
+    }
+
+    // Merge virtual inputs alongside physical ZL, ZR, and C-Stick so New 3DS keeps both active.
+    if (g_oldLayoutActing == PORT_OLD_LAYOUT_STICK) {
+        int stickX = 0;
+        int stickY = 0;
+        PortOldLayoutStickAxes(g_uiState.startX, g_uiState.startY, g_uiState.lastX, g_uiState.lastY, &stickX, &stickY);
+        PortTouchStickMerge(stickX, stickY, &input->cStickX, &input->cStickY);
+    } else if (g_oldLayoutActing == PORT_OLD_LAYOUT_ZL) {
+        input->buttons |= PORT3DS_BUTTON_ZL;
+    } else if (g_oldLayoutActing == PORT_OLD_LAYOUT_ZR) {
+        input->buttons |= PORT3DS_BUTTON_ZR;
+    }
+    if (g_oldLayoutActing != PORT_OLD_LAYOUT_BACK)
+        return 0;
+    // On foot the game looks behind with its own action; jetpacks hover on both side looks.
+    if (PortControlSet() == PORT3DS_SET_ON_FOOT && use != OLD_USE_STRAFE)
+        return 1u << PORT3DS_FUNCTION_LOOK_BEHIND;
+    return Port3dsFunctionParts(PORT3DS_FUNCTION_LOOK_BACK);
 }
 
 void PortBottomUiRender()
@@ -3894,6 +4240,8 @@ void PortBottomUiRender()
         DrawExpandedMapView(layout, ped);
     } else if (view == PORT_BOTTOM_VIEW_TOUCH_STICKS && ped) {
         DrawTouchSticksView(layout, ped);
+    } else if (view == PORT_BOTTOM_VIEW_OLD_3DS && ped) {
+        DrawOldLayoutView(layout, ped);
     } else if (view == PORT_BOTTOM_VIEW_POOL) {
         DrawPoolView();
     } else if (view != PORT_BOTTOM_VIEW_NONE) {

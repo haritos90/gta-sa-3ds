@@ -329,13 +329,13 @@ int SettingsChild(const char *mode)
         ok = PortSettingsGetInt("GTA:San Andreas", "CStickSensitivity", &cstickSens) && ok;
         ok = PortSettingsGetInt("GTA:San Andreas", "CStickDeadzone", &cstickDeadzone) && ok;
         ok = PortSettingsGetInt("GTA:San Andreas", "StickCurve", &stickCurve) && ok;
-        ok = PortSettingsGetInt("GTA:San Andreas", "GyroAim", &gyroAim) && ok;
+        bool gyroRead = PortSettingsGetInt("GTA:San Andreas", "GyroAim", &gyroAim);
         ok = PortSettingsGetInt("GTA:San Andreas", "GyroSensitivityPercent", &gyroSens) && ok;
-        if (!ok || cpadSens != PORT_3DS_CPAD_SENS_DEFAULT || cstickSens != PORT_3DS_CSTICK_SENS_DEFAULT ||
-            cstickDeadzone != PORT_3DS_CSTICK_DEADZONE_DEFAULT || stickCurve != PORT_3DS_STICK_CURVE_DEFAULT ||
-            gyroAim != PORT_GYRO_OFF || gyroSens != PORT_GYRO_SENS_DEFAULT) {
-            fprintf(stderr, "controls defaults failed: cpad=%d sens=%d dz=%d curve=%d gyro=%d gsens=%d\n", cpadSens,
-                    cstickSens, cstickDeadzone, stickCurve, gyroAim, gyroSens);
+        if (!ok || gyroRead || cpadSens != PORT_3DS_CPAD_SENS_DEFAULT ||
+            cstickSens != PORT_3DS_CSTICK_SENS_DEFAULT || cstickDeadzone != PORT_3DS_CSTICK_DEADZONE_DEFAULT ||
+            stickCurve != PORT_3DS_STICK_CURVE_DEFAULT || gyroSens != PORT_GYRO_SENS_DEFAULT) {
+            fprintf(stderr, "controls defaults failed: cpad=%d sens=%d dz=%d curve=%d gyroRead=%d gsens=%d\n",
+                    cpadSens, cstickSens, cstickDeadzone, stickCurve, gyroRead ? 1 : 0, gyroSens);
             return 1;
         }
         return 0;
@@ -700,13 +700,20 @@ void CheckGalleryAndControlsSettings(const char *program)
         CHECK(doc.Get("Controls", "StickCurve", &val) && val == "1");
         CHECK(doc.Get("Controls", "VehicleCamera", &val) && val == "0");
         CHECK(doc.Get("Controls", "FootCamera", &val) && val == "0");
-        CHECK(doc.Get("Controls", "GyroAim", &val) && val == "0");
+        // Model-dependent defaults remain absent until the user chooses a value.
+        CHECK(!doc.Has("Controls", "GyroAim"));
         CHECK(doc.Get("Controls", "GyroSensitivityPercent", &val) && val == "50");
         CHECK(doc.Get("Controls", "GyroLockBreak", &val) && val == "2");
         // No bias is written until one has been learned.
         CHECK(!doc.Has("Controls", "GyroBias"));
         CHECK(!doc.Has("Controls", "ControlMap"));
     }
+
+    // Explicit GyroAim value is preserved when defaults are filled and saved.
+    const char explicitGyroIni[] = "[Controls]\nGyroAim=2\n";
+    CHECK(WriteWholeFile(target, explicitGyroIni, sizeof(explicitGyroIni) - 1));
+    CHECK(RunChild(program, "--settings-start"));
+    CHECK(RunChild(program, "--settings-choice=GyroAim=2"));
 
     // Verify round-trip write and reload across processes.
     CHECK(RunChild(program, "--settings-controls-write"));
@@ -860,10 +867,10 @@ void CheckPortSettingsAndComments(const char *program)
     CHECK(!doc.Has("Game", "DiscordPresence"));
 
     static const char *const portDefaults[][2] = {
-        {"Lighting", "0"},       {"Bloom", "1"},           {"Shadows", "1"},       {"RealTimeShadow", "1"},
-        {"StencilShadows", "0"}, {"FragLighting", "1"},    {"MatFxEnv", "1"},      {"HqTextures", "0"},
-        {"GpuSkinning", "1"},    {"Stereo3D", "0"},        {"Top2DMode", "0"},     {"TopHud", "0"},
-        {"BottomScreen", "0"},   {"BottomBrightness", "16"}, {"FpsCounter", "0"},  {"BannerPreset", "0"},
+        {"Lighting", "0"},       {"Bloom", "1"},          {"Shadows", "1"},          {"RealTimeShadow", "1"},
+        {"StencilShadows", "0"}, {"FragLighting", "1"},   {"MatFxEnv", "1"},         {"HqTextures", "0"},
+        {"GpuSkinning", "1"},    {"Stereo3D", "0"},       {"Top2DMode", "0"},        {"TopHud", "0"},
+        {"BottomBrightness", "16"}, {"FpsCounter", "0"},  {"BannerPreset", "0"},     {"UpdateChannel", "0"},
     };
     for (size_t i = 0; i < sizeof(portDefaults) / sizeof(portDefaults[0]); i++) {
         const char *section = NULL;
@@ -874,6 +881,16 @@ void CheckPortSettingsAndComments(const char *program)
         CHECK(key != NULL && strcmp(key, portDefaults[i][0]) == 0 && !inverted);
         std::string val;
         CHECK(doc.Get("Port", portDefaults[i][0], &val) && val == portDefaults[i][1]);
+    }
+    // BottomScreen resolves per console model at runtime, so first save leaves it absent.
+    {
+        const char *section = NULL;
+        const char *key = NULL;
+        bool inverted = true;
+        UserSettingsNamedKey("BottomScreen", &section, &key, &inverted);
+        CHECK(section != NULL && strcmp(section, "Port") == 0);
+        CHECK(key != NULL && strcmp(key, "BottomScreen") == 0 && !inverted);
+        CHECK(!doc.Has("Port", "BottomScreen"));
     }
 
     // Verify every written key whose comment names a default states the exact same value.
@@ -917,6 +934,7 @@ void CheckPortSettingsAndComments(const char *program)
         {"StencilShadows", "1"}, {"FragLighting", "0"},    {"MatFxEnv", "0"},      {"HqTextures", "1"},
         {"GpuSkinning", "0"},    {"Stereo3D", "1"},        {"Top2DMode", "2"},     {"TopHud", "2"},
         {"BottomScreen", "4"},   {"BottomBrightness", "9"}, {"FpsCounter", "1"},  {"BannerPreset", "3"},
+        {"UpdateChannel", "1"},
     };
     std::string oldIni = "[Port]\n";
     for (size_t i = 0; i < sizeof(existingPort) / sizeof(existingPort[0]); i++)
@@ -943,7 +961,8 @@ void CheckPortSettingsAndComments(const char *program)
 
     // Clamping and range checks match frontend_3ds.cpp validation rules.
     const char rangeIni[] =
-        "[Port]\nBottomBrightness=99\nBottomScreen=9\nTopHud=5\nTop2DMode=7\nLighting=3\nBannerPreset=9\n";
+        "[Port]\nBottomBrightness=99\nBottomScreen=9\nTopHud=5\nTop2DMode=7\nLighting=3\nBannerPreset=9\n"
+        "UpdateChannel=9\n";
     CHECK(WriteWholeFile(target, rangeIni, sizeof(rangeIni) - 1));
     CHECK(RunChild(program, "--settings-choice=BottomBrightness=16"));
     CHECK(RunChild(program, "--settings-choice=BottomScreen=none"));
@@ -951,10 +970,22 @@ void CheckPortSettingsAndComments(const char *program)
     CHECK(RunChild(program, "--settings-choice=Top2DMode=none"));
     CHECK(RunChild(program, "--settings-choice=Lighting=none"));
     CHECK(RunChild(program, "--settings-choice=BannerPreset=none"));
+    CHECK(RunChild(program, "--settings-choice=UpdateChannel=none"));
+
+    const char old3dsBottomIni[] = "[Port]\nBottomScreen=5\n";
+    CHECK(WriteWholeFile(target, old3dsBottomIni, sizeof(old3dsBottomIni) - 1));
+    CHECK(RunChild(program, "--settings-choice=BottomScreen=5"));
+    const char outOfRangeBottomIni[] = "[Port]\nBottomScreen=6\n";
+    CHECK(WriteWholeFile(target, outOfRangeBottomIni, sizeof(outOfRangeBottomIni) - 1));
+    CHECK(RunChild(program, "--settings-choice=BottomScreen=none"));
 
     const char lowBrightIni[] = "[Port]\nBottomBrightness=-5\n";
     CHECK(WriteWholeFile(target, lowBrightIni, sizeof(lowBrightIni) - 1));
     CHECK(RunChild(program, "--settings-choice=BottomBrightness=0"));
+
+    const char lowUpdateIni[] = "[Port]\nUpdateChannel=-1\n";
+    CHECK(WriteWholeFile(target, lowUpdateIni, sizeof(lowUpdateIni) - 1));
+    CHECK(RunChild(program, "--settings-choice=UpdateChannel=none"));
 
     unlink(target.c_str());
 }

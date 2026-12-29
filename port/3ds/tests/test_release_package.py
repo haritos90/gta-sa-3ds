@@ -58,6 +58,19 @@ def make_elf32(payload, symbol_names=()):
     return bytes(header) + payload + strtab + bytes(symtab) + sh_null + sh_str + sh_sym
 
 
+def make_stripped_elf32(payload, with_sections=True):
+    header = bytearray(52)
+    header[0:6] = b"\x7fELF\x01\x01"
+    if not with_sections:
+        return bytes(header) + payload
+    sh_off = 52 + len(payload)
+    struct.pack_into("<I", header, 32, sh_off)
+    struct.pack_into("<HH", header, 46, 40, 2)
+    sh_null = struct.pack("<10I", *([0] * 10))
+    sh_prog = struct.pack("<10I", 0, 1, 0, 0, 52, len(payload), 0, 0, 1, 0)
+    return bytes(header) + payload + sh_null + sh_prog
+
+
 def make_release(version="v1.2.3", commit=COMMIT, draft=True, names=None, number=7):
     names = release_package.release_asset_names(version) + ["SHA256SUMS"] if names is None else names
     return {"id": number, "tag_name": version, "draft": draft, "target_commitish": commit,
@@ -65,12 +78,10 @@ def make_release(version="v1.2.3", commit=COMMIT, draft=True, names=None, number
 
 
 def sample_notices():
-    mbedtls = Path(tempfile.gettempdir()) / "gtasa-test-mbedtls-license.txt"
-    mbedtls.write_text("Mbed TLS test license text\n", encoding="utf-8")
-    try:
+    with tempfile.TemporaryDirectory(prefix="gtasa-test-mbedtls-") as tmpdir:
+        mbedtls = Path(tmpdir) / "LICENSE"
+        mbedtls.write_text("Mbed TLS test license text\n", encoding="utf-8")
         return release_package.build_notices(ROOT, mbedtls).encode("utf-8")
-    finally:
-        mbedtls.unlink(missing_ok=True)
 
 
 class ReleasePackageTests(unittest.TestCase):
@@ -267,6 +278,18 @@ class ReleasePackageTests(unittest.TestCase):
         elf_path.write_bytes(make_elf32(payload, symbol_names=("_Z19PortTestHarnessInitv",)))
         self.write_sums({name: (self.package / name).read_bytes() for name in release_package.release_asset_names("v1.2.3")})
         self.assertIn("forbidden test symbol", self.refused(*arguments))
+
+        # Stripped ELFs without symbol tables fall back to raw-byte marker scanning.
+        for with_sections in (True, False):
+            stripped_tainted = make_stripped_elf32(payload, with_sections=with_sections)
+            self.assertIsNone(release_package.elf32_symbol_names(stripped_tainted))
+            elf_path.write_bytes(stripped_tainted)
+            self.write_sums({name: (self.package / name).read_bytes() for name in release_package.release_asset_names("v1.2.3")})
+            self.assertIn("forbidden test symbol", self.refused(*arguments))
+            clean_payload = b"1.2.3\0" + COMMIT[:9].encode() + b"\0" + release_package.PRODUCTION_CONFIG.encode() + b"\0"
+            elf_path.write_bytes(make_stripped_elf32(clean_payload, with_sections=with_sections))
+            self.write_sums({name: (self.package / name).read_bytes() for name in release_package.release_asset_names("v1.2.3")})
+            self.assertEqual(self.run_tool(*arguments)[0], 0)
 
     def test_notices_command_builds_deterministic_complete_file(self):
         mbedtls = Path(self.releases).with_name("mbedtls-LICENSE")

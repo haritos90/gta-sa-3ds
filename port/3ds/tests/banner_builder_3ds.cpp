@@ -603,6 +603,7 @@ void TestBannerStatePersistenceAndPromptGating(const std::string &workDir)
     PortBannerState saved;
     std::memset(&saved, 0, sizeof(saved));
     saved.prompted = true;
+    saved.wantedPreset = PORT_BANNER_PRESET_GROVE_STREET;
     saved.appliedPreset = PORT_BANNER_PRESET_GROVE_STREET;
     std::snprintf(saved.appliedVersion, sizeof(saved.appliedVersion), "0.3.2");
     saved.appliedHash = 0x1234ABCDu;
@@ -611,6 +612,8 @@ void TestBannerStatePersistenceAndPromptGating(const std::string &workDir)
     PortBannerState loaded;
     CHECK(PortBannerLoadState(userDir.c_str(), &loaded));
     CHECK(loaded.prompted);
+    CHECK(!loaded.declined);
+    CHECK(loaded.wantedPreset == PORT_BANNER_PRESET_GROVE_STREET);
     CHECK(loaded.appliedPreset == PORT_BANNER_PRESET_GROVE_STREET);
     CHECK(std::strcmp(loaded.appliedVersion, "0.3.2") == 0);
     CHECK(loaded.appliedHash == 0x1234ABCDu);
@@ -625,9 +628,193 @@ void TestBannerStatePersistenceAndPromptGating(const std::string &workDir)
 
     PortBannerState recovered;
     CHECK(PortBannerLoadState(userDir.c_str(), &recovered));
-    CHECK(recovered.prompted && recovered.appliedPreset == PORT_BANNER_PRESET_GROVE_STREET);
+    CHECK(recovered.prompted && !recovered.declined);
+    CHECK(recovered.wantedPreset == PORT_BANNER_PRESET_GROVE_STREET);
+    CHECK(recovered.appliedPreset == PORT_BANNER_PRESET_GROVE_STREET);
     CHECK(recovered.appliedHash == 0x1234ABCDu);
     CHECK(access(tmpPath.c_str(), F_OK) != 0);
+}
+
+void WriteMinimalRequiredAssets(const std::string &gameDir, uint32_t imgEntries = 1u)
+{
+    mkdir(gameDir.c_str(), 0755);
+    mkdir((gameDir + "/models").c_str(), 0755);
+    mkdir((gameDir + "/models/txd").c_str(), 0755);
+    uint8_t imgHdr[8] = {'V', 'E', 'R', '2',
+                         static_cast<uint8_t>(imgEntries & 0xFFu),
+                         static_cast<uint8_t>((imgEntries >> 8) & 0xFFu),
+                         static_cast<uint8_t>((imgEntries >> 16) & 0xFFu),
+                         static_cast<uint8_t>((imgEntries >> 24) & 0xFFu)};
+    uint8_t txdHdr[12] = {0x16u, 0x00u, 0x00u, 0x00u,
+                          0x04u, 0x00u, 0x00u, 0x00u,
+                          0xFFu, 0xFFu, 0x03u, 0x18u};
+    CHECK(WriteFileAll(gameDir + "/models/gta3.img", imgHdr, sizeof(imgHdr)));
+    CHECK(WriteFileAll(gameDir + "/models/txd/LOADSCS.txd", txdHdr, sizeof(txdHdr)));
+    CHECK(WriteFileAll(gameDir + "/models/player.img", imgHdr, sizeof(imgHdr)));
+}
+
+void TestEvaluateLaunchMatrix(const std::string &workDir)
+{
+    const std::string emptyGame = workDir + "/empty_game";
+    const std::string readyGame = workDir + "/ready_game";
+    mkdir(emptyGame.c_str(), 0755);
+    WriteMinimalRequiredAssets(readyGame);
+    const uint32_t readySig = PortBannerComputeAssetsSignature(readyGame.c_str());
+    CHECK(readySig != 0u);
+
+    // Fresh install with missing assets defers silently without declining.
+    const std::string freshUser = workDir + "/user_fresh";
+    mkdir(freshUser.c_str(), 0755);
+    const std::string freshState = freshUser + "/banner-state.ini";
+    CHECK(PortBannerEvaluateLaunch(false, false, readyGame.c_str(), freshUser.c_str(), 0, "0.3.2") ==
+          PORT_BANNER_LAUNCH_NONE);
+    CHECK(PortBannerEvaluateLaunch(true, true, readyGame.c_str(), freshUser.c_str(), 0, "0.3.2") ==
+          PORT_BANNER_LAUNCH_NONE);
+    CHECK(PortBannerEvaluateLaunch(true, false, emptyGame.c_str(), freshUser.c_str(), 0, "0.3.2") ==
+          PORT_BANNER_LAUNCH_NONE);
+    CHECK(access(freshState.c_str(), F_OK) != 0);
+    CHECK(PortBannerEvaluateLaunch(true, false, readyGame.c_str(), freshUser.c_str(), 0, "0.3.2") ==
+          PORT_BANNER_LAUNCH_PROMPT);
+
+    // Saved custom preference without state file resumes once assets exist.
+    CHECK(PortBannerEvaluateLaunch(true, false, emptyGame.c_str(), freshUser.c_str(), 1, "0.3.2") ==
+          PORT_BANNER_LAUNCH_NONE);
+    CHECK(PortBannerEvaluateLaunch(true, false, readyGame.c_str(), freshUser.c_str(), 1, "0.3.2") ==
+          PORT_BANNER_LAUNCH_RESUME);
+
+    // Explicit decline suppresses prompt and resume even with stale savedPreset/wantedPreset.
+    const std::string declinedUser = workDir + "/user_declined";
+    mkdir(declinedUser.c_str(), 0755);
+    PortBannerState declined;
+    std::memset(&declined, 0, sizeof(declined));
+    declined.prompted = true;
+    declined.declined = true;
+    declined.wantedPreset = PORT_BANNER_PRESET_GROVE_STREET;
+    declined.appliedPreset = PORT_BANNER_PRESET_DEFAULT;
+    CHECK(PortBannerSaveState(declinedUser.c_str(), declined));
+    CHECK(!PortBannerShouldPromptFirstLaunch(true, false, declinedUser.c_str(), 0));
+    CHECK(PortBannerEvaluateLaunch(true, false, readyGame.c_str(), declinedUser.c_str(), 0, "0.3.2") ==
+          PORT_BANNER_LAUNCH_NONE);
+    CHECK(PortBannerEvaluateLaunch(true, false, readyGame.c_str(), declinedUser.c_str(), 1, "0.3.2") ==
+          PORT_BANNER_LAUNCH_NONE);
+    CHECK(PortBannerEvaluateLaunch(true, false, readyGame.c_str(), declinedUser.c_str(), 0, "0.4.0") ==
+          PORT_BANNER_LAUNCH_NONE);
+
+    // Interrupted build (no failedAssetSig) defers while assets are missing, then auto-resumes.
+    const std::string pendingUser = workDir + "/user_pending";
+    mkdir(pendingUser.c_str(), 0755);
+    PortBannerState pending;
+    std::memset(&pending, 0, sizeof(pending));
+    pending.prompted = false;
+    pending.declined = false;
+    pending.wantedPreset = PORT_BANNER_PRESET_GROVE_STREET;
+    pending.appliedPreset = PORT_BANNER_PRESET_DEFAULT;
+    pending.failedAssetSig = 0u;
+    CHECK(PortBannerSaveState(pendingUser.c_str(), pending));
+    CHECK(PortBannerEvaluateLaunch(true, false, emptyGame.c_str(), pendingUser.c_str(), 0, "0.3.2") ==
+          PORT_BANNER_LAUNCH_NONE);
+    CHECK(PortBannerEvaluateLaunch(true, false, readyGame.c_str(), pendingUser.c_str(), 0, "0.3.2") ==
+          PORT_BANNER_LAUNCH_RESUME);
+
+    // Failed build skips retrying the exact same version and asset signature, then resumes on change.
+    const std::string failedUser = workDir + "/user_failed";
+    mkdir(failedUser.c_str(), 0755);
+    PortBannerState failed;
+    std::memset(&failed, 0, sizeof(failed));
+    failed.prompted = false;
+    failed.declined = false;
+    failed.wantedPreset = PORT_BANNER_PRESET_GROVE_STREET;
+    failed.appliedPreset = PORT_BANNER_PRESET_GROVE_STREET;
+    std::snprintf(failed.appliedVersion, sizeof(failed.appliedVersion), "0.3.1");
+    failed.appliedHash = 0x11223344u;
+    std::snprintf(failed.failedVersion, sizeof(failed.failedVersion), "0.3.2");
+    failed.failedAssetSig = readySig;
+    CHECK(PortBannerSaveState(failedUser.c_str(), failed));
+    PortBannerState failedLoaded;
+    CHECK(PortBannerLoadState(failedUser.c_str(), &failedLoaded));
+    CHECK(failedLoaded.appliedPreset == PORT_BANNER_PRESET_GROVE_STREET);
+    CHECK(std::strcmp(failedLoaded.appliedVersion, "0.3.1") == 0);
+    CHECK(failedLoaded.appliedHash == 0x11223344u);
+    CHECK(std::strcmp(failedLoaded.failedVersion, "0.3.2") == 0);
+    CHECK(failedLoaded.failedAssetSig == readySig);
+    CHECK(PortBannerEvaluateLaunch(true, false, readyGame.c_str(), failedUser.c_str(), 1, "0.3.2") ==
+          PORT_BANNER_LAUNCH_NONE);
+    CHECK(PortBannerEvaluateLaunch(true, false, readyGame.c_str(), failedUser.c_str(), 1, "0.3.3") ==
+          PORT_BANNER_LAUNCH_RESUME);
+
+    // Replacing a required file changes the signature and triggers automatic retry on the same version.
+    const std::string fixedGame = workDir + "/fixed_game";
+    WriteMinimalRequiredAssets(fixedGame, 2u);
+    uint8_t padImg[24];
+    std::memset(padImg, 0, sizeof(padImg));
+    padImg[0] = 'V';
+    padImg[1] = 'E';
+    padImg[2] = 'R';
+    padImg[3] = '2';
+    padImg[4] = 2u;
+    CHECK(WriteFileAll(fixedGame + "/models/gta3.img", padImg, sizeof(padImg)));
+    const uint32_t fixedSig = PortBannerComputeAssetsSignature(fixedGame.c_str());
+    CHECK(fixedSig != 0u && fixedSig != readySig);
+    CHECK(PortBannerEvaluateLaunch(true, false, fixedGame.c_str(), failedUser.c_str(), 1, "0.3.2") ==
+          PORT_BANNER_LAUNCH_RESUME);
+
+    // Completed build skips matching version and resumes on version change or zero hash.
+    const std::string doneUser = workDir + "/user_done";
+    mkdir(doneUser.c_str(), 0755);
+    PortBannerState done;
+    std::memset(&done, 0, sizeof(done));
+    done.prompted = true;
+    done.declined = false;
+    done.wantedPreset = PORT_BANNER_PRESET_GROVE_STREET;
+    done.appliedPreset = PORT_BANNER_PRESET_GROVE_STREET;
+    std::snprintf(done.appliedVersion, sizeof(done.appliedVersion), "0.3.2");
+    done.appliedHash = 0xCAFEBABEu;
+    CHECK(PortBannerSaveState(doneUser.c_str(), done));
+    CHECK(PortBannerEvaluateLaunch(true, false, readyGame.c_str(), doneUser.c_str(), 1, "0.3.2") ==
+          PORT_BANNER_LAUNCH_NONE);
+    CHECK(PortBannerEvaluateLaunch(true, false, emptyGame.c_str(), doneUser.c_str(), 1, "0.3.3") ==
+          PORT_BANNER_LAUNCH_NONE);
+    CHECK(PortBannerEvaluateLaunch(true, false, readyGame.c_str(), doneUser.c_str(), 1, "0.3.3") ==
+          PORT_BANNER_LAUNCH_RESUME);
+    done.appliedHash = 0u;
+    CHECK(PortBannerSaveState(doneUser.c_str(), done));
+    CHECK(PortBannerEvaluateLaunch(true, false, readyGame.c_str(), doneUser.c_str(), 1, "0.3.2") ==
+          PORT_BANNER_LAUNCH_RESUME);
+
+    // Legacy state file without declined or wanted_preset infers declined and stays skipped.
+    const std::string legacyUser = workDir + "/user_legacy";
+    mkdir(legacyUser.c_str(), 0755);
+    const char *legacyIni =
+        "prompted=1\n"
+        "applied_preset=0\n"
+        "applied_version=\n"
+        "applied_hash=00000000\n";
+    CHECK(WriteFileAll(legacyUser + "/banner-state.ini", legacyIni, std::strlen(legacyIni)));
+    PortBannerState legacyLoaded;
+    CHECK(PortBannerLoadState(legacyUser.c_str(), &legacyLoaded));
+    CHECK(legacyLoaded.prompted && legacyLoaded.declined);
+    CHECK(legacyLoaded.wantedPreset == PORT_BANNER_PRESET_DEFAULT);
+    CHECK(PortBannerEvaluateLaunch(true, false, readyGame.c_str(), legacyUser.c_str(), 0, "0.3.2") ==
+          PORT_BANNER_LAUNCH_NONE);
+    CHECK(PortBannerEvaluateLaunch(true, false, readyGame.c_str(), legacyUser.c_str(), 1, "0.3.2") ==
+          PORT_BANNER_LAUNCH_NONE);
+
+    // Legacy state file with wanted_preset=1 and no declined key stays un-declined and resumes.
+    const std::string legacyWantedUser = workDir + "/user_legacy_wanted";
+    mkdir(legacyWantedUser.c_str(), 0755);
+    const char *legacyWantedIni =
+        "prompted=1\n"
+        "wanted_preset=1\n"
+        "applied_preset=0\n"
+        "applied_version=\n"
+        "applied_hash=00000000\n";
+    CHECK(WriteFileAll(legacyWantedUser + "/banner-state.ini", legacyWantedIni, std::strlen(legacyWantedIni)));
+    PortBannerState legacyWantedLoaded;
+    CHECK(PortBannerLoadState(legacyWantedUser.c_str(), &legacyWantedLoaded));
+    CHECK(legacyWantedLoaded.prompted && !legacyWantedLoaded.declined);
+    CHECK(legacyWantedLoaded.wantedPreset == PORT_BANNER_PRESET_GROVE_STREET);
+    CHECK(PortBannerEvaluateLaunch(true, false, readyGame.c_str(), legacyWantedUser.c_str(), 0, "0.3.2") ==
+          PORT_BANNER_LAUNCH_RESUME);
 }
 
 void TestUpdaterDecisionLogic()
@@ -811,6 +998,7 @@ int main()
     const std::string workDir(dir);
 
     TestBannerStatePersistenceAndPromptGating(workDir);
+    TestEvaluateLaunchMatrix(workDir);
     TestUpdaterDecisionLogic();
     TestNeutralPlaquePayload();
     TestEndToEndBuildAndSixLevelSha256Patch(workDir);

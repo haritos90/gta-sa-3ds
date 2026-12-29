@@ -32,6 +32,10 @@ void PortBottomUiTouchUp(int x, int y);
 void PortBottomUiTouchCancel();
 // Merge the held on-screen stick into raw Circle Pad and C-Stick axes.
 void PortBottomUiMergeTouchSticks(int *ioLeftX, int *ioLeftY, int *ioRightX, int *ioRightY);
+struct Port3dsInputState;
+// Merge active Old 3DS touch controls into input buttons and C-Stick axes.
+// Returns extra control-map function bits to run alongside mapped physical buttons.
+unsigned PortBottomUiOldLayoutInput(Port3dsInputState *input);
 
 void PortBottomUiRender();
 

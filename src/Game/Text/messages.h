@@ -78,18 +78,24 @@ static inline size_t PortMsgUtf8SeqLen(unsigned char lead) {
 static inline size_t PortMsgClampUtf8(const char *buf, size_t len) {
   if (len == 0)
     return 0;
-  size_t back = len - 1;
-  while (back > 0 && ((unsigned char)buf[back] & 0xC0u) == 0x80u)
-    back--;
-  const unsigned char lead = (unsigned char)buf[back];
-  const size_t seqLen = PortMsgUtf8SeqLen(lead);
-  if (seqLen == 0 || back + seqLen > len)
-    return back;
-  for (size_t k = 1; k < seqLen; k++) {
-    if (((unsigned char)buf[back + k] & 0xC0u) != 0x80u)
-      return back;
+  // Only strip trailing continuation bytes when an incomplete multi-byte UTF-8
+  // lead precedes them.
+  size_t trail = 0;
+  while (trail < len && trail < 4 &&
+         ((unsigned char)buf[len - 1 - trail] & 0xC0u) == 0x80u)
+    trail++;
+  if (trail == 0) {
+    const unsigned char last = (unsigned char)buf[len - 1];
+    return PortMsgUtf8SeqLen(last) >= 2 ? len - 1 : len;
   }
-  return back + seqLen;
+  if (trail == len || trail >= 4)
+    return len;
+  const size_t leadPos = len - 1 - trail;
+  const unsigned char lead = (unsigned char)buf[leadPos];
+  const size_t seqLen = PortMsgUtf8SeqLen(lead);
+  if (seqLen >= 2 && leadPos + seqLen > len)
+    return leadPos;
+  return len;
 }
 
 static inline size_t PortMsgClampOpenTilde(const char *buf, size_t len,

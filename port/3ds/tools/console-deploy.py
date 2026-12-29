@@ -2369,7 +2369,7 @@ def count_steps(data):
     return steps
 
 
-def read_script(path):
+def read_script(path, *, require_exit=False):
     # (bytes, steps) of a script within the game's limits
     try:
         data = Path(path).read_bytes()
@@ -2379,25 +2379,18 @@ def read_script(path):
         raise ConfigError(f"the script has {len(data):,} bytes; the game reads at most {SCRIPT_MAX_BYTES:,}")
     if b"\0" in data:
         raise ConfigError("the script holds a zero byte; the game reads only up to it")
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError as error:
+        raise ConfigError(f"script file {path}: invalid UTF-8: {error}") from None
     steps = 0
-    low, high = SCRIPT_FIELDS
     for number, line in enumerate(data.split(b"\n"), 1):
         if len(line) > SCRIPT_MAX_LINE:
             raise ConfigError(f"script line {number} has {len(line)} bytes; the game reads at most {SCRIPT_MAX_LINE}")
         fields = [field for field in re.split(rb"[ \t\r]+", line.split(b"#", 1)[0]) if field]
         if not fields:
             continue
-        if len(fields) >= 3 and fields[1].lower() == b"cue":
-            text = line.split(b"#", 1)[0].split(None, 3)[3:]
-            if len(fields[2]) > SCRIPT_MAX_CUE_WORD or text and len(text[0].rstrip()) > SCRIPT_MAX_CUE_TEXT:
-                raise ConfigError(f"script line {number} has a cue that is too long; the game reads a word of at most "
-                                  f"{SCRIPT_MAX_CUE_WORD} characters and a text of at most {SCRIPT_MAX_CUE_TEXT}")
-            steps += 1
-            continue
-        if not low <= len(fields) <= high or (len(fields) > 6 and fields[1].lower() not in (b"burn", b"damage", b"drive", b"enex", b"localight", b"sweepz", b"campath", b"camorbit")):
-            raise ConfigError(f"script line {number} has {len(fields)} fields; ordinary steps take 2 to 6, "
-                              "burn, damage, drive, enex, localight, sweepz, campath and camorbit take 7")
-        if fields[1].lower() == b"fsprobe":
+        if len(fields) >= 2 and fields[1].lower() == b"fsprobe":
             if len(fields) == 2:
                 raise ConfigError(f"script line {number} has bare 'fsprobe': old binaries run its unsafe 128-open "
                                   "probe; console scripts need an explicit count from 1 to 128")
@@ -2413,21 +2406,19 @@ def read_script(path):
             argument = fields[3].decode("utf-8", "replace")
             raise ConfigError(f"script line {number} has 'vpath vram {argument}': the title maps VRAM read-only and "
                               "the step faults on the console")
-        label = None
-        if len(fields) >= 3 and fields[1].lower() == b"snap" and fields[2] != b"-":
-            label = fields[2]
-        elif len(fields) == 6 and fields[1].lower() == b"sweep":
-            label = fields[5]
-        elif len(fields) >= 6 and fields[1].lower() == b"drive":
-            label = fields[5]
-        elif len(fields) == 7 and fields[1].lower() == b"sweepz":
-            label = fields[6]
-        if label is not None and len(label) > SCRIPT_MAX_LABEL:
-            raise ConfigError(f"script line {number} has label {label.decode('utf-8', 'replace')!r} with {len(label)} "
-                              f"characters; the game reads at most {SCRIPT_MAX_LABEL}")
         steps += 1
     if steps > SCRIPT_MAX_STEPS:
         raise ConfigError(f"the script has {steps} steps; the game reads at most {SCRIPT_MAX_STEPS}")
+    validator = load_input_script_validator()
+    errors = validator.validate_script_text(
+        text,
+        require_exit=require_exit,
+        max_text=SCRIPT_MAX_BYTES,
+        max_steps=SCRIPT_MAX_STEPS,
+        max_line=SCRIPT_MAX_LINE,
+    )
+    if errors:
+        raise ConfigError(f"script {errors[0]}")
     return data, steps
 
 
@@ -2563,6 +2554,8 @@ def command_script(options, environ):
     files = []
     if place:
         data, steps = read_script(options.file)
+        if not load_input_script_validator().script_has_terminal_exit(data.decode("utf-8")):
+            say("warning: script has no terminal exit command (quit or closegame)")
         if options.draw_distance is not None:
             files.append(("draw-distance", switch_data("draw-distance", [options.draw_distance])))
         # marker last: armed only when both exist
@@ -2978,6 +2971,8 @@ BUILD_LINE = re.compile(rb"^\[\d+\] build: (\S+) (\S+)", re.M)
 STATE_VERSION = 1
 SUMMARY_TOOL = "session-summary.py"
 CRASH_DUMP_TOOL = "crash-dump.py"
+INPUT_SCRIPT_VALIDATOR_TOOL = "input_script_validate.py"
+_INPUT_SCRIPT_VALIDATOR = None
 SUMMARY_WINDOWS = 24
 
 
@@ -3024,7 +3019,7 @@ def session_script(data, keep_open):
         fields = [field for field in re.split(rb"[ \t\r]+", line.split(b"#", 1)[0]) if field]
         if not fields:
             continue
-        if fields[1].lower() == b"quit":
+        if fields[1].lower() in (b"quit", b"closegame"):
             return data, None
         last = int(fields[0])
     when = last + 2000
@@ -3051,6 +3046,16 @@ def session_files(options):
         if quit_time is not None:
             steps += 1
             say(f"script: quit step appended at {quit_time} ms")
+        allow_no_quit = bool(getattr(options, "allow_no_quit", False))
+        errors = load_input_script_validator().validate_script_text(
+            data.decode("utf-8"),
+            require_exit=not allow_no_quit,
+            max_text=SCRIPT_MAX_BYTES,
+            max_steps=SCRIPT_MAX_STEPS,
+            max_line=SCRIPT_MAX_LINE,
+        )
+        if errors:
+            raise ConfigError(f"script {errors[0]}")
         chosen[SCRIPT_SWITCH] = data
         chosen.setdefault(SCRIPT_MARKER, b"")
     # marker last: armed only when the script is there
@@ -3127,6 +3132,42 @@ def load_crash_dump_tool():
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+
+def load_input_script_validator():
+    global _INPUT_SCRIPT_VALIDATOR
+    if _INPUT_SCRIPT_VALIDATOR is not None:
+        return _INPUT_SCRIPT_VALIDATOR
+    path = Path(__file__).resolve().with_name(INPUT_SCRIPT_VALIDATOR_TOOL)
+    spec = importlib.util.spec_from_file_location("input_script_validate", path)
+    if spec is None or not path.is_file():
+        raise ConfigError(f"{path} is missing: scripts cannot be validated")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    _INPUT_SCRIPT_VALIDATOR = module
+    return module
+
+
+def check_loadsave_slots(console, scripts):
+    # Ensure every loadsave N finds a non-empty slot file unless an earlier entry saves it.
+    validator = load_input_script_validator()
+    needed = []
+    created_slots = set()
+    for label, data in scripts:
+        text = data.decode("utf-8")
+        slot = validator.script_loadsave_slot(text)
+        if slot is not None and slot not in created_slots:
+            needed.append((label, slot))
+        created_slots.update(validator.script_savegame_slots(text))
+    if not needed:
+        return
+    listing = {path.lower(): size for path, size in (console.tree(USER_ROOT, 1) or {}).items()}
+    for label, slot in needed:
+        remote = f"{USER_ROOT}/GTASAsf{slot}.b"
+        size = listing.get(remote.lower())
+        if size is None or size <= 0:
+            raise DeployError(f"{label} starts with 'loadsave {slot}', but {remote} is missing on the card; "
+                              "nothing was changed")
 
 
 def prepare_session(options):
@@ -3624,6 +3665,8 @@ def command_session(options, environ):
         raise DeployError(f"title {plan.title:016X} is not installed: run install first; nothing was changed")
     check_build(console, options, plan)
     check_game_files(console, options, environ)
+    session_scripts = [(f"script {options.script}", data) for name, data in plan.files if name == SCRIPT_SWITCH]
+    check_loadsave_slots(console, session_scripts)
     kept, present = classify_files(console, plan.files)
     before = log_state(console, options.algo)
     held = [f"{name} {item['size']:,} bytes" for name, item in before.items()]
@@ -3819,7 +3862,7 @@ def parse_manifest_json(text, manifest_path):
     return parsed, manifest_settings
 
 
-def read_queue_manifest(manifest_path, cli_settings_path):
+def read_queue_manifest(manifest_path, cli_settings_path, allow_no_quit=False):
     manifest_path = Path(manifest_path)
     try:
         text = manifest_path.read_text(encoding="utf-8")
@@ -3863,7 +3906,12 @@ def read_queue_manifest(manifest_path, cli_settings_path):
         seen_names.add(name)
 
         script_path = resolve_manifest_path(item["script"], manifest_dir) if item.get("script") else None
-        entry_ns = argparse.Namespace(set=item.get("set") or [], script=script_path, keep_open=bool(item.get("keep_open")))
+        entry_ns = argparse.Namespace(
+            set=item.get("set") or [],
+            script=script_path,
+            keep_open=bool(item.get("keep_open")),
+            allow_no_quit=allow_no_quit,
+        )
         files, steps = session_files(entry_ns)
 
         entry_settings = default_settings_bytes
@@ -4063,7 +4111,9 @@ def prepare_queue(options, environ):
     if options.return_title is not None or (environ.get(ENV_RETURN_TITLE) or "").strip():
         # Validate explicit return title before touching the console.
         discover_return_title(None, options, environ, title)
-    entries, blobs, managed, has_settings = read_queue_manifest(options.manifest, options.settings)
+    entries, blobs, managed, has_settings = read_queue_manifest(
+        options.manifest, options.settings, allow_no_quit=bool(getattr(options, "allow_no_quit", False))
+    )
     build = local_build(options, options.launch) if options.build is not None else None
     return QueuePlan(entries, blobs, managed, options.launch, title, build, has_settings)
 
@@ -4528,6 +4578,13 @@ def command_queue(options, environ):
         raise DeployError(f"title {plan.title:016X} is not installed: run install first; nothing was changed")
     check_build(console, options, plan)
     check_game_files(console, options, environ)
+    queue_scripts = [
+        (f"queue entry {entry.name}", data)
+        for entry in plan.entries
+        for name, data in entry.files
+        if name == SCRIPT_SWITCH
+    ]
+    check_loadsave_slots(console, queue_scripts)
 
     # Refuse to overwrite an active unfinished queue on the card.
     existing_state_remote = f"{queue_root()}/state.txt"
@@ -4691,6 +4748,8 @@ def add_session_options(session):
                               "appends quit 2000 ms after the last step when missing")
     session.add_argument("--keep-open", action="store_true",
                          help="place --script unchanged, without appending a quit step")
+    session.add_argument("--allow-no-quit", action="store_true",
+                         help="allow --keep-open scripts without quit or closegame")
     session.add_argument("--launch", action="store_true",
                          help="start the installed title through the file server; without it the 3dsx is started by "
                               "hand from the Homebrew Launcher")
@@ -4724,8 +4783,10 @@ def add_session_options(session):
 
 
 def check_session_options(parser, options):
-    if options.resume is not None and (options.set or options.script or options.launch or options.build):
-        parser.error("--resume finishes a session that was started: it takes no --set, --script, --launch or --build")
+    if options.resume is not None and (options.set or options.script or options.launch or options.build
+                                       or options.allow_no_quit):
+        parser.error("--resume finishes a session that was started: it takes no --set, --script, --launch, --build "
+                     "or --allow-no-quit")
     if options.poll <= 0 or options.return_wait <= 0 or (options.leave_wait is not None and options.leave_wait <= 0):
         parser.error("--poll, --return-wait and --leave-wait must be positive")
     if options.windows < 0:
@@ -4767,15 +4828,17 @@ def add_queue_options(queue):
                        help="resume waiting, freeze recovery, log fetch and restore from a queue state file")
     queue.add_argument("--no-continue", action="store_true",
                        help="on freeze return, collect logs and restore without relaunching remaining entries")
+    queue.add_argument("--allow-no-quit", action="store_true",
+                       help="allow keep_open manifest scripts without quit or closegame")
 
 
 def check_queue_options(parser, options):
     if options.resume is None and options.manifest is None:
         parser.error("queue requires --manifest or --resume")
     if options.resume is not None and (options.manifest or options.settings or options.return_title is not None or
-                                       options.launch or options.build):
+                                       options.launch or options.build or options.allow_no_quit):
         parser.error("--resume continues a started queue: it takes no --manifest, --settings, --return-title, "
-                     "--launch or --build")
+                     "--launch, --build or --allow-no-quit")
     if options.poll <= 0 or options.return_wait <= 0 or (options.leave_wait is not None and options.leave_wait <= 0):
         parser.error("--poll, --return-wait and --leave-wait must be positive")
     if options.windows < 0:

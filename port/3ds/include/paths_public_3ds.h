@@ -7,7 +7,7 @@ struct stat;
 bool PortStatPath(const char *path, struct stat *info);
 bool PortPersistReplace(const char *temporary, const char *target, bool writeThrough);
 void PortPersistRemoveSidecars(const char *target);
-void PortPersistRecoverUserFiles();
+bool PortPersistRecoverUserFiles();
 // True while a file is missing but the backup of its interrupted replacement is there.
 bool PortPersistOnlyBackup(const char *target);
 

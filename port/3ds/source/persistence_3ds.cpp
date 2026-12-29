@@ -166,7 +166,7 @@ void PortPersistRemoveSidecars(const char *target)
     Remove((std::string(target) + ".tmp").c_str());
 }
 
-void PortPersistRecoverUserFiles()
+bool PortPersistRecoverUserFiles()
 {
     std::string folder = PortGameUserDirectory();
     // One listing; only a .bak or .tmp needs work
@@ -179,16 +179,18 @@ void PortPersistRecoverUserFiles()
     }
     FolderNames names;
     bool listed = ListFolder(folder, &names);
+    bool allOk = listed;
     FolderNames recovered;
     for (int i = 0; i < 13; i++) {
         const std::string &base = files[i];
         if (listed && !names.count(base + ".bak") && !names.count(base + ".tmp"))
             continue;
-        PortPersistRecover((folder + "/" + base).c_str());
+        if (!PortPersistRecover((folder + "/" + base).c_str()))
+            allOk = false;
         recovered.insert(base);
     }
     if (!listed)
-        return;
+        return allOk;
     // Also recover sidecars for scrolling save slots above 8.
     for (FolderNames::const_iterator it = names.begin(); it != names.end(); ++it) {
         const std::string &entry = *it;
@@ -211,7 +213,9 @@ void PortPersistRecoverUserFiles()
         }
         if (!digits || recovered.count(base))
             continue;
-        PortPersistRecover((folder + "/" + base).c_str());
+        if (!PortPersistRecover((folder + "/" + base).c_str()))
+            allOk = false;
         recovered.insert(base);
     }
+    return allOk;
 }

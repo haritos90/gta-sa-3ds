@@ -242,6 +242,50 @@ static bool PathExists(const std::string &path) {
   return stat(path.c_str(), &st) == 0;
 }
 
+static uint32_t Fnv1aBytes(uint32_t hash, const void *data, size_t len) {
+  const uint8_t *p = reinterpret_cast<const uint8_t *>(data);
+  for (size_t i = 0; i < len; ++i) {
+    hash ^= static_cast<uint32_t>(p[i]);
+    hash *= 16777619u;
+  }
+  return hash;
+}
+
+static bool IsValidImgVer2File(const std::string &path, struct stat *outSt) {
+  struct stat st;
+  if (stat(path.c_str(), &st) != 0 || !S_ISREG(st.st_mode) || st.st_size < 8) {
+    return false;
+  }
+  FILE *fp = fopen(path.c_str(), "rb");
+  if (!fp) return false;
+  uint8_t hdr[8];
+  size_t n = fread(hdr, 1, sizeof(hdr), fp);
+  fclose(fp);
+  if (n != sizeof(hdr)) return false;
+  uint32_t count = ReadU32LE(hdr + 4);
+  if (memcmp(hdr, "VER2", 4) != 0 || count == 0u || count > 65536u) return false;
+  if (outSt) *outSt = st;
+  return true;
+}
+
+static bool IsValidLoadsTxdFile(const std::string &path, struct stat *outSt) {
+  struct stat st;
+  if (stat(path.c_str(), &st) != 0 || !S_ISREG(st.st_mode) || st.st_size < 12) {
+    return false;
+  }
+  FILE *fp = fopen(path.c_str(), "rb");
+  if (!fp) return false;
+  uint8_t hdr[12];
+  size_t n = fread(hdr, 1, sizeof(hdr), fp);
+  fclose(fp);
+  if (n != sizeof(hdr)) return false;
+  if (ReadU32LE(hdr) != kRwIdTexDictionary || ReadU32LE(hdr + 4) == 0u) {
+    return false;
+  }
+  if (outSt) *outSt = st;
+  return true;
+}
+
 static bool ResolvePathInsensitive(const char *root,
                                    const char *const *parts,
                                    size_t partCount,
@@ -279,8 +323,15 @@ static bool ResolvePathInsensitive(const char *root,
 static bool ResolveLoadsTxdPath(const char *root, std::string *outPath) {
   const char *loadA[3] = {"models", "txd", "LOADSCS.txd"};
   const char *loadB[3] = {"models", "txd", "LOADSUK.txd"};
-  if (ResolvePathInsensitive(root, loadA, 3, outPath) ||
-      ResolvePathInsensitive(root, loadB, 3, outPath)) {
+  std::string candidate;
+  if (ResolvePathInsensitive(root, loadA, 3, &candidate) &&
+      IsValidLoadsTxdFile(candidate, NULL)) {
+    *outPath = candidate;
+    return true;
+  }
+  if (ResolvePathInsensitive(root, loadB, 3, &candidate) &&
+      IsValidLoadsTxdFile(candidate, NULL)) {
+    *outPath = candidate;
     return true;
   }
   const char *txdDirParts[2] = {"models", "txd"};
@@ -289,18 +340,22 @@ static bool ResolveLoadsTxdPath(const char *root, std::string *outPath) {
   DIR *dir = opendir(txdDir.c_str());
   if (!dir) return false;
   std::string best;
+  std::string bestPath;
   struct dirent *ent = NULL;
   while ((ent = readdir(dir)) != NULL) {
     std::string name(ent->d_name);
     if (StartsWithNoCase(name, "loads") && EndsWithNoCase(name, ".txd")) {
+      std::string full = txdDir + "/" + name;
+      if (!IsValidLoadsTxdFile(full, NULL)) continue;
       if (best.empty() || ToLowerAscii(name) < ToLowerAscii(best)) {
         best = name;
+        bestPath = full;
       }
     }
   }
   closedir(dir);
   if (best.empty()) return false;
-  *outPath = txdDir + "/" + best;
+  *outPath = bestPath;
   return true;
 }
 
@@ -315,6 +370,11 @@ static bool ReadFileBounded(const std::string &path,
                             std::vector<uint8_t> *out,
                             size_t maxBytes) {
   out->clear();
+  struct stat st;
+  if (stat(path.c_str(), &st) != 0 || !S_ISREG(st.st_mode) || st.st_size < 0 ||
+      static_cast<uint64_t>(st.st_size) > maxBytes) {
+    return false;
+  }
   FILE *fp = fopen(path.c_str(), "rb");
   if (!fp) return false;
   if (fseeko(fp, 0, SEEK_END) != 0) {
@@ -1595,6 +1655,7 @@ class TxdReader {
 
   bool OpenMemory(const uint8_t *data, size_t size) {
     Close();
+    if (!data || size == 0u) return false;
     memData_ = data;
     memSize_ = size;
     RwChunk root;
@@ -1650,9 +1711,12 @@ class TxdReader {
                    uint16_t *outH,
                    std::vector<uint8_t> *outRgba,
                    bool *outUsedPs2) const {
-    if (ref.payloadSize > kMaxTexChunkBytes) return false;
+    if (ref.payloadSize == 0 || ref.payloadSize > kMaxTexChunkBytes) return false;
     if (memData_) {
-      if (ref.payloadOffset + ref.payloadSize > memSize_) return false;
+      if (ref.payloadOffset > memSize_ ||
+          ref.payloadSize > memSize_ - ref.payloadOffset) {
+        return false;
+      }
       return DecodeTextureNativeChunk(
           memData_ + ref.payloadOffset, ref.payloadSize, maxOutW, maxOutH,
           cropRef512, refCrop4, outW, outH, outRgba, outUsedPs2);
@@ -3886,7 +3950,7 @@ class DioramaBuilder {
       loadscsTxd_.OpenFile(loadPath);
     }
 
-    if (!img_.IsOpen() && !loadscsTxd_.FirstEntry()) {
+    if (!img_.IsOpen()) {
       return false;
     }
 
@@ -4032,6 +4096,10 @@ class DioramaBuilder {
       return whiteTexIdx_;
     }
     if (usedPs2) scene_->usedPs2Fallback = true;
+    if (tex.width == 0 || tex.height == 0 ||
+        tex.rgba.size() < static_cast<size_t>(tex.width) * tex.height * 4u) {
+      return whiteTexIdx_;
+    }
     if (tex.width != 512u || tex.height != 256u) {
       std::vector<uint8_t> resized;
       AreaScaleRgba(tex.rgba.data(), tex.width, tex.height, 0, 0, tex.width,
@@ -4452,7 +4520,9 @@ class DioramaBuilder {
         EnsureVertexNormals(baked.geom.positions, baked.geom.triangles,
                             &baked.geom.normals);
 
-        if (src.hasSkin && !src.invBindMats.empty() && !boneToFrame.empty()) {
+        if (src.hasSkin && !src.invBindMats.empty() && !boneToFrame.empty() &&
+            src.skinBoneIndices.size() >= src.positions.size() &&
+            src.skinBoneWeights.size() >= src.positions.size() * 4u) {
           size_t nb = src.invBindMats.size();
           std::vector<Mat4> skinMats(nb, Mat4Identity());
           for (size_t b = 0; b < nb; ++b) {
@@ -4632,6 +4702,7 @@ class DioramaBuilder {
     for (size_t i = 3u; i < atlasRgba.size(); i += 4u) atlasRgba[i] = 255u;
     LiftPedTextureBrightness(&atlasRgba);
 
+    const size_t savedTexCount = scene_->textures.size();
     int32_t cjAtlasTexIdx = whiteTexIdx_;
     if (scene_->textures.size() < PORT_BANNER_MAX_SCENE_TEXTURES) {
       PortBannerAssetTexture tex;
@@ -4663,12 +4734,15 @@ class DioramaBuilder {
     std::vector<uint8_t> vestDff;
     bool over = false;
     if (!playerImg_.ReadEntry("vest.dff", &vestDff, kMaxImgEntryBytes, &over)) {
+      scene_->textures.resize(savedTexCount);
       return false;
     }
     DffClump skelClump;
     if (!ParseDffClumpNamed(vestDff.data(), vestDff.size(), "Ripped", &skelClump)) {
+      scene_->textures.resize(savedTexCount);
       return false;
     }
+    std::vector<uint8_t>().swap(vestDff);
     std::vector<Mat4> posedWorld;
     Mat4 rHandWorld = Mat4Identity();
     bool foundRHand = false;
@@ -4742,7 +4816,9 @@ class DioramaBuilder {
         baked.isDogtag = parts[pi].isDogtag;
         EnsureVertexNormals(baked.geom.positions, baked.geom.triangles, &baked.geom.normals);
 
-        if (src.hasSkin && !src.invBindMats.empty() && !boneToFrame.empty()) {
+        if (src.hasSkin && !src.invBindMats.empty() && !boneToFrame.empty() &&
+            src.skinBoneIndices.size() >= src.positions.size() &&
+            src.skinBoneWeights.size() >= src.positions.size() * 4u) {
           size_t nb = src.invBindMats.size();
           std::vector<Mat4> skinMats(nb, Mat4Identity());
           for (size_t b = 0; b < nb; ++b) {
@@ -4794,7 +4870,10 @@ class DioramaBuilder {
       }
     }
 
-    if (bakedParts.empty()) return false;
+    if (bakedParts.empty()) {
+      scene_->textures.resize(savedTexCount);
+      return false;
+    }
     if (minPedZ > 1e8f) minPedZ = 0.0f;
 
     const float lightZSign = (placement.z < 0.0f) ? -1.0f : 1.0f;
@@ -5819,6 +5898,48 @@ bool PortBannerDecodePs2VagBlock(const uint8_t block[16],
   return true;
 }
 
+uint32_t PortBannerComputeAssetsSignature(const char *gameRootDir) {
+  if (!gameRootDir || gameRootDir[0] == '\0') return 0u;
+  const char *imgParts[2] = {"models", "gta3.img"};
+  const char *playerParts[2] = {"models", "player.img"};
+  std::string imgPath;
+  std::string loadsPath;
+  std::string playerPath;
+  struct stat imgSt;
+  struct stat loadsSt;
+  struct stat playerSt;
+  if (!ResolvePathInsensitive(gameRootDir, imgParts, 2, &imgPath) ||
+      !IsValidImgVer2File(imgPath, &imgSt)) {
+    return 0u;
+  }
+  if (!ResolveLoadsTxdPath(gameRootDir, &loadsPath) ||
+      !IsValidLoadsTxdFile(loadsPath, &loadsSt)) {
+    return 0u;
+  }
+  if (!ResolvePathInsensitive(gameRootDir, playerParts, 2, &playerPath) ||
+      !IsValidImgVer2File(playerPath, &playerSt)) {
+    return 0u;
+  }
+
+  uint32_t h = 2166136261u;
+  const std::string *paths[3] = {&imgPath, &loadsPath, &playerPath};
+  const struct stat *stats[3] = {&imgSt, &loadsSt, &playerSt};
+  for (int i = 0; i < 3; ++i) {
+    h = Fnv1aBytes(h, paths[i]->data(), paths[i]->size());
+    uint8_t sep = 0u;
+    h = Fnv1aBytes(h, &sep, 1u);
+    uint64_t sz = static_cast<uint64_t>(stats[i]->st_size);
+    int64_t mt = static_cast<int64_t>(stats[i]->st_mtime);
+    h = Fnv1aBytes(h, &sz, sizeof(sz));
+    h = Fnv1aBytes(h, &mt, sizeof(mt));
+  }
+  return h == 0u ? 1u : h;
+}
+
+bool PortBannerHasRequiredAssets(const char *gameRootDir) {
+  return PortBannerComputeAssetsSignature(gameRootDir) != 0u;
+}
+
 PortBannerExtractStatus PortBannerExtractSceneCancelable(
     const char *gameRoot,
     PortBannerPreset preset,
@@ -5911,14 +6032,13 @@ PortBannerExtractStatus PortBannerExtractSceneCancelable(
 
   const float groundY = -3.85f;
   bool anyActor = false;
-  bool hasBackdrop = false;
 
   switch (preset) {
     case PORT_BANNER_PRESET_GROVE_STREET: {
       // Two-sided diorama: front 2-car Grove vs Ballas shootout (+Z) and back CJ + crew portrait (-Z).
       static const char *const kFrontCards[] = {"loadsc2", "loadsc7", "loadsc1", "loadsc13"};
       static const char *const kBackCards[] = {"loadsc8", "loadsc5", "loadsc7", "loadsc14"};
-      hasBackdrop = builder.AddBackdropCard(kFrontCards, 4, kBackCards, 4);
+      builder.AddBackdropCard(kFrontCards, 4, kBackCards, 4);
       if (builder.IsCancelled()) break;
       builder.AddGroundPlinth(false);
       RgbColor groveGreen = RgbMake(24, 74, 30);
@@ -5954,7 +6074,7 @@ PortBannerExtractStatus PortBannerExtractSceneCancelable(
     case PORT_BANNER_PRESET_GROVE_SHOOTOUT: {
       static const char *const kFrontCards[] = {"loadsc1", "loadsc13", "loadsc7", "loadsc2"};
       static const char *const kBackCards[] = {"loadsc7", "loadsc8", "loadsc5", "loadsc14"};
-      hasBackdrop = builder.AddBackdropCard(kFrontCards, 4, kBackCards, 4);
+      builder.AddBackdropCard(kFrontCards, 4, kBackCards, 4);
       if (builder.IsCancelled()) break;
       builder.AddGroundPlinth(false);
       RgbColor ballasPurple = RgbMake(88, 26, 134);
@@ -5986,7 +6106,7 @@ PortBannerExtractStatus PortBannerExtractSceneCancelable(
     case PORT_BANNER_PRESET_LSPD_CHASE: {
       static const char *const kFrontCards[] = {"loadsc3", "loadsc12", "loadsc7", "loadsc2"};
       static const char *const kBackCards[] = {"loadsc5", "loadsc8", "loadsc7", "loadsc14"};
-      hasBackdrop = builder.AddBackdropCard(kFrontCards, 4, kBackCards, 4);
+      builder.AddBackdropCard(kFrontCards, 4, kBackCards, 4);
       if (builder.IsCancelled()) break;
       builder.AddGroundPlinth(false);
       RgbColor black = RgbMake(22, 24, 30);
@@ -6014,7 +6134,7 @@ PortBannerExtractStatus PortBannerExtractSceneCancelable(
     case PORT_BANNER_PRESET_ICONIC_RIDE: {
       static const char *const kFrontCards[] = {"loadsc7", "loadsc13", "loadsc5", "loadsc2"};
       static const char *const kBackCards[] = {"loadsc2", "loadsc8", "loadsc5", "loadsc14"};
-      hasBackdrop = builder.AddBackdropCard(kFrontCards, 4, kBackCards, 4);
+      builder.AddBackdropCard(kFrontCards, 4, kBackCards, 4);
       if (builder.IsCancelled()) break;
       builder.AddGroundPlinth(true);
       RgbColor teal = RgbMake(26, 158, 178);
@@ -6038,7 +6158,7 @@ PortBannerExtractStatus PortBannerExtractSceneCancelable(
     *outScene = PortBannerExtractedScene();
     return PORT_BANNER_EXTRACT_MISSING_DATA;
   }
-  if (!anyActor && !hasBackdrop) {
+  if (!anyActor) {
     *outScene = PortBannerExtractedScene();
     outScene->preset = PORT_BANNER_PRESET_DEFAULT;
     return PORT_BANNER_EXTRACT_MISSING_DATA;
@@ -6071,39 +6191,68 @@ PortBannerExtractStatus PortBannerExtractIcon(
   if (!txd.OpenFile(path)) return PORT_BANNER_EXTRACT_MISSING_DATA;
 
   static const uint32_t kIconRefCrop[4] = {238u, 4u, 186u, 248u};
-  const TxdEntryRef *entry = txd.FindByName("loadsc8");
-  bool useRefCrop = (entry != NULL);
-  if (!entry) entry = txd.FindByName("loadsc0");
-  if (!entry) entry = txd.FindByName("loadscuk");
-  if (!entry) entry = txd.FirstEntry();
-  if (!entry) return PORT_BANNER_EXTRACT_MISSING_DATA;
+  struct IconCandidate {
+    const TxdEntryRef *entry;
+    bool useRefCrop;
+  };
+  IconCandidate candidates[4];
+  size_t candidateCount = 0u;
+  auto addCandidate = [&](const TxdEntryRef *ref, bool useRefCrop) {
+    if (!ref || candidateCount >= 4u) return;
+    for (size_t i = 0; i < candidateCount; ++i) {
+      if (candidates[i].entry == ref) return;
+    }
+    candidates[candidateCount].entry = ref;
+    candidates[candidateCount].useRefCrop = useRefCrop;
+    ++candidateCount;
+  };
+  addCandidate(txd.FindByName("loadsc8"), true);
+  addCandidate(txd.FindByName("loadsc0"), false);
+  addCandidate(txd.FindByName("loadscuk"), false);
+  addCandidate(txd.FirstEntry(), false);
+  if (candidateCount == 0u) return PORT_BANNER_EXTRACT_MISSING_DATA;
 
   uint16_t w = 0, h = 0;
   std::vector<uint8_t> rgba;
   bool usedPs2 = false;
-  if (useRefCrop) {
-    if (!txd.DecodeEntry(*entry, PortBannerExtractedIcon::kWidth,
-                         PortBannerExtractedIcon::kHeight, true, kIconRefCrop,
-                         &w, &h, &rgba, &usedPs2)) {
-      return PORT_BANNER_EXTRACT_MISSING_DATA;
+  bool decoded = false;
+  for (size_t i = 0; i < candidateCount; ++i) {
+    const TxdEntryRef *entry = candidates[i].entry;
+    rgba.clear();
+    w = 0;
+    h = 0;
+    usedPs2 = false;
+    if (candidates[i].useRefCrop) {
+      if (txd.DecodeEntry(*entry, PortBannerExtractedIcon::kWidth,
+                          PortBannerExtractedIcon::kHeight, true, kIconRefCrop,
+                          &w, &h, &rgba, &usedPs2) &&
+          w > 0 && h > 0 &&
+          rgba.size() >= static_cast<size_t>(w) * h * 4u) {
+        decoded = true;
+        break;
+      }
+    } else {
+      // Decode fallback artwork and crop the largest centered square to 48x48.
+      uint16_t fullW = 0, fullH = 0;
+      std::vector<uint8_t> fullRgba;
+      if (txd.DecodeEntry(*entry, 128u, 128u, false, NULL, &fullW, &fullH,
+                          &fullRgba, &usedPs2) &&
+          fullW > 0 && fullH > 0 &&
+          fullRgba.size() >= static_cast<size_t>(fullW) * fullH * 4u) {
+        uint32_t side = fullW < fullH ? fullW : fullH;
+        uint32_t left = (fullW - side) / 2u;
+        uint32_t top = (fullH - side) / 2u;
+        AreaScaleRgba(fullRgba.data(), fullW, fullH, left, top, side, side,
+                      PortBannerExtractedIcon::kWidth,
+                      PortBannerExtractedIcon::kHeight, &rgba);
+        w = PortBannerExtractedIcon::kWidth;
+        h = PortBannerExtractedIcon::kHeight;
+        decoded = true;
+        break;
+      }
     }
-  } else {
-    // Decode fallback artwork and crop the largest centered square to 48x48.
-    uint16_t fullW = 0, fullH = 0;
-    std::vector<uint8_t> fullRgba;
-    if (!txd.DecodeEntry(*entry, 128u, 128u, false, NULL, &fullW, &fullH,
-                         &fullRgba, &usedPs2)) {
-      return PORT_BANNER_EXTRACT_MISSING_DATA;
-    }
-    uint32_t side = fullW < fullH ? fullW : fullH;
-    uint32_t left = (fullW - side) / 2u;
-    uint32_t top = (fullH - side) / 2u;
-    AreaScaleRgba(fullRgba.data(), fullW, fullH, left, top, side, side,
-                  PortBannerExtractedIcon::kWidth,
-                  PortBannerExtractedIcon::kHeight, &rgba);
-    w = PortBannerExtractedIcon::kWidth;
-    h = PortBannerExtractedIcon::kHeight;
   }
+  if (!decoded) return PORT_BANNER_EXTRACT_MISSING_DATA;
 
   if (w != PortBannerExtractedIcon::kWidth ||
       h != PortBannerExtractedIcon::kHeight) {
@@ -6158,7 +6307,13 @@ PortBannerExtractStatus PortBannerExtractJingle(
       ReadFixedString(paks.data() + static_cast<size_t>(packIdx) *
                                         kPakFileRecordBytes,
                       9u);
-  if (packName.empty()) return PORT_BANNER_EXTRACT_MISSING_DATA;
+  if (packName.empty() ||
+      packName == "." ||
+      packName.find('/') != std::string::npos ||
+      packName.find('\\') != std::string::npos ||
+      packName.find("..") != std::string::npos) {
+    return PORT_BANNER_EXTRACT_MISSING_DATA;
+  }
 
   // Prefer PC raw PCM16 pack file, then fall back to PS2 VAG .PAK files.
   std::string sfxPath;

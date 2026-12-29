@@ -538,6 +538,13 @@ void CheckLockedWeaponControls()
             TapButton(state, controls[i], false, actions[i]);
         }
     }
+    PortBottomStateSetScreenMode(state, PORT_BOTTOM_MODE_OLD_3DS);
+    state.weaponsLocked = true;
+    TapButton(state, PORT_BOTTOM_HIT_WEAPON_ICON, false, PORT_BOTTOM_ACT_NONE);
+    state.weaponsLocked = false;
+    TapButton(state, PORT_BOTTOM_HIT_WEAPON_ICON, true, PORT_BOTTOM_ACT_NONE);
+    state.weaponsLocked = false;
+    TapButton(state, PORT_BOTTOM_HIT_WEAPON_ICON, false, PORT_BOTTOM_ACT_OPEN_WEAPON_PICKER);
 
     // A tap on the locked button over the map must not place a waypoint.
     PortBottomStateSetScreenMode(state, PORT_BOTTOM_MODE_FULL_MAP);

@@ -1355,8 +1355,235 @@ static void TestPs2SkinSplitRemap() {
 
 }  // namespace
 
+static std::vector<uint8_t> MakeMinimalImgVer2(uint32_t entryCount) {
+  std::vector<uint8_t> v;
+  v.push_back('V');
+  v.push_back('E');
+  v.push_back('R');
+  v.push_back('2');
+  PutU32(&v, entryCount);
+  return v;
+}
+
+static std::vector<uint8_t> MakeMinimalTxdHeader(uint32_t chunkType,
+                                                 uint32_t chunkSize) {
+  std::vector<uint8_t> v;
+  PutU32(&v, chunkType);
+  PutU32(&v, chunkSize);
+  PutU32(&v, 0x1803FFFFu);
+  return v;
+}
+
+static void TestHasRequiredAssetsAndTruncated() {
+  EXPECT_TRUE(!PortBannerHasRequiredAssets(NULL),
+              "NULL gameRoot returns false cleanly");
+  EXPECT_TRUE(!PortBannerHasRequiredAssets(""),
+              "empty gameRoot returns false cleanly");
+  EXPECT_TRUE(!PortBannerHasRequiredAssets("/nonexistent_gtasa_banner_root"),
+              "missing gameRoot returns false cleanly");
+  EXPECT_TRUE(PortBannerComputeAssetsSignature(NULL) == 0u,
+              "NULL gameRoot signature is 0");
+
+  PortBannerExtractedScene sc;
+  PortBannerExtractedIcon icon;
+  PortBannerExtractedAudio aud;
+  EXPECT_TRUE(PortBannerExtractScene(NULL, PORT_BANNER_PRESET_GROVE_STREET, &sc) ==
+                  PORT_BANNER_EXTRACT_MISSING_DATA,
+              "NULL gameRoot scene extract returns MISSING_DATA");
+  EXPECT_TRUE(PortBannerExtractScene("", PORT_BANNER_PRESET_GROVE_STREET, &sc) ==
+                  PORT_BANNER_EXTRACT_MISSING_DATA,
+              "empty gameRoot scene extract returns MISSING_DATA");
+  EXPECT_TRUE(PortBannerExtractIcon(NULL, &icon) ==
+                  PORT_BANNER_EXTRACT_MISSING_DATA,
+              "NULL gameRoot icon extract returns MISSING_DATA");
+  EXPECT_TRUE(PortBannerExtractJingle(NULL, &aud) ==
+                  PORT_BANNER_EXTRACT_MISSING_DATA,
+              "NULL gameRoot jingle extract returns MISSING_DATA");
+
+  std::string fileRoot = CreateTempRoot("notdir");
+  std::string filePath = fileRoot + "/plainfile";
+  WriteTextFile(filePath, "data");
+  EXPECT_TRUE(!PortBannerHasRequiredAssets(filePath.c_str()),
+              "regular file as gameRoot returns false");
+  unlink(filePath.c_str());
+  rmdir(fileRoot.c_str());
+
+  const std::vector<uint8_t> validImg = MakeMinimalImgVer2(1u);
+  const std::vector<uint8_t> zeroImg = MakeMinimalImgVer2(0u);
+  const std::vector<uint8_t> validTxd = MakeMinimalTxdHeader(0x0016u, 4u);
+  const std::vector<uint8_t> zeroSizeTxd = MakeMinimalTxdHeader(0x0016u, 0u);
+  const std::vector<uint8_t> badMagicTxd = MakeMinimalTxdHeader(0x0015u, 4u);
+
+  // Check empty, partial, 0-byte, garbage, and truncated PC layouts.
+  std::string pc = CreateTempRoot("reqpc");
+  EXPECT_TRUE(!pc.empty(), "created reqpc temp dir");
+  EXPECT_TRUE(!PortBannerHasRequiredAssets(pc.c_str()),
+              "empty dir fails asset pre-flight");
+
+  MakeDir(pc + "/models");
+  MakeDir(pc + "/models/txd");
+  MakeDir(pc + "/audio");
+  MakeDir(pc + "/audio/CONFIG");
+  WriteFile(pc + "/models/gta3.img", validImg);
+  EXPECT_TRUE(!PortBannerHasRequiredAssets(pc.c_str()),
+              "missing loadscs.txd and player.img fails pre-flight");
+
+  WriteFile(pc + "/models/txd/LOADSCS.txd", validTxd);
+  EXPECT_TRUE(!PortBannerHasRequiredAssets(pc.c_str()),
+              "missing player.img fails pre-flight");
+
+  WriteFile(pc + "/models/player.img", validImg);
+  const uint32_t sig1 = PortBannerComputeAssetsSignature(pc.c_str());
+  EXPECT_TRUE(sig1 != 0u && PortBannerHasRequiredAssets(pc.c_str()),
+              "complete PC layout with valid headers passes pre-flight");
+
+  // Replacing a file with different size updates the asset signature.
+  std::vector<uint8_t> biggerImg = validImg;
+  biggerImg.resize(32u, 0u);
+  WriteFile(pc + "/models/gta3.img", biggerImg);
+  const uint32_t sig2 = PortBannerComputeAssetsSignature(pc.c_str());
+  EXPECT_TRUE(sig2 != 0u && sig2 != sig1,
+              "replacing gta3.img changes assets signature");
+  WriteFile(pc + "/models/gta3.img", validImg);
+
+  // Truncated and garbage headers must be rejected.
+  WriteTextFile(pc + "/models/gta3.img", "VER2");
+  EXPECT_TRUE(!PortBannerHasRequiredAssets(pc.c_str()),
+              "4-byte truncated gta3.img fails pre-flight");
+  WriteFile(pc + "/models/gta3.img", zeroImg);
+  EXPECT_TRUE(!PortBannerHasRequiredAssets(pc.c_str()),
+              "VER2 gta3.img with entryCount=0 fails pre-flight");
+  WriteTextFile(pc + "/models/gta3.img", "GARBAGE_DATA_HERE");
+  EXPECT_TRUE(!PortBannerHasRequiredAssets(pc.c_str()),
+              "non-VER2 garbage gta3.img fails pre-flight");
+  WriteFile(pc + "/models/gta3.img", validImg);
+
+  WriteFile(pc + "/models/player.img", zeroImg);
+  EXPECT_TRUE(!PortBannerHasRequiredAssets(pc.c_str()),
+              "VER2 player.img with entryCount=0 fails pre-flight");
+  WriteTextFile(pc + "/models/player.img", "NOT_AN_IMG_FILE");
+  EXPECT_TRUE(!PortBannerHasRequiredAssets(pc.c_str()),
+              "garbage player.img fails pre-flight");
+  WriteFile(pc + "/models/player.img", validImg);
+
+  WriteTextFile(pc + "/models/txd/LOADSCS.txd", "txd");
+  EXPECT_TRUE(!PortBannerHasRequiredAssets(pc.c_str()),
+              "truncated 3-byte LOADSCS.txd fails pre-flight");
+  WriteFile(pc + "/models/txd/LOADSCS.txd", zeroSizeTxd);
+  EXPECT_TRUE(!PortBannerHasRequiredAssets(pc.c_str()),
+              "TXD with chunkSize=0 fails pre-flight");
+  WriteFile(pc + "/models/txd/LOADSCS.txd", badMagicTxd);
+  EXPECT_TRUE(!PortBannerHasRequiredAssets(pc.c_str()),
+              "non-TexDictionary TXD fails pre-flight");
+
+  // Truncated files must fail extraction cleanly with zero crash.
+  WriteTextFile(pc + "/audio/CONFIG/BankLkup.dat", "bad");
+  WriteTextFile(pc + "/audio/CONFIG/PakFiles.dat", "bad");
+  EXPECT_TRUE(PortBannerExtractScene(pc.c_str(), PORT_BANNER_PRESET_GROVE_STREET, &sc) ==
+                  PORT_BANNER_EXTRACT_MISSING_DATA,
+              "truncated archives return MISSING_DATA for scene");
+  EXPECT_TRUE(PortBannerExtractIcon(pc.c_str(), &icon) ==
+                  PORT_BANNER_EXTRACT_MISSING_DATA,
+              "truncated loadscs.txd returns MISSING_DATA for icon");
+  EXPECT_TRUE(PortBannerExtractJingle(pc.c_str(), &aud) ==
+                  PORT_BANNER_EXTRACT_MISSING_DATA,
+              "truncated audio tables return MISSING_DATA for jingle");
+
+  // Corrupt gta3.img with valid readable LOADSCS.txd must fail scene extraction.
+  std::vector<uint8_t> texRgba(16u * 16u * 4u, 255u);
+  std::vector<std::vector<uint8_t> > oneTex;
+  oneTex.push_back(BuildD3d9RgbaTexture("loadsc2", 16, 16, texRgba.data(), true));
+  WriteFile(pc + "/models/txd/LOADSCS.txd", WrapTxd(oneTex));
+  WriteTextFile(pc + "/models/gta3.img", "CORRUPT_IMG_BYTES");
+  EXPECT_TRUE(PortBannerExtractScene(pc.c_str(), PORT_BANNER_PRESET_GROVE_STREET, &sc) ==
+                  PORT_BANNER_EXTRACT_MISSING_DATA,
+              "corrupt gta3.img with valid LOADSCS.txd fails scene extraction");
+  WriteFile(pc + "/models/gta3.img", validImg);
+
+  // Path traversal in PakFiles.dat pack name must be rejected cleanly.
+  std::vector<uint8_t> lkup((82u + 1u) * 12u, 0u);
+  WriteFile(pc + "/audio/CONFIG/BankLkup.dat", lkup);
+  std::vector<uint8_t> paks(52u, 0u);
+  memcpy(paks.data(), "../evil", 7u);
+  WriteFile(pc + "/audio/CONFIG/PakFiles.dat", paks);
+  EXPECT_TRUE(PortBannerExtractJingle(pc.c_str(), &aud) ==
+                  PORT_BANNER_EXTRACT_MISSING_DATA,
+              "path traversal pack name rejected in jingle extractor");
+
+  // 0-byte files must fail pre-flight and extraction.
+  std::vector<uint8_t> emptyBytes;
+  WriteFile(pc + "/models/gta3.img", emptyBytes);
+  EXPECT_TRUE(!PortBannerHasRequiredAssets(pc.c_str()),
+              "0-byte gta3.img fails pre-flight");
+  WriteFile(pc + "/models/gta3.img", validImg);
+  WriteFile(pc + "/models/txd/LOADSCS.txd", emptyBytes);
+  EXPECT_TRUE(!PortBannerHasRequiredAssets(pc.c_str()),
+              "0-byte LOADSCS.txd fails pre-flight");
+  WriteFile(pc + "/models/txd/LOADSCS.txd", validTxd);
+  WriteFile(pc + "/models/player.img", emptyBytes);
+  EXPECT_TRUE(!PortBannerHasRequiredAssets(pc.c_str()),
+              "0-byte player.img fails pre-flight");
+
+  // Missing gta3.img with valid loadscs.txd and player.img must fail pre-flight.
+  WriteFile(pc + "/models/player.img", validImg);
+  unlink((pc + "/models/gta3.img").c_str());
+  EXPECT_TRUE(!PortBannerHasRequiredAssets(pc.c_str()),
+              "missing gta3.img fails pre-flight");
+  // Directory standing in for gta3.img must fail pre-flight.
+  MakeDir(pc + "/models/gta3.img");
+  EXPECT_TRUE(!PortBannerHasRequiredAssets(pc.c_str()),
+              "directory named gta3.img fails pre-flight");
+  rmdir((pc + "/models/gta3.img").c_str());
+  WriteFile(pc + "/models/gta3.img", validImg);
+
+  // 0-byte, corrupt non-empty, and directory LOADSCS.txd must not shadow LOADSUK.txd.
+  WriteFile(pc + "/models/txd/LOADSUK.txd", WrapTxd(oneTex));
+  WriteFile(pc + "/models/txd/LOADSCS.txd", emptyBytes);
+  EXPECT_TRUE(PortBannerHasRequiredAssets(pc.c_str()),
+              "0-byte LOADSCS.txd falls back to valid LOADSUK.txd");
+  EXPECT_TRUE(PortBannerExtractIcon(pc.c_str(), &icon) == PORT_BANNER_EXTRACT_OK,
+              "0-byte LOADSCS.txd does not shadow LOADSUK.txd for icon");
+  WriteTextFile(pc + "/models/txd/LOADSCS.txd", "CORRUPT_NONEMPTY_TXD_BYTES");
+  EXPECT_TRUE(PortBannerHasRequiredAssets(pc.c_str()),
+              "corrupt non-empty LOADSCS.txd falls back to valid LOADSUK.txd");
+  EXPECT_TRUE(PortBannerExtractIcon(pc.c_str(), &icon) == PORT_BANNER_EXTRACT_OK,
+              "corrupt non-empty LOADSCS.txd does not shadow LOADSUK.txd for icon");
+  unlink((pc + "/models/txd/LOADSCS.txd").c_str());
+  MakeDir(pc + "/models/txd/LOADSCS.txd");
+  EXPECT_TRUE(PortBannerHasRequiredAssets(pc.c_str()),
+              "directory LOADSCS.txd falls back to valid LOADSUK.txd");
+  EXPECT_TRUE(PortBannerExtractIcon(pc.c_str(), &icon) == PORT_BANNER_EXTRACT_OK,
+              "directory LOADSCS.txd does not shadow LOADSUK.txd for icon");
+  rmdir((pc + "/models/txd/LOADSCS.txd").c_str());
+
+  // 0-byte LOADSAA.TXD scan candidate must not shadow LOADSJP.TXD.
+  unlink((pc + "/models/txd/LOADSUK.txd").c_str());
+  WriteFile(pc + "/models/txd/LOADSAA.TXD", emptyBytes);
+  WriteFile(pc + "/models/txd/LOADSJP.TXD", validTxd);
+  EXPECT_TRUE(PortBannerHasRequiredAssets(pc.c_str()),
+              "0-byte LOADSAA.TXD scan candidate skips to LOADSJP.TXD");
+  unlink((pc + "/models/player.img").c_str());
+  RemoveTree(pc);
+
+  // Uppercase PS2 layout with regional LOADSJP.TXD passes pre-flight.
+  std::string ps2 = CreateTempRoot("reqps2");
+  EXPECT_TRUE(!ps2.empty(), "created reqps2 temp dir");
+  MakeDir(ps2 + "/MODELS");
+  MakeDir(ps2 + "/MODELS/TXD");
+  WriteFile(ps2 + "/MODELS/GTA3.IMG", validImg);
+  WriteFile(ps2 + "/MODELS/PLAYER.IMG", validImg);
+  WriteFile(ps2 + "/MODELS/TXD/LOADSJP.TXD", validTxd);
+  EXPECT_TRUE(PortBannerHasRequiredAssets(ps2.c_str()),
+              "uppercase PS2 layout with LOADSJP.TXD passes pre-flight");
+  unlink((ps2 + "/MODELS/PLAYER.IMG").c_str());
+  unlink((ps2 + "/MODELS/TXD/LOADSJP.TXD").c_str());
+  rmdir((ps2 + "/MODELS/TXD").c_str());
+  RemoveTree(ps2);
+}
+
 int main() {
   TestDefaultAndMissing();
+  TestHasRequiredAssetsAndTruncated();
   TestPcFullPipelineAndPresets();
   TestModOversizeFallback();
   TestPs2FallbackAndVagDecoder();

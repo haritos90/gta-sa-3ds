@@ -18,12 +18,19 @@ enum PortUpdateState {
     PORT_UPDATE_ERROR
 };
 
+enum PortUpdateChannel {
+    PORT_UPDATE_CHANNEL_STABLE = 0,
+    PORT_UPDATE_CHANNEL_UNSTABLE = 1
+};
+
 struct PortUpdateStatus {
     PortUpdateState state;
+    PortUpdateChannel channel;
     bool isCia;
     bool customBranding;
-    char currentVersion[32];
-    char latestVersion[32];
+    bool isDowngrade;
+    char currentVersion[65];
+    char latestVersion[65];
     char releaseTag[48];
     char assetName[96];
     char detail[160];
@@ -63,6 +70,8 @@ extern "C" {
 #endif
 
 void PortUpdateInit(int argc, char **argv, bool installedCia);
+PortUpdateChannel PortUpdateGetChannel();
+void PortUpdateSetChannel(PortUpdateChannel channel);
 void PortUpdateSetBannerInstallHook(PortUpdateBannerInstallFn hook);
 #ifdef __3DS__
 PortUpdateBannerResult PortBannerDefaultUpdaterHook(

@@ -89,6 +89,8 @@ int32 GetBottomBrightness();
 void SetBottomBrightness(int32 level);
 int32 GetBannerPreset();
 void SetBannerPreset(int32 preset);
+int32 GetUpdateChannel();
+void SetUpdateChannel(int32 channel);
 
 // Persisted 3DS Circle Pad, C-Stick response curve, and gyroscope aiming settings.
 int32 GetCirclePadSensitivity();

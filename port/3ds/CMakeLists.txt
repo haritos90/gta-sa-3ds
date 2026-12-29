@@ -413,6 +413,7 @@ add_library(gtasa_platform OBJECT
   source/early_screen_3ds.cpp
   source/bottom_pickers_3ds.cpp
   source/bottom_ui_state_3ds.cpp
+  source/old_layout_3ds.cpp
   source/touch_sticks_3ds.cpp
   source/pool_touch_3ds.cpp
   source/cheat_keyboard_3ds.cpp
@@ -531,6 +532,7 @@ set_property(SOURCE
   source/banner_repack_sys_3ds.c
   source/cheat_keyboard_3ds.cpp
   source/loc_3ds.cpp
+  source/old_layout_3ds.cpp
   source/updater_core_3ds.cpp
   source/updater_3ds.cpp
   source/updater_net_3ds.c

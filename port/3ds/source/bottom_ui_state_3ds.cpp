@@ -202,6 +202,11 @@ int PortBottomClampScreenMode(int mode)
     return mode;
 }
 
+int PortBottomDefaultScreenMode(bool isOld3ds)
+{
+    return isOld3ds ? PORT_BOTTOM_MODE_OLD_3DS : PORT_BOTTOM_MODE_FULL_MAP;
+}
+
 int PortBottomClampTopHudMode(int mode)
 {
     if (mode < PORT_TOP_HUD_AUTO || mode > PORT_TOP_HUD_MINIMAL)
@@ -292,6 +297,8 @@ PortBottomUiView PortBottomResolveView(const PortBottomUiState &state)
         return PORT_BOTTOM_VIEW_PANORAMA;
     if (state.screenMode == PORT_BOTTOM_MODE_TOUCH_STICKS)
         return PORT_BOTTOM_VIEW_TOUCH_STICKS;
+    if (state.screenMode == PORT_BOTTOM_MODE_OLD_3DS)
+        return PORT_BOTTOM_VIEW_OLD_3DS;
     return PORT_BOTTOM_VIEW_GROVE_SPLIT;
 }
 
@@ -342,13 +349,13 @@ bool PortBottomViewHasMap(PortBottomUiView view)
 {
     return view == PORT_BOTTOM_VIEW_FULL_MAP || view == PORT_BOTTOM_VIEW_GROVE_SPLIT ||
            view == PORT_BOTTOM_VIEW_PANORAMA || view == PORT_BOTTOM_VIEW_EXPANDED_MAP ||
-           view == PORT_BOTTOM_VIEW_TOUCH_STICKS;
+           view == PORT_BOTTOM_VIEW_TOUCH_STICKS || view == PORT_BOTTOM_VIEW_OLD_3DS;
 }
 
 bool PortBottomViewHasHud(PortBottomUiView view)
 {
     return view == PORT_BOTTOM_VIEW_GROVE_SPLIT || view == PORT_BOTTOM_VIEW_PANORAMA ||
-           view == PORT_BOTTOM_VIEW_TOUCH_STICKS;
+           view == PORT_BOTTOM_VIEW_TOUCH_STICKS || view == PORT_BOTTOM_VIEW_OLD_3DS;
 }
 
 bool PortBottomWantsGpuOutput(const PortBottomUiState &state)
@@ -542,6 +549,28 @@ void PortBottomGetLayout(PortBottomUiView view, bool diagCompiled, bool waypoint
         return;
     }
 
+    if (view == PORT_BOTTOM_VIEW_OLD_3DS) {
+        const int bandY0 = PORT_OLD_LAYOUT_STRIP_BOTTOM;
+        outLayout->hasMap = true;
+        outLayout->hasHud = true;
+        outLayout->mapViewport =
+            MakeRect(0, PORT_OLD_LAYOUT_HUD_BOTTOM, PORT_OLD_LAYOUT_MAP_SIDE, PORT_BOTTOM_SCREEN_HEIGHT);
+        AddButton(outLayout, PORT_BOTTOM_HIT_WEAPON_ICON, 0, bandY0, 106, PORT_OLD_LAYOUT_HUD_BOTTOM, false, true);
+        // Tapping the square minimap opens the expanded map with zoom and waypoint controls.
+        AddButton(outLayout, PORT_BOTTOM_HIT_FULL_TOGGLE, 0, PORT_OLD_LAYOUT_HUD_BOTTOM, PORT_OLD_LAYOUT_MAP_SIDE,
+                  PORT_BOTTOM_SCREEN_HEIGHT, true, true);
+        outLayout->weaponIconRect = MakeRect(4, 54, 48, 98);
+        outLayout->healthBar = MakeRect(112, 55, 212, 67);
+        outLayout->armourBar = MakeRect(112, 70, 212, 82);
+        outLayout->oxygenBar = MakeRect(112, 85, 212, 97);
+        outLayout->clockRect = MakeRect(220, 53, 316, 68);
+        outLayout->cashRect = MakeRect(220, 84, 316, 99);
+        for (int i = 0; i < PORT_BOTTOM_WANTED_STARS; i++)
+            outLayout->starCenterX[i] = 224 + 17 * i;
+        outLayout->starY = 69;
+        return;
+    }
+
     if (view == PORT_BOTTOM_VIEW_IDLE || view == PORT_BOTTOM_VIEW_MENU) {
         outLayout->statusPanel = MakeRect(0, 0, PORT_BOTTOM_SCREEN_WIDTH, PORT_BOTTOM_SCREEN_HEIGHT);
         if (diagCompiled)
@@ -624,6 +653,9 @@ bool PortBottomGetAircraftCardRects(PortBottomUiView view, bool diagCompiled, Po
     } else if (view == PORT_BOTTOM_VIEW_TOUCH_STICKS) {
         *outAlt = MakeRect(90, 12, 112, 108);
         *outHorizon = MakeRect(8, 72, 66, 112);
+    } else if (view == PORT_BOTTOM_VIEW_OLD_3DS) {
+        *outAlt = MakeRect(112, 108, 134, 232);
+        *outHorizon = MakeRect(6, 178, 68, 234);
     } else {
         return false;
     }
@@ -752,6 +784,9 @@ void PortBottomTouchDown(PortBottomUiState &state, int x, int y, float sinHeadin
 
     PortBottomUiView view = PortBottomResolveView(state);
     PortBottomHitId hit = PortBottomHitTest(view, state.diagCompiled, state.waypointActive, state.radioTunable, x, y);
+    const PortOldLayoutPage oldPage = PortBottomOldLayoutPage(state);
+    if (hit == PORT_BOTTOM_HIT_NONE && PortOldLayoutAt(oldPage, x, y) != PORT_OLD_LAYOUT_NONE)
+        hit = PORT_BOTTOM_HIT_OLD_LAYOUT;
     if (hit == PORT_BOTTOM_HIT_NONE || IsLockedWeaponHit(state, hit))
         return;
 
@@ -759,6 +794,8 @@ void PortBottomTouchDown(PortBottomUiState &state, int x, int y, float sinHeadin
     state.pressedHit = hit;
     if (hit == PORT_BOTTOM_HIT_TOUCH_STICK)
         state.touchStick = PortTouchStickAt(x, y);
+    if (hit == PORT_BOTTOM_HIT_OLD_LAYOUT)
+        state.oldLayoutStartPage = oldPage;
     state.startX = x;
     state.startY = y;
     state.lastX = x;
@@ -784,6 +821,8 @@ void PortBottomTouchMove(PortBottomUiState &state, int x, int y, float sinHeadin
 
     // A stick held still leaves the picture unchanged, so it needs no redraw.
     if (state.pressedHit == PORT_BOTTOM_HIT_TOUCH_STICK && x == state.lastX && y == state.lastY)
+        return;
+    if (state.pressedHit == PORT_BOTTOM_HIT_OLD_LAYOUT && x == state.lastX && y == state.lastY)
         return;
 
     if (state.pressedHit == PORT_BOTTOM_HIT_MAP_VIEWPORT) {
@@ -887,6 +926,7 @@ void PortBottomTouchCancel(PortBottomUiState &state)
     state.pressedPickerValue = -1;
     state.draggingMap = false;
     state.touchStick = PORT_TOUCH_STICK_NONE;
+    state.oldLayoutStartPage = PORT_OLD_LAYOUT_PAGE_NONE;
 }
 
 void PortBottomFollowPlayer(PortBottomUiState &state)
@@ -903,6 +943,29 @@ PortTouchStick PortBottomActiveTouchStick(const PortBottomUiState &state)
         PortBottomResolveOverlay(state) != PORT_BOTTOM_OVERLAY_NONE)
         return PORT_TOUCH_STICK_NONE;
     return state.touchStick;
+}
+
+PortOldLayoutPage PortBottomOldLayoutPage(const PortBottomUiState &state)
+{
+    if (PortBottomResolveOverlay(state) != PORT_BOTTOM_OVERLAY_NONE)
+        return PORT_OLD_LAYOUT_PAGE_NONE;
+    const PortBottomUiView view = PortBottomResolveView(state);
+    if (view == PORT_BOTTOM_VIEW_OLD_3DS)
+        return PORT_OLD_LAYOUT_PAGE_PLAY;
+    if (view == PORT_BOTTOM_VIEW_MENU && state.oldLayoutPauseMap &&
+        (state.screenMode == PORT_BOTTOM_MODE_OLD_3DS || state.oldConsole))
+        return PORT_OLD_LAYOUT_PAGE_PAUSE_MAP;
+    return PORT_OLD_LAYOUT_PAGE_NONE;
+}
+
+PortOldLayoutControl PortBottomActiveOldControl(const PortBottomUiState &state)
+{
+    if (!state.pointerDown || state.pressedHit != PORT_BOTTOM_HIT_OLD_LAYOUT)
+        return PORT_OLD_LAYOUT_NONE;
+    const PortOldLayoutPage page = PortBottomOldLayoutPage(state);
+    if (page == PORT_OLD_LAYOUT_PAGE_NONE || page != state.oldLayoutStartPage)
+        return PORT_OLD_LAYOUT_NONE;
+    return PortOldLayoutAt(page, state.startX, state.startY);
 }
 
 bool PortBottomApplyStateAction(PortBottomUiState &state, PortBottomAction action)
@@ -922,6 +985,17 @@ bool PortBottomApplyStateAction(PortBottomUiState &state, PortBottomAction actio
         state.touchActionCounter++;
         return true;
     case PORT_BOTTOM_ACT_TOGGLE_FULL:
+        if (state.screenMode == PORT_BOTTOM_MODE_OLD_3DS) {
+            state.fullMapOverride = !state.fullMapOverride;
+            // The small map has no center button, so closing the expanded view resumes following.
+            state.followPlayer = true;
+            state.rotateWithCamera = true;
+            state.overlayMode = PORT_BOTTOM_OVERLAY_NONE;
+            state.pendingSelectionValue = -1;
+            state.pressedPickerValue = -1;
+            state.touchActionCounter++;
+            return true;
+        }
         if (state.screenMode == PORT_BOTTOM_MODE_GROVE_SPLIT || state.screenMode == PORT_BOTTOM_MODE_PANORAMA ||
             state.screenMode == PORT_BOTTOM_MODE_TOUCH_STICKS) {
             state.fullMapOverride = !state.fullMapOverride;
@@ -1072,7 +1146,7 @@ bool PortBottomFingerprintUrgentEqual(const PortBottomRenderFingerprint &a, cons
            a.activeWeaponSlot == b.activeWeaponSlot && a.activeRadioStation == b.activeRadioStation &&
            a.hasUserTracks == b.hasUserTracks && a.pressedPickerValue == b.pressedPickerValue &&
            a.weaponInventoryHash == b.weaponInventoryHash && a.radioTunable == b.radioTunable &&
-           a.weaponsLocked == b.weaponsLocked && a.poolHash == b.poolHash &&
+           a.weaponsLocked == b.weaponsLocked && a.oldLayoutHash == b.oldLayoutHash && a.poolHash == b.poolHash &&
            a.retryPromptState == b.retryPromptState && a.locRevision == b.locRevision;
 }
 
@@ -1156,6 +1230,7 @@ void PortBottomGetMapBezelMetrics(PortBottomUiView view, float *outInsetPx, floa
     case PORT_BOTTOM_VIEW_GROVE_SPLIT:
     case PORT_BOTTOM_VIEW_PANORAMA:
     case PORT_BOTTOM_VIEW_TOUCH_STICKS:
+    case PORT_BOTTOM_VIEW_OLD_3DS:
         inset = 5.0f;
         radius = 10.0f;
         break;
@@ -1385,9 +1460,11 @@ const char *PortBottomMenuBadgeLabel(PortBottomMenuBadge badge)
 
 const char *PortBottomModeNote(int mode)
 {
-    if (mode != PORT_BOTTOM_MODE_TOUCH_STICKS)
-        return "";
-    return PortLocGet("desc.mode_touch_sticks_note");
+    if (mode == PORT_BOTTOM_MODE_TOUCH_STICKS)
+        return PortLocGet("desc.mode_touch_sticks_note");
+    if (mode == PORT_BOTTOM_MODE_OLD_3DS)
+        return PortLocGet("desc.mode_old_3ds_note");
+    return "";
 }
 
 void PortBottomDescribeMenuOption(PortBottomMenuItemId itemId, bool inMainMenu, bool customBranding,
@@ -2006,11 +2083,11 @@ static int Utf8StepBytes(const char *p)
     const unsigned char b = (unsigned char)p[0];
     if (b < 0x80u)
         return 1;
-    if ((b & 0xE0u) == 0xC0u && ((unsigned char)p[1] & 0xC0u) == 0x80u)
+    if (b >= 0xC2u && b <= 0xDFu && ((unsigned char)p[1] & 0xC0u) == 0x80u)
         return 2;
-    if ((b & 0xF0u) == 0xE0u && ((unsigned char)p[1] & 0xC0u) == 0x80u && ((unsigned char)p[2] & 0xC0u) == 0x80u)
+    if (b >= 0xE0u && b <= 0xEFu && ((unsigned char)p[1] & 0xC0u) == 0x80u && ((unsigned char)p[2] & 0xC0u) == 0x80u)
         return 3;
-    if ((b & 0xF8u) == 0xF0u && ((unsigned char)p[1] & 0xC0u) == 0x80u && ((unsigned char)p[2] & 0xC0u) == 0x80u &&
+    if (b >= 0xF0u && b <= 0xF4u && ((unsigned char)p[1] & 0xC0u) == 0x80u && ((unsigned char)p[2] & 0xC0u) == 0x80u &&
         ((unsigned char)p[3] & 0xC0u) == 0x80u)
         return 4;
     return 1;

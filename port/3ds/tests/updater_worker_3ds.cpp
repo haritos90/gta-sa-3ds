@@ -42,16 +42,23 @@ const char LOOKUP_URL_ROOT[] = "https://github.com/haritos90/gta-sa-3ds/releases
 
 u64 clockMs;
 u64 lookupEndMs;
+u64 packageEndMs;
 u64 writeEndMs;
 int writesFinished;
 int writesStarted;
 int installSawCancel;
+int packageDownloadEntered;
+int ignoreCancelInLookup;
 int homeLocks;
 int homeUnlocks;
 int threadsStarted;
 int threadsFreed;
 int requests;
 int packageRequests;
+pthread_mutex_t mockMutex = PTHREAD_MUTEX_INITIALIZER;
+std::string lastRequestPath;
+std::string overrideLatestJson;
+std::string overrideListJson;
 // The next installs end with this reason and code; no reason means success.
 const char *installReason;
 u32 installResult;
@@ -88,12 +95,35 @@ std::string PayloadSums()
     return std::string(hex) + "  gtasa-3ds-link.cia\n";
 }
 
-std::string ReleaseJson()
+std::string ReleaseJsonForVersion(const char *version, bool draft, bool prerelease)
 {
-    const std::string root = LOOKUP_URL_ROOT;
-    return "{\"tag_name\":\"v99.0.0\",\"draft\":false,\"prerelease\":false,\"assets\":["
+    const std::string ver = version;
+    const std::string root = "https://github.com/haritos90/gta-sa-3ds/releases/download/v" + ver + "/";
+    return "{\"tag_name\":\"v" + ver + "\",\"draft\":" + (draft ? "true" : "false") +
+           ",\"prerelease\":" + (prerelease ? "true" : "false") + ",\"assets\":["
            "{\"name\":\"gtasa-3ds-link.cia\",\"size\":7,\"browser_download_url\":\"" + root + "gtasa-3ds-link.cia\"},"
            "{\"name\":\"SHA256SUMS\",\"size\":85,\"browser_download_url\":\"" + root + "SHA256SUMS\"}]}";
+}
+
+std::string ReleaseJson()
+{
+    return ReleaseJsonForVersion("99.0.0", false, false);
+}
+
+void SetMockFeeds(const std::string &latest, const std::string &list)
+{
+    pthread_mutex_lock(&mockMutex);
+    overrideLatestJson = latest;
+    overrideListJson = list;
+    pthread_mutex_unlock(&mockMutex);
+}
+
+std::string GetLastRequestPath()
+{
+    pthread_mutex_lock(&mockMutex);
+    std::string path = lastRequestPath;
+    pthread_mutex_unlock(&mockMutex);
+    return path;
 }
 
 // Let the worker reach a state while the clock advances, up to a real-time limit.
@@ -522,6 +552,343 @@ void TestBackgroundCheckRetriesAfterSuspendOnly()
     __atomic_store_n(&lookupEndMs, (u64)0, __ATOMIC_RELEASE);
 }
 
+#ifndef GTASA_3DS_SEPARATE_ROOT
+void TestChannelEndpointsAndSelection()
+{
+    PortUpdateInit(0, NULL, true);
+    CHECK(PortUpdateGetChannel() == PORT_UPDATE_CHANNEL_STABLE);
+    PortUpdateStatus status;
+    PortUpdateGetStatus(&status);
+    CHECK(status.channel == PORT_UPDATE_CHANNEL_STABLE);
+    CHECK(!status.isDowngrade);
+
+    // Invalid enum values clamp to Stable.
+    PortUpdateSetChannel((PortUpdateChannel)99);
+    CHECK(PortUpdateGetChannel() == PORT_UPDATE_CHANNEL_STABLE);
+
+    SetMockFeeds("", "[" + ReleaseJsonForVersion("99.0.0", false, false) + "," +
+                         ReleaseJsonForVersion("100.0.0-unstable", false, true) + "]");
+    FindRelease();
+    CHECK(GetLastRequestPath() == "/repos/haritos90/gta-sa-3ds/releases/latest");
+    PortUpdateGetStatus(&status);
+    CHECK(strcmp(status.latestVersion, "99.0.0") == 0);
+    CHECK(!status.isDowngrade);
+
+    // Switching to Unstable clears stale metadata and fetches the release array.
+    PortUpdateSetChannel(PORT_UPDATE_CHANNEL_UNSTABLE);
+    CHECK(PortUpdateGetChannel() == PORT_UPDATE_CHANNEL_UNSTABLE);
+    PortUpdateGetStatus(&status);
+    CHECK(status.state == PORT_UPDATE_IDLE);
+    CHECK(status.channel == PORT_UPDATE_CHANNEL_UNSTABLE);
+    CHECK(status.latestVersion[0] == '\0' && status.releaseTag[0] == '\0');
+    CHECK(status.assetName[0] == '\0' && status.releaseNotes[0] == '\0');
+    CHECK(!status.isDowngrade);
+
+    int freed = threadsFreed;
+    PortUpdateCheckNow();
+    CHECK(WaitForFreedThread(freed));
+    CHECK(GetLastRequestPath() == "/repos/haritos90/gta-sa-3ds/releases?per_page=10");
+    PortUpdateGetStatus(&status);
+    CHECK(status.state == PORT_UPDATE_AVAILABLE);
+    CHECK(strcmp(status.latestVersion, "100.0.0-unstable") == 0);
+
+    // Unstable track graduates onto a higher stable release.
+    SetMockFeeds("", "[" + ReleaseJsonForVersion("100.0.0-unstable", false, true) + "," +
+                         ReleaseJsonForVersion("100.0.0", false, false) + "]");
+    freed = threadsFreed;
+    PortUpdateCheckNow();
+    CHECK(WaitForFreedThread(freed));
+    PortUpdateGetStatus(&status);
+    CHECK(status.state == PORT_UPDATE_AVAILABLE);
+    CHECK(strcmp(status.latestVersion, "100.0.0") == 0);
+    CHECK(!status.isDowngrade);
+
+    // Valid array containing only drafts reports no releases published cleanly.
+    SetMockFeeds("", "[" + ReleaseJsonForVersion("101.0.0", true, false) + "]");
+    freed = threadsFreed;
+    PortUpdateCheckNow();
+    CHECK(WaitForFreedThread(freed));
+    PortUpdateGetStatus(&status);
+    CHECK(status.state == PORT_UPDATE_UP_TO_DATE);
+    CHECK(strcmp(status.detail, "No releases published") == 0);
+
+    SetMockFeeds("", "");
+    PortUpdateSetChannel(PORT_UPDATE_CHANNEL_STABLE);
+}
+
+void TestMidCheckChannelSwitchDiscardsStaleResult()
+{
+    PortUpdateInit(0, NULL, true);
+    SetMockFeeds(ReleaseJsonForVersion("88.0.0", false, false),
+                 "[" + ReleaseJsonForVersion("100.0.0-unstable", false, true) + "]");
+    __atomic_store_n(&ignoreCancelInLookup, 1, __ATOMIC_RELEASE);
+
+    // Late HTTP 200 response from the old channel must be discarded after switching.
+    int freed = threadsFreed;
+    u64 start = Now();
+    __atomic_store_n(&lookupEndMs, start + 10000, __ATOMIC_RELEASE);
+    PortUpdateCheckNow();
+    CHECK(ReachState(PORT_UPDATE_CHECKING));
+
+    PortUpdateSetChannel(PORT_UPDATE_CHANNEL_UNSTABLE);
+    CHECK(Now() - start <= 300);
+    CHECK(PortUpdateGetChannel() == PORT_UPDATE_CHANNEL_UNSTABLE);
+    PortUpdateStatus status;
+    PortUpdateGetStatus(&status);
+    CHECK(status.state == PORT_UPDATE_IDLE);
+
+    __atomic_store_n(&clockMs, start + 10000, __ATOMIC_RELEASE);
+    CHECK(WaitForFreedThread(freed));
+    PortUpdateGetStatus(&status);
+    CHECK(status.channel == PORT_UPDATE_CHANNEL_UNSTABLE);
+    CHECK(status.state == PORT_UPDATE_IDLE);
+    CHECK(status.latestVersion[0] == '\0');
+
+    // Switching mid-check and calling CheckNow queues the new channel check until exit.
+    PortUpdateSetChannel(PORT_UPDATE_CHANNEL_STABLE);
+    freed = threadsFreed;
+    start = Now();
+    __atomic_store_n(&lookupEndMs, start + 10000, __ATOMIC_RELEASE);
+    PortUpdateCheckNow();
+    CHECK(ReachState(PORT_UPDATE_CHECKING));
+
+    PortUpdateSetChannel(PORT_UPDATE_CHANNEL_UNSTABLE);
+    PortUpdateCheckNow();
+    PortUpdateGetStatus(&status);
+    CHECK(status.channel == PORT_UPDATE_CHANNEL_UNSTABLE);
+    CHECK(status.state == PORT_UPDATE_CHECKING);
+    CHECK(threadsFreed == freed);
+
+    __atomic_store_n(&lookupEndMs, (u64)0, __ATOMIC_RELEASE);
+    __atomic_store_n(&clockMs, start + 10000, __ATOMIC_RELEASE);
+    for (int i = 0; i < 20000 && threadsFreed < freed + 2; i++) {
+        PortUpdatePoll();
+        usleep(100);
+    }
+    CHECK(threadsFreed == freed + 2);
+    CHECK(GetLastRequestPath() == "/repos/haritos90/gta-sa-3ds/releases?per_page=10");
+    PortUpdateGetStatus(&status);
+    CHECK(status.channel == PORT_UPDATE_CHANNEL_UNSTABLE);
+    CHECK(status.state == PORT_UPDATE_AVAILABLE);
+    CHECK(strcmp(status.latestVersion, "100.0.0-unstable") == 0);
+
+    // Switching A -> B -> A must not let A's exiting worker overwrite state.
+    PortUpdateSetChannel(PORT_UPDATE_CHANNEL_STABLE);
+    freed = threadsFreed;
+    start = Now();
+    __atomic_store_n(&lookupEndMs, start + 10000, __ATOMIC_RELEASE);
+    PortUpdateCheckNow();
+    CHECK(ReachState(PORT_UPDATE_CHECKING));
+    PortUpdateSetChannel(PORT_UPDATE_CHANNEL_UNSTABLE);
+    PortUpdateSetChannel(PORT_UPDATE_CHANNEL_STABLE);
+    __atomic_store_n(&clockMs, start + 10000, __ATOMIC_RELEASE);
+    CHECK(WaitForFreedThread(freed));
+    PortUpdateGetStatus(&status);
+    CHECK(status.channel == PORT_UPDATE_CHANNEL_STABLE);
+    CHECK(status.state == PORT_UPDATE_IDLE);
+    CHECK(status.latestVersion[0] == '\0');
+
+    // Switching channels after queueing CheckNow behind a blocked check clears the pending check.
+    freed = threadsFreed;
+    const int started = threadsStarted;
+    start = Now();
+    __atomic_store_n(&lookupEndMs, start + 10000, __ATOMIC_RELEASE);
+    PortUpdateCheckNow();
+    CHECK(ReachState(PORT_UPDATE_CHECKING));
+    PortUpdateCheckNow();
+    CHECK(threadsFreed == freed);
+    PortUpdateSetChannel(PORT_UPDATE_CHANNEL_UNSTABLE);
+    __atomic_store_n(&lookupEndMs, (u64)0, __ATOMIC_RELEASE);
+    __atomic_store_n(&clockMs, start + 10000, __ATOMIC_RELEASE);
+    CHECK(WaitForFreedThread(freed));
+    for (int i = 0; i < 50; i++) {
+        PortUpdatePoll();
+        usleep(1000);
+    }
+    CHECK(threadsStarted == started + 1);
+    CHECK(threadsFreed == freed + 1);
+    PortUpdateGetStatus(&status);
+    CHECK(status.channel == PORT_UPDATE_CHANNEL_UNSTABLE);
+    CHECK(status.state == PORT_UPDATE_IDLE);
+    CHECK(status.latestVersion[0] == '\0');
+
+    __atomic_store_n(&ignoreCancelInLookup, 0, __ATOMIC_RELEASE);
+    __atomic_store_n(&lookupEndMs, (u64)0, __ATOMIC_RELEASE);
+    SetMockFeeds("", "");
+}
+
+volatile int lockBannerEntered;
+volatile int lockBannerRelease;
+
+PortUpdateBannerResult LockBannerHook(const char *, const char *, PortUpdateBannerStageFn onStage,
+                                      PortUpdateBannerProgressFn, PortUpdateBannerCancelFn, void *user,
+                                      uint32_t *, char *, size_t)
+{
+    if (onStage)
+        onStage(PORT_UPDATE_VERIFYING, "Building custom HOME banner...", user);
+    __atomic_store_n(&lockBannerEntered, 1, __ATOMIC_RELEASE);
+    for (int i = 0; i < 20000 && !__atomic_load_n(&lockBannerRelease, __ATOMIC_ACQUIRE); i++)
+        usleep(100);
+    return PORT_UPDATE_BANNER_PASSTHROUGH;
+}
+
+void TestChannelLockedDuringActiveInstall()
+{
+    PortUpdateInit(0, NULL, true);
+    SetMockFeeds("", "");
+    unlink(STAGED_PATH);
+    FindRelease();
+    installReason = NULL;
+    installResult = 0;
+
+    // Channel stays locked during download, banner build, active install, and ready-restart.
+    u64 start = Now();
+    __atomic_store_n(&packageDownloadEntered, 0, __ATOMIC_RELEASE);
+    __atomic_store_n(&packageEndMs, start + 1500, __ATOMIC_RELEASE);
+    __atomic_store_n(&lockBannerEntered, 0, __ATOMIC_RELEASE);
+    __atomic_store_n(&lockBannerRelease, 0, __ATOMIC_RELEASE);
+    PortUpdateSetBannerInstallHook(LockBannerHook);
+    const int started = __atomic_load_n(&writesStarted, __ATOMIC_ACQUIRE);
+    const int freed = threadsFreed;
+    PortUpdateStartInstall();
+
+    for (int i = 0; i < 20000 && !__atomic_load_n(&packageDownloadEntered, __ATOMIC_ACQUIRE); i++)
+        usleep(100);
+    CHECK(__atomic_load_n(&packageDownloadEntered, __ATOMIC_ACQUIRE) == 1);
+    PortUpdateStatus status;
+    PortUpdateGetStatus(&status);
+    CHECK(status.state == PORT_UPDATE_DOWNLOADING);
+    PortUpdateSetChannel(PORT_UPDATE_CHANNEL_UNSTABLE);
+    CHECK(PortUpdateGetChannel() == PORT_UPDATE_CHANNEL_STABLE);
+    PortUpdateGetStatus(&status);
+    CHECK(status.state == PORT_UPDATE_DOWNLOADING);
+    __atomic_store_n(&packageEndMs, (u64)0, __ATOMIC_RELEASE);
+
+    for (int i = 0; i < 20000 && !__atomic_load_n(&lockBannerEntered, __ATOMIC_ACQUIRE); i++)
+        usleep(100);
+    CHECK(__atomic_load_n(&lockBannerEntered, __ATOMIC_ACQUIRE) == 1);
+    PortUpdateSetChannel(PORT_UPDATE_CHANNEL_UNSTABLE);
+    CHECK(PortUpdateGetChannel() == PORT_UPDATE_CHANNEL_STABLE);
+    __atomic_store_n(&writeEndMs, Now() + 1500, __ATOMIC_RELEASE);
+    __atomic_store_n(&lockBannerRelease, 1, __ATOMIC_RELEASE);
+
+    for (int i = 0; i < 20000 && __atomic_load_n(&writesStarted, __ATOMIC_ACQUIRE) == started; i++)
+        usleep(100);
+    CHECK(__atomic_load_n(&writesStarted, __ATOMIC_ACQUIRE) != started);
+    PortUpdateSetChannel(PORT_UPDATE_CHANNEL_UNSTABLE);
+    CHECK(PortUpdateGetChannel() == PORT_UPDATE_CHANNEL_STABLE);
+
+    __atomic_store_n(&clockMs, __atomic_load_n(&writeEndMs, __ATOMIC_ACQUIRE), __ATOMIC_RELEASE);
+    CHECK(WaitForFreedThread(freed));
+    PortUpdateSetBannerInstallHook(NULL);
+    PortUpdateGetStatus(&status);
+    CHECK(status.state == PORT_UPDATE_READY_RESTART);
+    PortUpdateSetChannel(PORT_UPDATE_CHANNEL_UNSTABLE);
+    CHECK(PortUpdateGetChannel() == PORT_UPDATE_CHANNEL_STABLE);
+    PortUpdateGetStatus(&status);
+    CHECK(status.state == PORT_UPDATE_READY_RESTART);
+}
+#endif
+
+#ifdef GTASA_3DS_TEST_UNSTABLE
+int downgradeBannerCalls;
+
+PortUpdateBannerResult DowngradeBannerHook(const char *, const char *, PortUpdateBannerStageFn,
+                                           PortUpdateBannerProgressFn, PortUpdateBannerCancelFn, void *,
+                                           uint32_t *, char *, size_t)
+{
+    downgradeBannerCalls++;
+    return PORT_UPDATE_BANNER_INSTALLED;
+}
+
+void TestUnstableDowngradeStagesStableCia()
+{
+    const char *stablePath = "sdmc:/cias/gtasa-3ds-1.9.0.cia";
+    unlink(stablePath);
+    PortUpdateInit(0, NULL, true);
+    SetMockFeeds(ReleaseJsonForVersion("1.9.0", false, false),
+                 "[" + ReleaseJsonForVersion("1.9.0", false, false) + "," +
+                     ReleaseJsonForVersion("2.0.0-unstable", false, true) + "]");
+
+    // Unstable build on Stable track offers staging the lower Stable CIA.
+    int freed = threadsFreed;
+    PortUpdateCheckNow();
+    CHECK(WaitForFreedThread(freed));
+    PortUpdateStatus status;
+    PortUpdateGetStatus(&status);
+    CHECK(status.state == PORT_UPDATE_AVAILABLE);
+    CHECK(status.isDowngrade);
+    CHECK(strcmp(status.latestVersion, "1.9.0") == 0);
+    CHECK(strcmp(status.detail, "Stable v1.9.0 ready to stage") == 0);
+
+    // Downgrade install skips banner hook and CIA install, leaving the file on SD.
+    downgradeBannerCalls = 0;
+    const int writesBefore = writesStarted;
+    PortUpdateSetBannerInstallHook(DowngradeBannerHook);
+    freed = threadsFreed;
+    PortUpdateStartInstall();
+    CHECK(WaitForFreedThread(freed));
+    PortUpdateSetBannerInstallHook(NULL);
+
+    CHECK(downgradeBannerCalls == 0);
+    CHECK(writesStarted == writesBefore);
+    PortUpdateGetStatus(&status);
+    CHECK(status.state == PORT_UPDATE_STAGED_CIA);
+    CHECK(status.isDowngrade);
+    CHECK(status.installResult == 0);
+    CHECK(strcmp(status.detail, "Stable v1.9.0 saved to SD") == 0);
+    CHECK(strcmp(status.nextStep,
+                 "Uninstall current title, open FBI -> SD -> cias, and install gtasa-3ds-1.9.0.cia") == 0);
+    char buf[32] = "";
+    FILE *file = fopen(stablePath, "rb");
+    CHECK(file != NULL);
+    if (file) {
+        size_t len = fread(buf, 1, sizeof(buf) - 1, file);
+        fclose(file);
+        CHECK(len == strlen(PAYLOAD) && memcmp(buf, PAYLOAD, len) == 0);
+    }
+
+    // Re-running downgrade staging reuses the verified CIA already on SD without re-downloading.
+    const int pkgBeforeReuse = packageRequests;
+    freed = threadsFreed;
+    PortUpdateCheckNow();
+    CHECK(WaitForFreedThread(freed));
+    PortUpdateSetBannerInstallHook(DowngradeBannerHook);
+    freed = threadsFreed;
+    PortUpdateStartInstall();
+    CHECK(WaitForFreedThread(freed));
+    PortUpdateSetBannerInstallHook(NULL);
+    CHECK(packageRequests == pkgBeforeReuse);
+    CHECK(downgradeBannerCalls == 0);
+    CHECK(writesStarted == writesBefore);
+    PortUpdateGetStatus(&status);
+    CHECK(status.state == PORT_UPDATE_STAGED_CIA);
+    CHECK(status.isDowngrade);
+    unlink(stablePath);
+
+    // Switching to Unstable sees 2.0.0-unstable as up to date and does not offer downgrade.
+    PortUpdateSetChannel(PORT_UPDATE_CHANNEL_UNSTABLE);
+    freed = threadsFreed;
+    PortUpdateCheckNow();
+    CHECK(WaitForFreedThread(freed));
+    PortUpdateGetStatus(&status);
+    CHECK(status.state == PORT_UPDATE_UP_TO_DATE);
+    CHECK(!status.isDowngrade);
+
+    // Once 2.0.0 stable ships, Unstable graduates to it as a normal update.
+    SetMockFeeds("", "[" + ReleaseJsonForVersion("2.0.0-unstable", false, true) + "," +
+                         ReleaseJsonForVersion("2.0.0", false, false) + "]");
+    freed = threadsFreed;
+    PortUpdateCheckNow();
+    CHECK(WaitForFreedThread(freed));
+    PortUpdateGetStatus(&status);
+    CHECK(status.state == PORT_UPDATE_AVAILABLE);
+    CHECK(!status.isDowngrade);
+    CHECK(strcmp(status.latestVersion, "2.0.0") == 0);
+    SetMockFeeds("", "");
+}
+#endif
+
 }  // namespace
 
 extern "C" {
@@ -578,18 +945,28 @@ int PortUpdateNetHttpsRequest(const char *, uint16_t, const char *path, const ch
                               void *user, char *errorOut, size_t errorSize)
 {
     __atomic_add_fetch(&requests, 1, __ATOMIC_ACQ_REL);
+    pthread_mutex_lock(&mockMutex);
+    lastRequestPath = path ? path : "";
+    const std::string latestCopy = overrideLatestJson;
+    const std::string listCopy = overrideListJson;
+    pthread_mutex_unlock(&mockMutex);
     WaitUntil(&lookupEndMs);
-    if (shouldCancel(user)) {
+    if (!__atomic_load_n(&ignoreCancelInLookup, __ATOMIC_ACQUIRE) && shouldCancel(user)) {
         snprintf(errorOut, errorSize, "Cancelled");
         return -1;
     }
     std::string body = PAYLOAD;
     if (strstr(path, "SHA256SUMS"))
         body = PayloadSums();
+    else if (strstr(path, "per_page="))
+        body = listCopy.empty() ? ("[" + ReleaseJson() + "]") : listCopy;
     else if (strstr(path, "latest"))
-        body = ReleaseJson();
-    else
+        body = latestCopy.empty() ? ReleaseJson() : latestCopy;
+    else {
         packageRequests++;
+        __atomic_store_n(&packageDownloadEntered, 1, __ATOMIC_RELEASE);
+        WaitUntil(&packageEndMs);
+    }
     char header[96];
     int length = snprintf(header, sizeof(header), "HTTP/1.1 200 OK\r\nContent-Length: %u\r\n\r\n",
                           (unsigned)body.size());
@@ -651,6 +1028,8 @@ int main()
     PortUpdateInit(0, NULL, true);
 #ifdef GTASA_3DS_SEPARATE_ROOT
     TestNoRequestLeavesTheConsole();
+#elif defined(GTASA_3DS_TEST_UNSTABLE)
+    TestUnstableDowngradeStagesStableCia();
 #else
     TestShutdownWithoutAWorker();
     TestBackgroundCheckRetriesAfterSuspendOnly();
@@ -664,6 +1043,9 @@ int main()
     TestDownloadNeedsRoomForTwoCopies();
     TestBannerHookAndInstalledCiaFlag();
     TestSuspendDuringBannerBuildPreservesStagedPackage();
+    TestChannelEndpointsAndSelection();
+    TestMidCheckChannelSwitchDiscardsStaleResult();
+    TestChannelLockedDuringActiveInstall();
 #endif
     if (chdir("/") == 0) {
         rmdir((std::string(folder) + "/sdmc:/cias").c_str());

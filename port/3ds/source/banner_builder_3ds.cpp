@@ -32,6 +32,7 @@ bool PortBannerBuildSceneCbmdCancelable(
 
 char *getDvdGamePath();
 extern "C" void PortUpdateRecordAppliedBannerPreset(int preset);
+extern "C" void PortUpdateRecordDeferredBanner();
 #endif
 
 #ifdef fopen
@@ -493,6 +494,43 @@ bool CancelRequested(bool (*shouldCancel)(void *), void *cancelUser)
     return shouldCancel && shouldCancel(cancelUser);
 }
 
+bool IsGroveStreetWanted(const PortBannerState &state, bool hasState, int savedPreset)
+{
+    if (hasState && state.declined)
+        return false;
+    if (PortBannerClampPreset(savedPreset) != PORT_BANNER_PRESET_DEFAULT)
+        return true;
+    if (hasState) {
+        return PortBannerClampPreset(state.wantedPreset) != PORT_BANNER_PRESET_DEFAULT ||
+               PortBannerClampPreset(state.appliedPreset) != PORT_BANNER_PRESET_DEFAULT;
+    }
+    return false;
+}
+
+PortBannerLaunchAction EvaluateLaunchPolicy(bool installedCia, bool customBrandingBuild,
+                                            const PortBannerState &state, bool hasState,
+                                            int savedPreset, const char *currentVersion)
+{
+    if (!installedCia || customBrandingBuild)
+        return PORT_BANNER_LAUNCH_NONE;
+    if (hasState && state.declined)
+        return PORT_BANNER_LAUNCH_NONE;
+
+    const bool userWanted = IsGroveStreetWanted(state, hasState, savedPreset);
+    if (hasState) {
+        if (!userWanted && state.prompted)
+            return PORT_BANNER_LAUNCH_NONE;
+        const bool alreadyApplied =
+            (PortBannerClampPreset(state.appliedPreset) != PORT_BANNER_PRESET_DEFAULT &&
+             state.appliedHash != 0u &&
+             currentVersion && currentVersion[0] != '\0' &&
+             std::strcmp(state.appliedVersion, currentVersion) == 0);
+        if (alreadyApplied)
+            return PORT_BANNER_LAUNCH_NONE;
+    }
+    return userWanted ? PORT_BANNER_LAUNCH_RESUME : PORT_BANNER_LAUNCH_PROMPT;
+}
+
 }  // namespace
 
 int PortBannerClampPreset(int preset)
@@ -746,6 +784,7 @@ bool BuildBannerPayloadWithProgress(const char *gameRootDir, int preset,
         if (!wm.indices.empty())
             meshes.push_back(std::move(wm));
     }
+    extracted = PortBannerExtractedScene();
     if (meshes.empty())
         return false;
 
@@ -892,11 +931,15 @@ bool PortBannerBuildPayload(const char *gameRootDir, int preset,
                                           outCbmd, outSmdh, outHash, NULL, NULL);
 }
 
-bool PortBannerLoadState(const char *userDir, PortBannerState *outState)
+bool LoadStateEx(const char *userDir, PortBannerState *outState, bool *outSawDeclined, bool *outSawWanted)
 {
     if (!outState)
         return false;
     std::memset(outState, 0, sizeof(*outState));
+    if (outSawDeclined)
+        *outSawDeclined = false;
+    if (outSawWanted)
+        *outSawWanted = false;
 
     const std::string path = StateFilePath(userDir);
     PortPersistRecover(path.c_str());
@@ -905,6 +948,8 @@ bool PortBannerLoadState(const char *userDir, PortBannerState *outState)
     if (!fp)
         return false;
 
+    bool sawDeclined = false;
+    bool sawWanted = false;
     char line[160];
     while (fgets(line, sizeof(line), fp)) {
         TrimLine(line);
@@ -920,16 +965,43 @@ bool PortBannerLoadState(const char *userDir, PortBannerState *outState)
         TrimLine(val);
         if (std::strcmp(key, "prompted") == 0) {
             outState->prompted = (std::atoi(val) != 0);
+        } else if (std::strcmp(key, "declined") == 0) {
+            outState->declined = (std::atoi(val) != 0);
+            sawDeclined = true;
+        } else if (std::strcmp(key, "wanted_preset") == 0) {
+            outState->wantedPreset = PortBannerClampPreset(std::atoi(val));
+            sawWanted = true;
         } else if (std::strcmp(key, "applied_preset") == 0) {
             outState->appliedPreset = PortBannerClampPreset(std::atoi(val));
         } else if (std::strcmp(key, "applied_version") == 0) {
             std::snprintf(outState->appliedVersion, sizeof(outState->appliedVersion), "%s", val);
         } else if (std::strcmp(key, "applied_hash") == 0) {
             outState->appliedHash = static_cast<uint32_t>(std::strtoul(val, NULL, 16));
+        } else if (std::strcmp(key, "failed_version") == 0) {
+            std::snprintf(outState->failedVersion, sizeof(outState->failedVersion), "%s", val);
+        } else if (std::strcmp(key, "failed_asset_sig") == 0) {
+            outState->failedAssetSig = static_cast<uint32_t>(std::strtoul(val, NULL, 16));
         }
     }
     fclose(fp);
+    // Preserve legacy state files written before declined and wanted_preset keys existed.
+    if (!sawWanted)
+        outState->wantedPreset = outState->appliedPreset;
+    if (!sawDeclined) {
+        outState->declined = (outState->prompted &&
+                              outState->appliedPreset == PORT_BANNER_PRESET_DEFAULT &&
+                              outState->wantedPreset == PORT_BANNER_PRESET_DEFAULT);
+    }
+    if (outSawDeclined)
+        *outSawDeclined = sawDeclined;
+    if (outSawWanted)
+        *outSawWanted = sawWanted;
     return true;
+}
+
+bool PortBannerLoadState(const char *userDir, PortBannerState *outState)
+{
+    return LoadStateEx(userDir, outState, NULL, NULL);
 }
 
 bool PortBannerSaveState(const char *userDir, const PortBannerState &state)
@@ -943,13 +1015,21 @@ bool PortBannerSaveState(const char *userDir, const PortBannerState &state)
 
     int written = std::fprintf(fp,
                                "prompted=%d\n"
+                               "declined=%d\n"
+                               "wanted_preset=%d\n"
                                "applied_preset=%d\n"
                                "applied_version=%s\n"
-                               "applied_hash=%08x\n",
+                               "applied_hash=%08x\n"
+                               "failed_version=%s\n"
+                               "failed_asset_sig=%08x\n",
                                state.prompted ? 1 : 0,
+                               state.declined ? 1 : 0,
+                               PortBannerClampPreset(state.wantedPreset),
                                PortBannerClampPreset(state.appliedPreset),
                                state.appliedVersion,
-                               static_cast<unsigned>(state.appliedHash));
+                               static_cast<unsigned>(state.appliedHash),
+                               state.failedVersion,
+                               static_cast<unsigned>(state.failedAssetSig));
     bool ok = (written > 0) && (fflush(fp) == 0);
     if (fclose(fp) != 0)
         ok = false;
@@ -967,17 +1047,40 @@ bool PortBannerSaveState(const char *userDir, const PortBannerState &state)
 bool PortBannerShouldPromptFirstLaunch(bool installedCia, bool customBrandingBuild,
                                        const char *userDir, int savedPreset)
 {
+    PortBannerState state;
+    const bool hasState = PortBannerLoadState(userDir, &state);
+    return EvaluateLaunchPolicy(installedCia, customBrandingBuild, state, hasState,
+                                savedPreset, NULL) == PORT_BANNER_LAUNCH_PROMPT;
+}
+
+PortBannerLaunchAction PortBannerEvaluateLaunch(bool installedCia, bool customBrandingBuild,
+                                                const char *gameRootDir, const char *userDir,
+                                                int savedPreset, const char *currentVersion)
+{
     if (!installedCia || customBrandingBuild)
-        return false;
-    if (PortBannerClampPreset(savedPreset) != PORT_BANNER_PRESET_DEFAULT)
-        return false;
+        return PORT_BANNER_LAUNCH_NONE;
 
     PortBannerState state;
-    if (PortBannerLoadState(userDir, &state)) {
-        if (state.prompted || state.appliedPreset != PORT_BANNER_PRESET_DEFAULT)
-            return false;
+    const bool hasState = PortBannerLoadState(userDir, &state);
+    const PortBannerLaunchAction action =
+        EvaluateLaunchPolicy(installedCia, customBrandingBuild, state, hasState,
+                             savedPreset, currentVersion);
+    if (action == PORT_BANNER_LAUNCH_NONE)
+        return PORT_BANNER_LAUNCH_NONE;
+
+    const uint32_t assetSig = PortBannerComputeAssetsSignature(gameRootDir);
+    if (assetSig == 0u)
+        return PORT_BANNER_LAUNCH_NONE;
+
+    if (hasState &&
+        state.failedAssetSig != 0u &&
+        state.failedAssetSig == assetSig &&
+        currentVersion && currentVersion[0] != '\0' &&
+        std::strcmp(state.failedVersion, currentVersion) == 0) {
+        return PORT_BANNER_LAUNCH_NONE;
     }
-    return true;
+
+    return action;
 }
 
 bool PortBannerReadCiaTmdVersion(const char *ciaPath, uint16_t *outVersion)
@@ -1088,11 +1191,14 @@ PortBannerStatus PortBannerApplySelfRepack(uint64_t titleId, const char *gameRoo
         PortBannerState state;
         std::memset(&state, 0, sizeof(state));
         state.prompted = true;
+        state.declined = (cleanPreset == PORT_BANNER_PRESET_DEFAULT);
+        state.wantedPreset = cleanPreset;
         state.appliedPreset = cleanPreset;
         std::snprintf(state.appliedVersion, sizeof(state.appliedVersion), "%s",
                       appVersion ? appVersion : "");
         state.appliedHash = payloadHash;
-        PortBannerSaveState(userDir, state);
+        if (!PortBannerSaveState(userDir, state))
+            PortDiagEvent("banner state save failed", userDir ? userDir : "");
     }
     return status;
 #else
@@ -1138,15 +1244,18 @@ PortBannerStatus PortBannerPatchAndInstallUpdaterCia(const char *ciaPath, uint64
         smdh.empty() ? NULL : smdh.data(), static_cast<uint32_t>(smdh.size()),
         progressCb, progressCtx, outResult);
 
-    if (status == PORT_BANNER_OK) {
+    if (status == PORT_BANNER_OK && cleanPreset != PORT_BANNER_PRESET_DEFAULT) {
         PortBannerState state;
         std::memset(&state, 0, sizeof(state));
         state.prompted = true;
+        state.declined = false;
+        state.wantedPreset = cleanPreset;
         state.appliedPreset = cleanPreset;
         std::snprintf(state.appliedVersion, sizeof(state.appliedVersion), "%s",
                       targetVersion ? targetVersion : "");
         state.appliedHash = payloadHash;
-        PortBannerSaveState(userDir, state);
+        if (!PortBannerSaveState(userDir, state))
+            PortDiagEvent("banner state save failed", userDir ? userDir : "");
     }
     return status;
 #else
@@ -1176,16 +1285,11 @@ extern "C" PortUpdateBannerResult PortBannerDefaultUpdaterHook(
 
     const uint64_t titleId = 0x0004000000000000ULL | (static_cast<uint64_t>(GTASA_3DS_CIA_UNIQUE_ID) << 8);
     // Keep coerced preset local so the worker never writes UI settings.
-    int preset = PortBannerClampPreset(GetBannerPreset());
-    if (preset == PORT_BANNER_PRESET_DEFAULT) {
-        PortBannerState state;
-        if (PortBannerLoadState(PortGameUserDirectory(), &state) &&
-            PortBannerClampPreset(state.appliedPreset) != PORT_BANNER_PRESET_DEFAULT) {
-            preset = PORT_BANNER_PRESET_GROVE_STREET;
-        }
-    } else if (preset != PORT_BANNER_PRESET_GROVE_STREET) {
-        preset = PORT_BANNER_PRESET_GROVE_STREET;
-    }
+    PortBannerState existingState;
+    const bool hasState = PortBannerLoadState(PortGameUserDirectory(), &existingState);
+    const int preset = IsGroveStreetWanted(existingState, hasState, GetBannerPreset())
+                           ? PORT_BANNER_PRESET_GROVE_STREET
+                           : PORT_BANNER_PRESET_DEFAULT;
 
     uint16_t installedVer = 0u;
     const bool haveInstalledVer = PortBannerSysQueryTmdVersion(titleId, &installedVer);
@@ -1198,23 +1302,35 @@ extern "C" PortUpdateBannerResult PortBannerDefaultUpdaterHook(
     if (shouldCancel && shouldCancel(ctx))
         return PORT_UPDATE_BANNER_CANCELLED;
 
-    if (onStage)
-        onStage(PORT_UPDATE_VERIFYING, PortLocGet("upd.status.applying_banner"), ctx);
-
     std::vector<uint8_t> cbmd;
     std::vector<uint8_t> smdh;
     uint32_t payloadHash = 0u;
+    bool deferredBanner = false;
     if (preset != PORT_BANNER_PRESET_DEFAULT) {
-        UpdaterCancelBridge cancelBridge = {shouldCancel, ctx};
-        if (!BuildBannerPayloadWithProgress(getDvdGamePath(), preset, GTASA_CIA_NAME, GTASA_CIA_LONG_NAME,
-                                              GTASA_CIA_AUTHOR, &cbmd, &smdh, &payloadHash, NULL, NULL,
-                                              shouldCancel ? UpdaterCancelForward : NULL,
-                                              shouldCancel ? &cancelBridge : NULL)) {
-            if (shouldCancel && shouldCancel(ctx))
+        bool buildOk = false;
+        if (PortBannerHasRequiredAssets(getDvdGamePath())) {
+            if (onStage)
+                onStage(PORT_UPDATE_VERIFYING, PortLocGet("upd.status.applying_banner"), ctx);
+            UpdaterCancelBridge cancelBridge = {shouldCancel, ctx};
+            buildOk = BuildBannerPayloadWithProgress(
+                getDvdGamePath(), preset, GTASA_CIA_NAME, GTASA_CIA_LONG_NAME,
+                GTASA_CIA_AUTHOR, &cbmd, &smdh, &payloadHash, NULL, NULL,
+                shouldCancel ? UpdaterCancelForward : NULL,
+                shouldCancel ? &cancelBridge : NULL);
+            if (!buildOk && shouldCancel && shouldCancel(ctx))
                 return PORT_UPDATE_BANNER_CANCELLED;
-            if (errorOut && errorSize > 0u)
-                std::snprintf(errorOut, errorSize, "%s", PortLocGet("upd.status.banner_failed"));
-            return PORT_UPDATE_BANNER_FAILED;
+        }
+        if (!buildOk) {
+            // Defer banner persistence until the updated CIA install succeeds.
+            PortDiagEvent("banner apply deferred", "updater fallback");
+            cbmd.clear();
+            smdh.clear();
+            payloadHash = 0u;
+            if (!haveInstalledVer || !haveReleaseVer || releaseVer > installedVer) {
+                PortUpdateRecordDeferredBanner();
+                return PORT_UPDATE_BANNER_PASSTHROUGH;
+            }
+            deferredBanner = true;
         }
     }
 
@@ -1234,15 +1350,29 @@ extern "C" PortUpdateBannerResult PortBannerDefaultUpdaterHook(
         onProgress ? &bridge : NULL, &sysResult);
 
     if (status == PORT_BANNER_OK) {
-        PortBannerState state;
-        std::memset(&state, 0, sizeof(state));
-        state.prompted = true;
-        state.appliedPreset = preset;
-        std::snprintf(state.appliedVersion, sizeof(state.appliedVersion), "%s",
-                      targetVersion ? targetVersion : "");
-        state.appliedHash = payloadHash;
-        PortBannerSaveState(PortGameUserDirectory(), state);
-        PortUpdateRecordAppliedBannerPreset(preset);
+        if (deferredBanner) {
+            PortBannerState pending;
+            std::memset(&pending, 0, sizeof(pending));
+            pending.prompted = false;
+            pending.declined = false;
+            pending.wantedPreset = PORT_BANNER_PRESET_GROVE_STREET;
+            pending.appliedPreset = PORT_BANNER_PRESET_DEFAULT;
+            if (!PortBannerSaveState(PortGameUserDirectory(), pending))
+                PortDiagEvent("banner state save failed", "updater deferred");
+        } else if (preset != PORT_BANNER_PRESET_DEFAULT) {
+            PortBannerState state;
+            std::memset(&state, 0, sizeof(state));
+            state.prompted = true;
+            state.declined = false;
+            state.wantedPreset = preset;
+            state.appliedPreset = preset;
+            std::snprintf(state.appliedVersion, sizeof(state.appliedVersion), "%s",
+                          targetVersion ? targetVersion : "");
+            state.appliedHash = payloadHash;
+            if (!PortBannerSaveState(PortGameUserDirectory(), state))
+                PortDiagEvent("banner state save failed", "updater applied");
+            PortUpdateRecordAppliedBannerPreset(preset);
+        }
         return PORT_UPDATE_BANNER_INSTALLED;
     }
 

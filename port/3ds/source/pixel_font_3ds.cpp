@@ -259,6 +259,7 @@ bool g_tiersReady = false;
 #if defined(PLATFORM_3DS) && !defined(GTASA_3DS_HOST_TEST)
 RwTexture *g_pixelFontTexture = NULL;
 RwTexture *g_unicodeFontTexture = NULL;
+bool g_unicodeFontFailed = false;
 uint8_t *g_sourceAlpha = NULL;
 int g_sourceWidth = 0;
 int g_sourceHeight = 0;
@@ -2876,6 +2877,8 @@ void PortPixelFontSetTestTiers(const PortPixelFontTier tiers[PORT_PIXEL_FONT_TIE
 }
 
 #if defined(PLATFORM_3DS)
+void PortPixelFontUnicodeInit() {}
+bool PortPixelFontUnicodeReady() { return false; }
 void PortPixelFontUnicodeSetRenderState() {}
 #endif
 #endif
@@ -2883,25 +2886,31 @@ void PortPixelFontUnicodeSetRenderState() {}
 #if defined(PLATFORM_3DS) && !defined(GTASA_3DS_HOST_TEST)
 void PortPixelFontUnicodeInit()
 {
-    if (g_unicodeFontTexture)
+    if (g_unicodeFontTexture || g_unicodeFontFailed)
         return;
     const size_t atlasBytes =
         (size_t)PORT_PIXEL_FONT_UNICODE_ATLAS_WIDTH * (size_t)PORT_PIXEL_FONT_UNICODE_ATLAS_HEIGHT;
     uint8_t *atlas = (uint8_t *)malloc(atlasBytes);
-    if (!atlas)
+    if (!atlas) {
+        g_unicodeFontFailed = true;
         return;
+    }
     if (!PortPixelFontBakeUnicodeAtlas(atlas, atlasBytes, NULL, 0, NULL)) {
         free(atlas);
+        g_unicodeFontFailed = true;
         return;
     }
     RwRaster *raster = PortRenderCreateAlphaFontRaster(PORT_PIXEL_FONT_UNICODE_ATLAS_WIDTH,
                                                        PORT_PIXEL_FONT_UNICODE_ATLAS_HEIGHT, atlas, true);
     free(atlas);
-    if (!raster)
+    if (!raster) {
+        g_unicodeFontFailed = true;
         return;
+    }
     RwTexture *texture = RwTextureCreate(raster);
     if (!texture) {
         RwRasterDestroy(raster);
+        g_unicodeFontFailed = true;
         return;
     }
     RwTextureSetName(texture, "font_uni_px");
@@ -2909,6 +2918,11 @@ void PortPixelFontUnicodeInit()
     RwTextureSetAddressingU(texture, rwTEXTUREADDRESSCLAMP);
     RwTextureSetAddressingV(texture, rwTEXTUREADDRESSCLAMP);
     g_unicodeFontTexture = texture;
+}
+
+bool PortPixelFontUnicodeReady()
+{
+    return g_unicodeFontTexture != NULL;
 }
 
 void PortPixelFontUnicodeSetRenderState()
@@ -3006,6 +3020,7 @@ void PortPixelFontShutdown()
         RwTextureDestroy(g_unicodeFontTexture);
         g_unicodeFontTexture = NULL;
     }
+    g_unicodeFontFailed = false;
 }
 
 bool PortPixelFontReady()

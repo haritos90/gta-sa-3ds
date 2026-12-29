@@ -423,6 +423,169 @@ void TestSha256AndReplace()
     rmdir(dir);
 }
 
+void TestReleaseChannels()
+{
+    CHECK(PortUpdateVersionIsPrerelease("2.0.0-unstable"));
+    CHECK(PortUpdateVersionIsPrerelease("v1.9.0-rc.1"));
+    CHECK(PortUpdateVersionIsPrerelease("1.9.0-alpha.2+build.5"));
+    CHECK(!PortUpdateVersionIsPrerelease("1.9.0"));
+    CHECK(!PortUpdateVersionIsPrerelease("v2.0.0+meta"));
+    CHECK(!PortUpdateVersionIsPrerelease(""));
+    CHECK(!PortUpdateVersionIsPrerelease("not-a-ver"));
+
+    PortUpdateReleaseInfo rel;
+    memset(&rel, 0, sizeof(rel));
+    strcpy(rel.tag, "v1.9.0");
+    strcpy(rel.version, "1.9.0");
+    CHECK(PortUpdateReleaseMatchesChannel(&rel, PORT_UPDATE_CHANNEL_STABLE));
+    CHECK(PortUpdateReleaseMatchesChannel(&rel, PORT_UPDATE_CHANNEL_UNSTABLE));
+
+    rel.draft = true;
+    CHECK(!PortUpdateReleaseMatchesChannel(&rel, PORT_UPDATE_CHANNEL_STABLE));
+    CHECK(!PortUpdateReleaseMatchesChannel(&rel, PORT_UPDATE_CHANNEL_UNSTABLE));
+
+    rel.draft = false;
+    rel.prerelease = true;
+    strcpy(rel.tag, "v2.0.0-unstable");
+    strcpy(rel.version, "2.0.0-unstable");
+    CHECK(!PortUpdateReleaseMatchesChannel(&rel, PORT_UPDATE_CHANNEL_STABLE));
+    CHECK(PortUpdateReleaseMatchesChannel(&rel, PORT_UPDATE_CHANNEL_UNSTABLE));
+
+    // Prerelease SemVer suffix is rejected on Stable even if GitHub flag is false.
+    rel.prerelease = false;
+    CHECK(!PortUpdateReleaseMatchesChannel(&rel, PORT_UPDATE_CHANNEL_STABLE));
+    CHECK(PortUpdateReleaseMatchesChannel(&rel, PORT_UPDATE_CHANNEL_UNSTABLE));
+
+    const char *singleStable =
+        "{\"tag_name\":\"v1.9.0\",\"draft\":false,\"prerelease\":false,\"assets\":["
+        "{\"name\":\"gtasa-3ds-v1.9.0.cia\",\"size\":123,"
+        "\"browser_download_url\":\"https://example.com/gtasa-3ds-v1.9.0.cia\"}]}";
+    CHECK(PortUpdateParseReleaseListJson(singleStable, strlen(singleStable), PORT_UPDATE_CHANNEL_STABLE, &rel));
+    CHECK(strcmp(rel.tag, "v1.9.0") == 0);
+    CHECK(PortUpdateParseReleaseListJson(singleStable, strlen(singleStable), PORT_UPDATE_CHANNEL_UNSTABLE, &rel));
+    CHECK(strcmp(rel.tag, "v1.9.0") == 0);
+
+    const char *singlePre =
+        "{\"tag_name\":\"v2.0.0-unstable\",\"draft\":false,\"prerelease\":true,\"assets\":[]}";
+    CHECK(PortUpdateParseReleaseListJson(singlePre, strlen(singlePre), PORT_UPDATE_CHANNEL_STABLE, &rel));
+    CHECK(rel.tag[0] == '\0');
+    CHECK(PortUpdateParseReleaseListJson(singlePre, strlen(singlePre), PORT_UPDATE_CHANNEL_UNSTABLE, &rel));
+    CHECK(strcmp(rel.tag, "v2.0.0-unstable") == 0);
+
+    const char *singleBadTag = "{\"message\":\"Not Found\"}";
+    CHECK(!PortUpdateParseReleaseListJson(singleBadTag, strlen(singleBadTag), PORT_UPDATE_CHANNEL_STABLE, &rel));
+
+    const char *emptyArr = " \n [] \r\n ";
+    CHECK(PortUpdateParseReleaseListJson(emptyArr, strlen(emptyArr), PORT_UPDATE_CHANNEL_UNSTABLE, &rel));
+    CHECK(rel.tag[0] == '\0');
+
+    const char *draftOnly =
+        "[{\"tag_name\":\"v2.0.0\",\"draft\":true,\"prerelease\":false,\"assets\":[]}]";
+    CHECK(PortUpdateParseReleaseListJson(draftOnly, strlen(draftOnly), PORT_UPDATE_CHANNEL_STABLE, &rel));
+    CHECK(rel.tag[0] == '\0');
+    CHECK(PortUpdateParseReleaseListJson(draftOnly, strlen(draftOnly), PORT_UPDATE_CHANNEL_UNSTABLE, &rel));
+    CHECK(rel.tag[0] == '\0');
+
+    // Array scan skips non-SemVer tags and drafts, picking highest matching SemVer.
+    const char *mixedArr =
+        "["
+        "{\"tag_name\":\"nightly\",\"draft\":false,\"prerelease\":true,\"assets\":[]},"
+        "{\"tag_name\":\"v9.0.0\",\"draft\":true,\"prerelease\":false,\"assets\":[]},"
+        "{\"tag_name\":\"v2.0.0-rc.2\",\"draft\":false,\"prerelease\":true,\"assets\":[]},"
+        "{\"tag_name\":\"v1.9.0\",\"draft\":false,\"prerelease\":false,\"assets\":[]},"
+        "{\"tag_name\":\"v2.0.0-unstable\",\"draft\":false,\"prerelease\":true,\"assets\":[]},"
+        "{\"tag_name\":\"v1.10.0\",\"draft\":false,\"prerelease\":false,\"assets\":[]},"
+        "{\"tag_name\":\"v2.0.0-rc.10\",\"draft\":false,\"prerelease\":true,\"assets\":[]}"
+        "]";
+    CHECK(PortUpdateParseReleaseListJson(mixedArr, strlen(mixedArr), PORT_UPDATE_CHANNEL_STABLE, &rel));
+    CHECK(strcmp(rel.tag, "v1.10.0") == 0);
+    CHECK(PortUpdateParseReleaseListJson(mixedArr, strlen(mixedArr), PORT_UPDATE_CHANNEL_UNSTABLE, &rel));
+    CHECK(strcmp(rel.tag, "v2.0.0-unstable") == 0);
+
+    // Unstable automatically graduates to a higher stable release.
+    const char *graduatedArr =
+        "["
+        "{\"tag_name\":\"v2.0.0-unstable\",\"draft\":false,\"prerelease\":true,\"assets\":[]},"
+        "{\"tag_name\":\"v2.0.0\",\"draft\":false,\"prerelease\":false,\"assets\":[]},"
+        "{\"tag_name\":\"v1.9.0\",\"draft\":false,\"prerelease\":false,\"assets\":[]}"
+        "]";
+    CHECK(PortUpdateParseReleaseListJson(graduatedArr, strlen(graduatedArr), PORT_UPDATE_CHANNEL_UNSTABLE, &rel));
+    CHECK(strcmp(rel.tag, "v2.0.0") == 0 && !rel.prerelease);
+    CHECK(PortUpdateParseReleaseListJson(graduatedArr, strlen(graduatedArr), PORT_UPDATE_CHANNEL_STABLE, &rel));
+    CHECK(strcmp(rel.tag, "v2.0.0") == 0);
+
+    CHECK(!PortUpdateParseReleaseListJson("[{", 2, PORT_UPDATE_CHANNEL_UNSTABLE, &rel));
+    CHECK(!PortUpdateParseReleaseListJson("[123]", 5, PORT_UPDATE_CHANNEL_UNSTABLE, &rel));
+    const char *trailingComma = "[{\"tag_name\":\"v1.0.0\",}]";
+    CHECK(!PortUpdateParseReleaseListJson(trailingComma, strlen(trailingComma), PORT_UPDATE_CHANNEL_UNSTABLE, &rel));
+    const char *trailingObj = "{\"tag_name\":\"v1.0.0\"} trailing";
+    CHECK(!PortUpdateParseReleaseListJson(trailingObj, strlen(trailingObj), PORT_UPDATE_CHANNEL_STABLE, &rel));
+    const char *trailingArr = "[{\"tag_name\":\"v1.0.0\"}] trailing";
+    CHECK(!PortUpdateParseReleaseListJson(trailingArr, strlen(trailingArr), PORT_UPDATE_CHANNEL_STABLE, &rel));
+
+    CHECK(!PortUpdateParseReleaseListJson(NULL, 0, PORT_UPDATE_CHANNEL_STABLE, &rel));
+    CHECK(!PortUpdateParseReleaseListJson("", 0, PORT_UPDATE_CHANNEL_STABLE, &rel));
+    CHECK(!PortUpdateParseReleaseListJson("   ", 3, PORT_UPDATE_CHANNEL_UNSTABLE, &rel));
+
+    const char *nonObjAfterValid = "[{\"tag_name\":\"v1.0.0\"},123]";
+    CHECK(!PortUpdateParseReleaseListJson(nonObjAfterValid, strlen(nonObjAfterValid), PORT_UPDATE_CHANNEL_STABLE,
+                                          &rel));
+    const char *nullAfterValid = "[{\"tag_name\":\"v1.0.0\"},null]";
+    CHECK(!PortUpdateParseReleaseListJson(nullAfterValid, strlen(nullAfterValid), PORT_UPDATE_CHANNEL_UNSTABLE,
+                                          &rel));
+
+    // Non-SemVer metadata matches neither track.
+    PortUpdateReleaseInfo nonSemver;
+    memset(&nonSemver, 0, sizeof(nonSemver));
+    strcpy(nonSemver.tag, "nightly");
+    CHECK(!PortUpdateReleaseMatchesChannel(&nonSemver, PORT_UPDATE_CHANNEL_STABLE));
+    CHECK(!PortUpdateReleaseMatchesChannel(&nonSemver, PORT_UPDATE_CHANNEL_UNSTABLE));
+    nonSemver.tag[0] = '\0';
+    CHECK(!PortUpdateReleaseMatchesChannel(&nonSemver, PORT_UPDATE_CHANNEL_STABLE));
+    CHECK(!PortUpdateReleaseMatchesChannel(&nonSemver, PORT_UPDATE_CHANNEL_UNSTABLE));
+    strcpy(nonSemver.tag, "v1.2");
+    CHECK(!PortUpdateReleaseMatchesChannel(&nonSemver, PORT_UPDATE_CHANNEL_STABLE));
+    CHECK(!PortUpdateReleaseMatchesChannel(&nonSemver, PORT_UPDATE_CHANNEL_UNSTABLE));
+
+    // Prerelease versions longer than 31 characters preserve full text and ordering.
+    const char *longPreArr =
+        "["
+        "{\"tag_name\":\"v2.0.0-alpha.1234567890123456789012345\",\"draft\":false,\"prerelease\":true,\"assets\":[]},"
+        "{\"tag_name\":\"v2.0.0-alpha.1234567890123456789012346\",\"draft\":false,\"prerelease\":true,\"assets\":[]}"
+        "]";
+    CHECK(PortUpdateParseReleaseListJson(longPreArr, strlen(longPreArr), PORT_UPDATE_CHANNEL_UNSTABLE, &rel));
+    CHECK(strcmp(rel.version, "2.0.0-alpha.1234567890123456789012346") == 0);
+
+    // Truncated tag_name, asset name, and asset URL are rejected or skipped cleanly.
+    const char *truncTag =
+        "[{\"tag_name\":\"v2.0.0-alpha.123456789012345678901234567890123456\",\"draft\":false,\"prerelease\":true,"
+        "\"assets\":[]},{\"tag_name\":\"v1.9.0\",\"draft\":false,\"prerelease\":false,\"assets\":[]}]";
+    CHECK(PortUpdateParseReleaseListJson(truncTag, strlen(truncTag), PORT_UPDATE_CHANNEL_UNSTABLE, &rel));
+    CHECK(strcmp(rel.tag, "v1.9.0") == 0);
+
+    std::string longAssetName(100, 'a');
+    longAssetName += ".cia";
+    std::string longAssetUrl = "https://example.com/" + std::string(2060, 'u') + ".cia";
+    std::string truncAssetsJson =
+        "{\"tag_name\":\"v2.0.0\",\"draft\":false,\"prerelease\":false,\"assets\":["
+        "{\"name\":\"" + longAssetName + "\",\"size\":10,\"browser_download_url\":\"https://example.com/a.cia\"},"
+        "{\"name\":\"longurl.cia\",\"size\":10,\"browser_download_url\":\"" + longAssetUrl + "\"},"
+        "{\"name\":\"valid.cia\",\"size\":99,\"browser_download_url\":\"https://example.com/valid.cia\"}"
+        "]}";
+    CHECK(PortUpdateParseReleaseJson(truncAssetsJson.c_str(), truncAssetsJson.size(), &rel));
+    CHECK(strcmp(rel.assetName, "valid.cia") == 0);
+    CHECK(strcmp(rel.assetUrl, "https://example.com/valid.cia") == 0);
+    CHECK(rel.assetSize == 99u);
+
+    PortUpdateStatus status;
+    memset(&status, 0, sizeof(status));
+    CHECK(sizeof(rel.version) == 65);
+    CHECK(sizeof(status.currentVersion) == 65);
+    CHECK(sizeof(status.latestVersion) == 65);
+    CHECK(status.channel == PORT_UPDATE_CHANNEL_STABLE);
+    CHECK(!status.isDowngrade);
+}
+
 void TestStatusAndRoots()
 {
     PortUpdateStatus status;
@@ -506,6 +669,7 @@ int main()
 {
     TestSemVer();
     TestReleaseJson();
+    TestReleaseChannels();
     TestUrlAndHttp();
     TestSha256AndReplace();
     TestStatusAndRoots();

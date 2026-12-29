@@ -97,6 +97,9 @@ extern "C" UInt16 foreign_table[128] = {
 
 static char fontBuffer[FONT_BUFFER_SIZE];
 static char *pFontBufferPosn;
+#ifdef PLATFORM_3DS
+static float s_lastRenderedX3ds;
+#endif
 
 void AsciiToGxtChar(const Char *aStr, char *pOutput) {
   while (*aStr)
@@ -260,6 +263,10 @@ float CFont::GetCharacterSizeFromScript(uint8 Character) {
   // the width in a local: summed straight from the table, the original's last
   // block is scheduled otherwise
   if (proportional) {
+#ifdef PLATFORM_3DS
+    if (Character > FONT_REPLACEMENT_SPACE_CHAR)
+      Character = FONT_REPLACEMENT_SPACE_CHAR;
+#endif
     float fWidth = Size[new_font].x[Character];
     return (fWidth + edge) * scale;
   }
@@ -301,9 +308,14 @@ float CFont::GetCharacterSize(uint8 Character) {
   }
 #endif
 
-  if (Details.Proportional)
+  if (Details.Proportional) {
+#ifdef PLATFORM_3DS
+    if (Character > FONT_REPLACEMENT_SPACE_CHAR)
+      Character = FONT_REPLACEMENT_SPACE_CHAR;
+#endif
     return ((float)Size[Details.Style].x[Character] + Details.EdgeAmount) *
            Details.ScaleX;
+  }
 #ifdef PLATFORM_3DS
   float scaleX;
   FontSnapMetrics3ds(&scaleX, NULL, NULL);
@@ -812,11 +824,14 @@ void CFont::RenderFontBuffer() {
             y = RenderState.Slope * (RenderState.SlopeRefX - x) +
                 RenderState.SlopeRefY;
           if (boundFont != BOUND_UNICODE) {
-            CSprite2d::RenderVertexBuffer();
-            PortPixelFontUnicodeSetRenderState();
-            boundFont = BOUND_UNICODE;
+            PortPixelFontUnicodeInit();
+            if (PortPixelFontUnicodeReady()) {
+              CSprite2d::RenderVertexBuffer();
+              PortPixelFontUnicodeSetRenderState();
+              boundFont = BOUND_UNICODE;
+            }
           }
-          if (utf8Cp != 0x00A0u) {
+          if (boundFont == BOUND_UNICODE && utf8Cp != 0x00A0u) {
             PortPixelFontQuadCoords quad;
             if (PortPixelFontComputeUnicodeQuad(
                     utf8Cp, x, y, RenderState.ScaleX, RenderState.ScaleY,
@@ -942,6 +957,9 @@ void CFont::RenderFontBuffer() {
     }
   }
 
+#ifdef PLATFORM_3DS
+  s_lastRenderedX3ds = x;
+#endif
   CSprite::FlushSpriteBuffer();
 
   CSprite2d::RenderVertexBuffer();
@@ -1065,11 +1083,55 @@ void CFont::RenderString(float x, float y, char *pCharacterStart,
     Details.Shadow = false;
   }
 
+#ifdef PLATFORM_3DS
+  const ptrdiff_t reserve = (ptrdiff_t)(sizeof(CFontRenderState) + 4);
+  const ptrdiff_t maxChunk = (ptrdiff_t)FONT_BUFFER_SIZE - reserve;
+  if (maxChunk > 0 && pCharacterEnd - pCharacterStart > maxChunk) {
+    // Flush long slices in token- and UTF-8-safe chunks so fontBuffer never overflows.
+    char *chunkStart = pCharacterStart;
+    float chunkX = x;
+    const Int8 savedDrop = Details.DropAmount;
+    const Int8 savedEdge = Details.EdgeAmount;
+    Details.DropAmount = 0;
+    Details.EdgeAmount = 0;
+    while (chunkStart < pCharacterEnd) {
+      ptrdiff_t remaining = pCharacterEnd - chunkStart;
+      size_t take = (size_t)(remaining > maxChunk ? maxChunk : remaining);
+      if (remaining > maxChunk) {
+        take = PortMsgClampUtf8(chunkStart, take);
+        const char *tail = chunkStart + take;
+        const bool hasClosing =
+            memchr(tail, '~', (size_t)(pCharacterEnd - tail)) != NULL;
+        const int nextByte = tail < pCharacterEnd ? (unsigned char)*tail : -1;
+        take = PortMsgClampOpenTilde(chunkStart, take, hasClosing, nextByte);
+        if (take == 0)
+          take = (size_t)maxChunk;
+      }
+      RenderFontBuffer();
+      RenderString(chunkX, y, chunkStart, chunkStart + take, PixelsToAdd);
+      RenderFontBuffer();
+      chunkX = s_lastRenderedX3ds;
+      chunkStart += take;
+      if (!Details.Shadow)
+        ColourInUse = Details.Color;
+    }
+    Details.DropAmount = savedDrop;
+    Details.EdgeAmount = savedEdge;
+    if (!Details.Shadow)
+      Details.Color = ColourInUse;
+    NewLine = savedNewLine;
+    return;
+  }
+  if (pFontBufferPosn >=
+      &fontBuffer[FONT_BUFFER_SIZE] - (pCharacterEnd - pCharacterStart + reserve))
+    RenderFontBuffer();
+#else
   // Android's 26 counts its 16-bit characters: PC's text is 8-bit, and the
   // original keeps 52 bytes free
   if (pFontBufferPosn >=
       &fontBuffer[FONT_BUFFER_SIZE] - (pCharacterEnd - pCharacterStart + 52))
     RenderFontBuffer();
+#endif
 
   CFontRenderState *pFontRenderState = (CFontRenderState *)pFontBufferPosn;
   pFontRenderState->x = x;
@@ -1433,6 +1495,10 @@ static float GetStringWidthWithTokens(const char *pInCharacters,
                         pInCharacters[NewCharLoop] != '\0';
        NewCharLoop++)
     TempString[NewCharLoop] = pInCharacters[NewCharLoop];
+#ifdef PLATFORM_3DS
+  if (pInCharacters[NewCharLoop] != '\0')
+    NewCharLoop = (Int32)PortMsgClampUtf8(TempString, (size_t)NewCharLoop);
+#endif
   TempString[NewCharLoop] = 0;
 
   CMessages::InsertPlayerControlKeysInString(TempString);

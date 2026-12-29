@@ -32,6 +32,9 @@ extern "C" {
 #define NOMINMAX
 #endif
 #include <windows.h>
+#if defined(_MSC_VER) && !defined(__clang__)
+#include <intrin.h>
+#endif
 #elif defined(__unix__) || defined(__APPLE__)
 #include <sched.h>
 #endif
@@ -407,14 +410,66 @@ namespace rg_etc1
    static uint32_t g_etc1_scope_count = 0;
    static bool g_etc1_manual_hold = false;
    // gtasa-3ds: serialize dynamic lookup table allocation and lifetime across threads.
+#if defined(_MSC_VER) && !defined(__clang__)
+   static volatile long g_etc1_state_lock = 0;
+
+   static inline bool etc1_lock_try_acquire()
+   {
+      return _InterlockedExchange(&g_etc1_state_lock, 1L) != 0L;
+   }
+
+   static inline void etc1_lock_release()
+   {
+      _InterlockedExchange(&g_etc1_state_lock, 0L);
+   }
+
+   static inline uint16_t (*etc1_lookup_load())[256]
+   {
+      void *const volatile *slot = reinterpret_cast<void *const volatile *>(&g_etc1_inverse_lookup);
+#if defined(_M_ARM) || defined(_M_ARM64)
+      return static_cast<uint16_t (*)[256]>(
+         _InterlockedCompareExchangePointer(const_cast<void *volatile *>(slot), NULL, NULL));
+#else
+      void *table = *slot;
+      _ReadWriteBarrier();
+      return static_cast<uint16_t (*)[256]>(table);
+#endif
+   }
+
+   static inline void etc1_lookup_store(uint16_t (*table)[256])
+   {
+      _InterlockedExchangePointer(reinterpret_cast<void *volatile *>(&g_etc1_inverse_lookup), table);
+   }
+#else
    static unsigned char g_etc1_state_lock = 0;
+
+   static inline bool etc1_lock_try_acquire()
+   {
+      return __atomic_test_and_set(&g_etc1_state_lock, __ATOMIC_ACQUIRE);
+   }
+
+   static inline void etc1_lock_release()
+   {
+      __atomic_clear(&g_etc1_state_lock, __ATOMIC_RELEASE);
+   }
+
+   static inline uint16_t (*etc1_lookup_load())[256]
+   {
+      return __atomic_load_n(&g_etc1_inverse_lookup, __ATOMIC_ACQUIRE);
+   }
+
+   static inline void etc1_lookup_store(uint16_t (*table)[256])
+   {
+      __atomic_store_n(&g_etc1_inverse_lookup, table, __ATOMIC_RELEASE);
+   }
+#endif
 
    struct etc1_state_guard
    {
       etc1_state_guard()
       {
          int spins = 0;
-         while (__atomic_test_and_set(&g_etc1_state_lock, __ATOMIC_ACQUIRE))
+         while (etc1_lock_try_acquire())
          {
             if (++spins >= 20)
             {
@@ -431,7 +486,7 @@ namespace rg_etc1
       }
       ~etc1_state_guard()
       {
-         __atomic_clear(&g_etc1_state_lock, __ATOMIC_RELEASE);
+         etc1_lock_release();
       }
    };
 
@@ -1948,7 +2003,7 @@ done:
    static bool ensure_etc1_lookup_table()
    {
       // gtasa-3ds: skip redundant rebuild when the heap table is already initialized.
-      if (__atomic_load_n(&g_etc1_inverse_lookup, __ATOMIC_ACQUIRE))
+      if (etc1_lookup_load())
          return true;
 
       if (!g_quant5_tab_initialized)
@@ -2001,16 +2056,16 @@ done:
          }
       }
 
-      __atomic_store_n(&g_etc1_inverse_lookup, table, __ATOMIC_RELEASE);
+      etc1_lookup_store(table);
       return true;
    }
 
    static void free_etc1_lookup_table_if_unused()
    {
-      uint16_t (*table)[256] = __atomic_load_n(&g_etc1_inverse_lookup, __ATOMIC_ACQUIRE);
+      uint16_t (*table)[256] = etc1_lookup_load();
       if (!g_etc1_manual_hold && g_etc1_scope_count == 0 && table)
       {
-         __atomic_store_n(&g_etc1_inverse_lookup, static_cast<uint16_t (*)[256]>(NULL), __ATOMIC_RELEASE);
+         etc1_lookup_store(static_cast<uint16_t (*)[256]>(NULL));
          free(table);
       }
    }
@@ -2314,7 +2369,7 @@ found_perfect_match:
       for (r = 15; r >= 1; --r)
          if (pSrc_pixels[r].m_u32 != first_pixel_u32)
             break;
-      const uint16_t (*inverse_lookup)[256] = __atomic_load_n(&g_etc1_inverse_lookup, __ATOMIC_ACQUIRE);
+      const uint16_t (*inverse_lookup)[256] = etc1_lookup_load();
       if (!r && inverse_lookup)
          return static_cast<unsigned int>(16 * pack_etc1_block_solid_color(dst_block, &pSrc_pixels[0].r, inverse_lookup));
 

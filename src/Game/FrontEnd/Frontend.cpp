@@ -59,8 +59,6 @@ int32 AntiAliasingInUse(); // Frontend_PC.cpp's: the Antialiasing row's value in
 #include "cutscene_pause_3ds.h"
 #include "loc_3ds.h"
 #include "settings_presets_3ds.h"
-extern void PortRadarSetLegendLayout(float maxIconH, float maxRightX,
-                                     float scaleX, float scaleY);
 #endif
 // Renderer.h isn't in the unit's precompiled header (precompiled_vtimer.h): its
 // line is where the original's run has CRenderer::SetLodDistanceScale's copy
@@ -2744,7 +2742,7 @@ void CMenuManager::ProcessUserInput(bool8 GoDownMenu, bool8 GoUpMenu,
     SyncPauseMenuCheatsEntry();
   if (CurrentScreen == SCR_UPDATE) {
     ProcessUpdateScreenInput(GoDownMenu, GoUpMenu, EnterMenuOption,
-                             GoBackOneMenu);
+                             GoBackOneMenu, LeftRight);
     return;
   }
   if (CurrentScreen == SCR_3DS_CHEATS) {

@@ -315,7 +315,7 @@ add_test(NAME radio_tuned_3ds COMMAND radio_tuned_3ds_test)
 find_package(Threads REQUIRED)
 foreach(build standard separate)
   add_executable(data_root_3ds_${build}_test data_root_3ds.cpp ../source/paths_3ds.cpp ../source/bottom_ui_state_3ds.cpp
-    ../source/bottom_pickers_3ds.cpp ../source/touch_sticks_3ds.cpp ../source/loc_3ds.cpp)
+    ../source/bottom_pickers_3ds.cpp ../source/old_layout_3ds.cpp ../source/touch_sticks_3ds.cpp ../source/loc_3ds.cpp)
   target_compile_features(data_root_3ds_${build}_test PRIVATE cxx_std_98)
   target_compile_definitions(data_root_3ds_${build}_test PRIVATE GTASA_3DS_HOST_TEST=1)
   target_include_directories(data_root_3ds_${build}_test PRIVATE ../include ../source ../../linux)
@@ -353,6 +353,17 @@ endforeach()
 # A build with its own card folder never asks for a release, which leaves the other tests unused
 target_compile_definitions(updater_off_3ds_test PRIVATE GTASA_3DS_ROOT="/3ds/satwo")
 target_compile_options(updater_off_3ds_test PRIVATE -Wno-unused-function)
+
+# Test unstable prerelease track downgrade staging and graduation onto stable
+add_executable(updater_unstable_3ds_test updater_worker_3ds.cpp ../source/updater_3ds.cpp ../source/updater_core_3ds.cpp
+  ../source/persistence_3ds.cpp $<TARGET_OBJECTS:loc_3ds_obj>)
+target_compile_features(updater_unstable_3ds_test PRIVATE cxx_std_98)
+target_compile_definitions(updater_unstable_3ds_test PRIVATE PLATFORM_3DS GTASA_3DS_TEST_UNSTABLE=1
+  GTASA_3DS_VERSION="2.0.0-unstable")
+target_compile_options(updater_unstable_3ds_test PRIVATE -Wno-unused-function)
+target_include_directories(updater_unstable_3ds_test PRIVATE stubs ../include ../source ../../linux)
+target_link_libraries(updater_unstable_3ds_test PRIVATE Threads::Threads)
+add_test(NAME updater_unstable_3ds COMMAND updater_unstable_3ds_test)
 
 add_executable(diagnostics_3ds_test diagnostics_3ds.cpp ../source/diagnostics_3ds.cpp)
 target_compile_features(diagnostics_3ds_test PRIVATE cxx_std_98)
@@ -1022,10 +1033,17 @@ add_test(NAME font_letters_3ds COMMAND font_letters_3ds_test)
 
 # Verify bottom screen map and touch HUD layouts, coordinates, and pointer state
 add_executable(bottom_ui_3ds_test bottom_ui_3ds.cpp ../source/bottom_ui_state_3ds.cpp ../source/bottom_pickers_3ds.cpp
-  ../source/touch_sticks_3ds.cpp $<TARGET_OBJECTS:loc_3ds_obj>)
+  ../source/old_layout_3ds.cpp ../source/touch_sticks_3ds.cpp $<TARGET_OBJECTS:loc_3ds_obj>)
 set_property(TARGET bottom_ui_3ds_test PROPERTY CXX_STANDARD 98)
 target_include_directories(bottom_ui_3ds_test PRIVATE ../include)
 add_test(NAME bottom_ui_3ds COMMAND bottom_ui_3ds_test)
+
+# Verify Old 3DS touch layout zones, floating camera stick, tap-latched looks, and views
+add_executable(old_layout_3ds_test old_layout_3ds.cpp ../source/old_layout_3ds.cpp ../source/bottom_ui_state_3ds.cpp
+  ../source/bottom_pickers_3ds.cpp ../source/touch_sticks_3ds.cpp $<TARGET_OBJECTS:loc_3ds_obj>)
+set_property(TARGET old_layout_3ds_test PROPERTY CXX_STANDARD 98)
+target_include_directories(old_layout_3ds_test PRIVATE ../include)
+add_test(NAME old_layout_3ds COMMAND old_layout_3ds_test)
 
 add_executable(touch_sticks_3ds_test touch_sticks_3ds.cpp ../source/touch_sticks_3ds.cpp)
 set_property(TARGET touch_sticks_3ds_test PROPERTY CXX_STANDARD 98)
@@ -1046,7 +1064,7 @@ add_test(NAME radar_roads_3ds COMMAND radar_roads_3ds_test)
 
 # Verify bottom screen quick weapon and radio picker grids, hit testing, and auto-dismiss rules
 add_executable(bottom_pickers_3ds_test bottom_pickers_3ds.cpp ../source/bottom_pickers_3ds.cpp
-  ../source/bottom_ui_state_3ds.cpp ../source/touch_sticks_3ds.cpp $<TARGET_OBJECTS:loc_3ds_obj>)
+  ../source/bottom_ui_state_3ds.cpp ../source/old_layout_3ds.cpp ../source/touch_sticks_3ds.cpp $<TARGET_OBJECTS:loc_3ds_obj>)
 set_property(TARGET bottom_pickers_3ds_test PROPERTY CXX_STANDARD 98)
 target_compile_definitions(bottom_pickers_3ds_test PRIVATE GTASA_3DS_HOST_TEST=1)
 target_include_directories(bottom_pickers_3ds_test PRIVATE ../include)
@@ -1054,7 +1072,7 @@ add_test(NAME bottom_pickers_3ds COMMAND bottom_pickers_3ds_test)
 
 # Verify pool game detection, touch layouts, cue-tip drive, cue stroke, and pad merging
 add_executable(pool_touch_3ds_test pool_touch_3ds.cpp ../source/pool_touch_3ds.cpp ../source/bottom_ui_state_3ds.cpp
-  ../source/bottom_pickers_3ds.cpp ../source/touch_sticks_3ds.cpp $<TARGET_OBJECTS:loc_3ds_obj>)
+  ../source/bottom_pickers_3ds.cpp ../source/old_layout_3ds.cpp ../source/touch_sticks_3ds.cpp $<TARGET_OBJECTS:loc_3ds_obj>)
 set_property(TARGET pool_touch_3ds_test PROPERTY CXX_STANDARD 98)
 target_include_directories(pool_touch_3ds_test PRIVATE ../include)
 add_test(NAME pool_touch_3ds COMMAND pool_touch_3ds_test)

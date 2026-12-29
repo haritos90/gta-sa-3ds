@@ -203,6 +203,8 @@ void PortPixelFontSetTestTiers(const PortPixelFontTier tiers[PORT_PIXEL_FONT_TIE
 #endif
 
 #if defined(PLATFORM_3DS)
+void PortPixelFontUnicodeInit();
+bool PortPixelFontUnicodeReady();
 void PortPixelFontUnicodeSetRenderState();
 #endif
 
@@ -211,7 +213,6 @@ void PortPixelFontUnicodeSetRenderState();
 void PortPixelFontCacheSourceAlpha(const uint8_t *alpha, int width, int height);
 // Bake native 1:1 tiers from cached font1 alpha and upload the GPU_A8 atlas.
 void PortPixelFontInit(const uint8_t *propWidths, int propWidthCount, uint8_t unpropWidth);
-void PortPixelFontUnicodeInit();
 void PortPixelFontShutdown();
 bool PortPixelFontReady();
 void PortPixelFontSetRenderState();

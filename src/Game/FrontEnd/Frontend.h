@@ -775,7 +775,8 @@ public:
 #ifdef PLATFORM_3DS
   void DrawUpdateScreen();
   void ProcessUpdateScreenInput(bool8 GoDownMenu, bool8 GoUpMenu,
-                                bool8 EnterMenuOption, bool8 GoBackOneMenu);
+                                bool8 EnterMenuOption, bool8 GoBackOneMenu,
+                                Int8 LeftRight);
   void SyncMainMenuUpdateEntry();
   void DrawCheatsScreen();
   void ProcessCheatsScreenInput(bool8 GoDownMenu, bool8 GoUpMenu,

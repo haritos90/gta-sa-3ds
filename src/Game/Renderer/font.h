@@ -73,7 +73,7 @@ enum {
 // fontBuffer: the render states and characters queued for RenderFontBuffer.
 // Real name unknown
 #ifdef PLATFORM_3DS
-#define FONT_BUFFER_SIZE 4096
+#define FONT_BUFFER_SIZE 640
 #else
 #define FONT_BUFFER_SIZE 512 // real name unknown
 #endif

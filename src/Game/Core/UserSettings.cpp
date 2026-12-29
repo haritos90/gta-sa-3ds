@@ -496,7 +496,7 @@ const UserSettingsKey UserSettingsKeys[] = {
      "On foot: 0 swings back behind the player (the default), 1 stays where it "
      "is turned"},
     {"Controls", "GyroAim",
-     "0 off (the default), 1 on foot and in turret vehicles, 2 on foot only"},
+     "0 off (New 3DS default), 1 on foot and in turret vehicles, 2 on foot only (Old 3DS default)"},
     {"Controls", "GyroSensitivityPercent",
      "Gyroscope aiming sensitivity in percent, 10 to 300 (50 the default)"},
     {"Controls", "GyroLockBreak",
@@ -758,8 +758,7 @@ const UserSettingsKey UserSettingsKeys[] = {
     {"Port", "TopHud",
      "Top screen HUD: 0 auto (the default), 1 full, 2 minimal"},
     {"Port", "BottomScreen",
-     "Bottom screen: 0 full map (the default), 1 Grove split, 2 panorama, 3 "
-     "off, 4 touch sticks"},
+     "Bottom screen: 0 full map (New 3DS default), 1 Grove split, 2 panorama, 3 off, 4 touch sticks, 5 Old 3DS (Old 3DS default)"},
     {"Port", "BottomBrightness",
      "Bottom screen brightness, 0 to 16 (16 the default)"},
     {"Port", "FpsCounter",
@@ -767,6 +766,8 @@ const UserSettingsKey UserSettingsKeys[] = {
     {"Port", "BannerPreset",
      "HOME Menu banner preset: 0 default (the default), 1 Grove Drive-By, 2 "
      "Grove vs Ballas, 3 LSPD Chase, 4 Iconic Ride"},
+    {"Port", "UpdateChannel",
+     "Update track: 0 stable (the default), 1 unstable"},
 #endif
     {"Port", "RendererNote", nullptr},
     {"Port", "RendererStarting", nullptr},
@@ -1616,7 +1617,7 @@ const NamedKey NamedKeys[] = {
      2, "0"},
     {"FootCamera", "Controls", "FootCamera", false, NamedKey::NUMBER, 0, 1,
      "0"},
-    {"GyroAim", "Controls", "GyroAim", false, NamedKey::NUMBER, 0, 2, "0"},
+    {"GyroAim", "Controls", "GyroAim", false, NamedKey::NUMBER, 0, 2, nullptr},
     {"GyroSensitivityPercent", "Controls", "GyroSensitivityPercent", false,
      NamedKey::CLAMPED, 10, 300, "50"},
     {"GyroLockBreak", "Controls", "GyroLockBreak", false, NamedKey::CLAMPED, 0,
@@ -1706,12 +1707,14 @@ const NamedKey NamedKeys[] = {
     {"Stereo3D", "Port", "Stereo3D", false, NamedKey::BOOL, 0, 1, "0"},
     {"Top2DMode", "Port", "Top2DMode", false, NamedKey::NUMBER, 0, 2, "0"},
     {"TopHud", "Port", "TopHud", false, NamedKey::NUMBER, 0, 2, "0"},
-    {"BottomScreen", "Port", "BottomScreen", false, NamedKey::NUMBER, 0, 4,
-     "0"},
+    {"BottomScreen", "Port", "BottomScreen", false, NamedKey::NUMBER, 0, 5,
+     nullptr},
     {"BottomBrightness", "Port", "BottomBrightness", false, NamedKey::CLAMPED,
      0, 16, "16"},
     {"FpsCounter", "Port", "FpsCounter", false, NamedKey::BOOL, 0, 1, "0"},
     {"BannerPreset", "Port", "BannerPreset", false, NamedKey::NUMBER, 0, 4,
+     "0"},
+    {"UpdateChannel", "Port", "UpdateChannel", false, NamedKey::NUMBER, 0, 1,
      "0"},
 #endif
     {"RendererNote", "Port", "RendererNote", false, NamedKey::TEXT, 0, 0,

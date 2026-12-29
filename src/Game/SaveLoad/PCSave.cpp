@@ -239,11 +239,11 @@ void C_PcSave::PopulateSlotInfo() {
 #ifdef PLATFORM_3DS
   bool recoveredUserFiles = false;
   if (s_recoveryPending) {
-    s_recoveryPending = false;
     recoveredUserFiles = true;
-    PortPersistRecoverUserFiles();
+    if (PortPersistRecoverUserFiles())
+      s_recoveryPending = false;
   }
-  s_slotUnread = false;
+  s_slotUnread = s_recoveryPending;
 
   snprintf(Pattern, sizeof(Pattern), "%s*.b*", DefaultPCSaveFileName);
   for (int Pass = 0; Pass < 2; Pass++) {
@@ -251,7 +251,10 @@ void C_PcSave::PopulateSlotInfo() {
     if (Find == INVALID_HANDLE_VALUE) {
       if (!recoveredUserFiles) {
         recoveredUserFiles = true;
-        PortPersistRecoverUserFiles();
+        if (!PortPersistRecoverUserFiles()) {
+          s_recoveryPending = true;
+          s_slotUnread = true;
+        }
         continue;
       }
       return;
@@ -281,11 +284,22 @@ void C_PcSave::PopulateSlotInfo() {
         // renames.
         recoveredUserFiles = true;
         needsRescan = true;
-        PortPersistRecoverUserFiles();
+        if (!PortPersistRecoverUserFiles()) {
+          s_recoveryPending = true;
+          s_slotUnread = true;
+        }
         slotExists = SlotFileMayExist(FileToOpen, &slotStat, &statOk);
       }
-      if (!slotExists)
+      if (!slotExists) {
+        if (PortPersistOnlyBackup(FileToOpen)) {
+          // Keep stranded backups visible so the slot is never offered as free.
+          CGenericGameStorage::AddSaveToList(SlotIndex);
+          PortSaveSlotCacheInvalidate(&s_slotCache, SlotIndex);
+          s_recoveryPending = true;
+          s_slotUnread = true;
+        }
         continue;
+      }
 
       CGenericGameStorage::NoteSaveFile(SlotIndex);
       unsigned long long slotSize = (unsigned long long)slotStat.st_size;
@@ -325,7 +339,10 @@ void C_PcSave::PopulateSlotInfo() {
       if (!FileHandle && !recoveredUserFiles) {
         recoveredUserFiles = true;
         needsRescan = true;
-        PortPersistRecoverUserFiles();
+        if (!PortPersistRecoverUserFiles()) {
+          s_recoveryPending = true;
+          s_slotUnread = true;
+        }
         FileHandle = CFileMgr::OpenFile(FileToOpen, "rb");
         if (FileHandle && !statOk) {
           SlotFileMayExist(FileToOpen, &slotStat, &statOk);
@@ -389,10 +406,11 @@ void C_PcSave::PopulateSlotInfo() {
     if ((sawSidecar && !recoveredUserFiles) || needsRescan) {
       if (!recoveredUserFiles) {
         recoveredUserFiles = true;
-        PortPersistRecoverUserFiles();
+        if (!PortPersistRecoverUserFiles())
+          s_recoveryPending = true;
       }
       CGenericGameStorage::ClearSaveList();
-      s_slotUnread = false;
+      s_slotUnread = s_recoveryPending;
       continue;
     }
     break;

@@ -940,7 +940,11 @@ PortTestQueueAction PortTestQueueInit()
     int got = ReadBoundedText(planPath, planBuf, MAX_PLAN_BYTES);
     if (got == -1)
         return PORT_TEST_QUEUE_NONE;
-    if (got <= 0) {
+    if (got == 0) {
+        QueueLog("plan rejected: empty file");
+        return PORT_TEST_QUEUE_NONE;
+    }
+    if (got < 0) {
         QueueLog("plan rejected: unreadable or exceeds %u bytes", (unsigned)MAX_PLAN_BYTES);
         return PORT_TEST_QUEUE_NONE;
     }
@@ -983,6 +987,9 @@ PortTestQueueAction PortTestQueueInit()
             state.index = frozenIdx + 1;
             state.phase = PHASE_STAGED;
             SaveState(state);
+#ifndef GTASA_3DS_HOST_TEST
+            PortUpdateWriteRestartSkipMarker(UserRoot());
+#endif
             char armReason[128];
             armReason[0] = '\0';
             int armed = CallArmSelfRestart(armReason, sizeof(armReason));
@@ -1051,7 +1058,8 @@ void PortTestQueueFinish(const char *exitReason)
 
     const bool homeAbort = strcmp(reason, "Home") == 0;
     const bool startupFailed = strcmp(reason, "memory grant halt") == 0 || strcmp(reason, "rsINITIALIZE") == 0 ||
-                               strcmp(reason, "rsRWINITIALIZE") == 0;
+                               strcmp(reason, "rsRWINITIALIZE") == 0 || strcmp(reason, "data directory") == 0 ||
+                               strcmp(reason, "script error") == 0;
     const char *status = homeAbort ? "aborted" : (startupFailed ? "failed" : "ok");
     ArchiveEntryLogs(finishedIdx, status, reason);
     QueueLog("finish entry %02d-%s status=%s reason=%s", finishedIdx, plan.entries[finishedIdx].name, status, reason);

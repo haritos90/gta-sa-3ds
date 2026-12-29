@@ -1,0 +1,130 @@
+#include "old_layout_3ds.h"
+
+#include <math.h>
+
+#include "gyro_3ds.h"
+#include "touch_sticks_3ds.h"
+
+namespace {
+
+// Outer screen margin that a thumb normally cannot press reliably.
+const int EDGE = 4;
+
+PortBottomRect Rect(int x0, int y0, int x1, int y1)
+{
+    PortBottomRect rect;
+    rect.x0 = x0;
+    rect.y0 = y0;
+    rect.x1 = x1;
+    rect.y1 = y1;
+    return rect;
+}
+
+bool IsButton(PortOldLayoutControl control)
+{
+    return control == PORT_OLD_LAYOUT_ZL || control == PORT_OLD_LAYOUT_BACK || control == PORT_OLD_LAYOUT_ZR;
+}
+
+// Compute travel fraction, shortening travel when touchdown sits close to a screen edge.
+float Share(int distance, int toEdge)
+{
+    int travel = PORT_OLD_LAYOUT_STICK_TRAVEL;
+    if (distance > 0 && toEdge < travel)
+        travel = toEdge > PORT_OLD_LAYOUT_STICK_TRAVEL_LEAST ? toEdge : PORT_OLD_LAYOUT_STICK_TRAVEL_LEAST;
+    return (float)distance / (float)travel;
+}
+
+int ToRaw(float share)
+{
+    return (int)floorf(share * (float)PORT_TOUCH_STICK_RAW_MAX + 0.5f);
+}
+
+}  // namespace
+
+bool PortOldLayoutRect(PortOldLayoutPage page, PortOldLayoutControl control, PortBottomRect *outRect)
+{
+    if (page == PORT_OLD_LAYOUT_PAGE_PLAY) {
+        if (control == PORT_OLD_LAYOUT_ZL)
+            *outRect = Rect(0, 0, 107, PORT_OLD_LAYOUT_STRIP_BOTTOM);
+        else if (control == PORT_OLD_LAYOUT_BACK)
+            *outRect = Rect(107, 0, 213, PORT_OLD_LAYOUT_STRIP_BOTTOM);
+        else if (control == PORT_OLD_LAYOUT_ZR)
+            *outRect = Rect(213, 0, PORT_BOTTOM_SCREEN_WIDTH, PORT_OLD_LAYOUT_STRIP_BOTTOM);
+        else if (control == PORT_OLD_LAYOUT_STICK)
+            *outRect = Rect(PORT_OLD_LAYOUT_MAP_SIDE, PORT_OLD_LAYOUT_HUD_BOTTOM, PORT_BOTTOM_SCREEN_WIDTH,
+                            PORT_BOTTOM_SCREEN_HEIGHT);
+        else
+            return false;
+        return true;
+    }
+    if (page == PORT_OLD_LAYOUT_PAGE_PAUSE_MAP) {
+        if (control == PORT_OLD_LAYOUT_ZL)
+            *outRect = Rect(PORT_OLD_LAYOUT_PAUSE_ZOOM_X0, PORT_OLD_LAYOUT_PAUSE_ZOOM_Y0,
+                            PORT_OLD_LAYOUT_PAUSE_ZOOM_MID_X, PORT_OLD_LAYOUT_PAUSE_ZOOM_Y1);
+        else if (control == PORT_OLD_LAYOUT_ZR)
+            *outRect = Rect(PORT_OLD_LAYOUT_PAUSE_ZOOM_MID_X, PORT_OLD_LAYOUT_PAUSE_ZOOM_Y0,
+                            PORT_OLD_LAYOUT_PAUSE_ZOOM_X1, PORT_OLD_LAYOUT_PAUSE_ZOOM_Y1);
+        else
+            return false;
+        return true;
+    }
+    return false;
+}
+
+PortOldLayoutControl PortOldLayoutAt(PortOldLayoutPage page, int x, int y)
+{
+    for (int control = PORT_OLD_LAYOUT_ZL; control <= PORT_OLD_LAYOUT_STICK; control++) {
+        PortBottomRect rect;
+        if (PortOldLayoutRect(page, (PortOldLayoutControl)control, &rect) && x >= rect.x0 && x < rect.x1 &&
+            y >= rect.y0 && y < rect.y1)
+            return (PortOldLayoutControl)control;
+    }
+    return PORT_OLD_LAYOUT_NONE;
+}
+
+void PortOldLayoutDeflection(int startX, int startY, int x, int y, float *outX, float *outY)
+{
+    float shareX = Share(x - startX, PORT_BOTTOM_SCREEN_WIDTH - 1 - EDGE - startX);
+    float shareY = Share(y - startY, PORT_BOTTOM_SCREEN_HEIGHT - 1 - EDGE - startY);
+    const float length = sqrtf(shareX * shareX + shareY * shareY);
+    if (length > 1.0f) {
+        shareX /= length;
+        shareY /= length;
+    }
+    *outX = shareX;
+    *outY = shareY;
+}
+
+void PortOldLayoutStickAxes(int startX, int startY, int x, int y, int *outX, int *outY)
+{
+    float shareX = 0.0f;
+    float shareY = 0.0f;
+    PortOldLayoutDeflection(startX, startY, x, y, &shareX, &shareY);
+    *outX = ToRaw(shareX);
+    *outY = ToRaw(-shareY);
+}
+
+PortOldLayoutControl PortOldLayoutStep(PortOldLayoutLatch *latch, PortOldLayoutControl touched, unsigned nowMs,
+                                       bool keepsLooks)
+{
+    if (!keepsLooks)
+        latch->latched = PORT_OLD_LAYOUT_NONE;
+    if (touched != PORT_OLD_LAYOUT_NONE) {
+        if (latch->touched != touched) {
+            latch->touched = touched;
+            latch->sinceMs = nowMs;
+            latch->ending = latch->latched == touched;
+        }
+        latch->latched = PORT_OLD_LAYOUT_NONE;
+        return touched;
+    }
+    if (keepsLooks && IsButton(latch->touched) && !latch->ending && nowMs - latch->sinceMs <= PORT_OLD_LAYOUT_TAP_MS)
+        latch->latched = latch->touched;
+    latch->touched = PORT_OLD_LAYOUT_NONE;
+    return latch->latched;
+}
+
+int PortOldLayoutDefaultGyroMode(bool isOld3ds)
+{
+    return isOld3ds ? PORT_GYRO_ON_FOOT : PORT_GYRO_OFF;
+}

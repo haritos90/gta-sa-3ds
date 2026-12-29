@@ -1228,59 +1228,51 @@ void CRadar::DrawLegend(Int32 x_position, Int32 y_position,
     // and Size
 #ifdef PLATFORM_3DS
     float arrowScale = 1.0f;
-    const float fullArrowH = HUD_MULT_Y * RADAR_LEGEND_ICON_SIZE;
-    if (s_legendMaxIconH > 0.0f && fullArrowH > s_legendMaxIconH)
-      arrowScale = s_legendMaxIconH / fullArrowH;
+    float centerOffY = HUD_MULT_Y * (RADAR_LEGEND_ICON_SIZE / 2);
+    if (s_legendMaxIconH > 0.0f) {
+      const float fullArrowH = 14.0f * HUD_MULT_Y;
+      if (fullArrowH > s_legendMaxIconH)
+        arrowScale = s_legendMaxIconH / fullArrowH;
+      if (s_legendMaxIconH * 0.5f < centerOffY)
+        centerOffY = s_legendMaxIconH * 0.5f;
+    }
+    const float ax = HUD_MULT_X * arrowScale;
+    const float ay = HUD_MULT_Y * arrowScale;
     x_position = x_position + HUD_MULT_X * (RADAR_LEGEND_ICON_SIZE / 2);
-    y_position =
-        y_position + HUD_MULT_Y * (RADAR_LEGEND_ICON_SIZE / 2) * arrowScale;
+    y_position = y_position + centerOffY;
 
     switch (WhichToDisplay) {
     case BLIP_HEIGHER_THAN_PLAYER:
       CSprite2d::Draw2DPolygon(
-          x_position + HUD_MULT_X * (7.0f * arrowScale),
-          y_position + HUD_MULT_Y * (6.0f * arrowScale),
-          x_position - HUD_MULT_X * (7.0f * arrowScale),
-          y_position + HUD_MULT_Y * (6.0f * arrowScale), x_position,
-          y_position - HUD_MULT_Y * (7.0f * arrowScale), x_position,
-          y_position - HUD_MULT_Y * (7.0f * arrowScale), CRGBA(0, 0, 0, 255));
+          x_position + ax * 7.0f, y_position + ay * 6.0f,
+          x_position - ax * 7.0f, y_position + ay * 6.0f, x_position,
+          y_position - ay * 7.0f, x_position, y_position - ay * 7.0f,
+          CRGBA(0, 0, 0, 255));
       CSprite2d::Draw2DPolygon(
-          x_position + HUD_MULT_X * (5.0f * arrowScale),
-          y_position + HUD_MULT_Y * (5.0f * arrowScale),
-          x_position - HUD_MULT_X * (5.0f * arrowScale),
-          y_position + HUD_MULT_Y * (5.0f * arrowScale), x_position,
-          y_position - HUD_MULT_Y * (5.0f * arrowScale), x_position,
-          y_position - HUD_MULT_Y * (5.0f * arrowScale), thisBlipColour);
+          x_position + ax * 5.0f, y_position + ay * 5.0f,
+          x_position - ax * 5.0f, y_position + ay * 5.0f, x_position,
+          y_position - ay * 5.0f, x_position, y_position - ay * 5.0f,
+          thisBlipColour);
       break;
     case BLIP_LOWER_THAN_PLAYER:
       CSprite2d::Draw2DPolygon(
-          x_position, y_position + HUD_MULT_Y * (7.0f * arrowScale), x_position,
-          y_position + HUD_MULT_Y * (7.0f * arrowScale),
-          x_position + HUD_MULT_X * (7.0f * arrowScale),
-          y_position + HUD_MULT_Y * (-6.0f * arrowScale),
-          x_position - HUD_MULT_X * (7.0f * arrowScale),
-          y_position + HUD_MULT_Y * (-6.0f * arrowScale), CRGBA(0, 0, 0, 255));
+          x_position, y_position + ay * 7.0f, x_position,
+          y_position + ay * 7.0f, x_position + ax * 7.0f,
+          y_position + ay * -6.0f, x_position - ax * 7.0f,
+          y_position + ay * -6.0f, CRGBA(0, 0, 0, 255));
       CSprite2d::Draw2DPolygon(
-          x_position, y_position + HUD_MULT_Y * (5.0f * arrowScale), x_position,
-          y_position + HUD_MULT_Y * (5.0f * arrowScale),
-          x_position + HUD_MULT_X * (5.0f * arrowScale),
-          y_position - HUD_MULT_Y * (5.0f * arrowScale),
-          x_position - HUD_MULT_X * (5.0f * arrowScale),
-          y_position - HUD_MULT_Y * (5.0f * arrowScale), thisBlipColour);
+          x_position, y_position + ay * 5.0f, x_position,
+          y_position + ay * 5.0f, x_position + ax * 5.0f,
+          y_position - ay * 5.0f, x_position - ax * 5.0f,
+          y_position - ay * 5.0f, thisBlipColour);
       break;
     case BLIP_LEVEL_TO_PLAYER:
-      CSprite2d::DrawRect(
-          CRect(x_position - HUD_MULT_X * (5.0f * arrowScale),
-                y_position - HUD_MULT_Y * (5.0f * arrowScale),
-                x_position + HUD_MULT_X * (5.0f * arrowScale),
-                y_position + HUD_MULT_Y * (5.0f * arrowScale)),
-          CRGBA(0, 0, 0, 255));
-      CSprite2d::DrawRect(
-          CRect(x_position - HUD_MULT_X * (4.0f * arrowScale),
-                y_position - HUD_MULT_Y * (4.0f * arrowScale),
-                x_position + HUD_MULT_X * (4.0f * arrowScale),
-                y_position + HUD_MULT_Y * (4.0f * arrowScale)),
-          thisBlipColour);
+      CSprite2d::DrawRect(CRect(x_position - ax * 5.0f, y_position - ay * 5.0f,
+                                x_position + ax * 5.0f, y_position + ay * 5.0f),
+                          CRGBA(0, 0, 0, 255));
+      CSprite2d::DrawRect(CRect(x_position - ax * 4.0f, y_position - ay * 4.0f,
+                                x_position + ax * 4.0f, y_position + ay * 4.0f),
+                          thisBlipColour);
       break;
     }
 #else

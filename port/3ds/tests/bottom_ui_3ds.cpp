@@ -253,7 +253,10 @@ void CheckModesAndTopHudCoupling()
 {
     CHECK(PortBottomClampScreenMode(-1) == PORT_BOTTOM_MODE_FULL_MAP);
     CHECK(PortBottomClampScreenMode(PORT_BOTTOM_MODE_TOUCH_STICKS) == PORT_BOTTOM_MODE_TOUCH_STICKS);
+    CHECK(PortBottomClampScreenMode(PORT_BOTTOM_MODE_OLD_3DS) == PORT_BOTTOM_MODE_OLD_3DS);
     CHECK(PortBottomClampScreenMode(PORT_BOTTOM_MODE_COUNT) == PORT_BOTTOM_MODE_FULL_MAP);
+    CHECK(PortBottomDefaultScreenMode(false) == PORT_BOTTOM_MODE_FULL_MAP);
+    CHECK(PortBottomDefaultScreenMode(true) == PORT_BOTTOM_MODE_OLD_3DS);
     CHECK(PortBottomClampTopHudMode(-1) == PORT_TOP_HUD_AUTO);
     CHECK(PortBottomClampTopHudMode(3) == PORT_TOP_HUD_AUTO);
 
@@ -1689,11 +1692,13 @@ void CheckMenuDescriptionsAndWrap()
     CHECK(strcmp(desc.optionTitle, "APPLY BANNER") == 0 && desc.body[0] != '\0');
     CHECK((desc.badges & PORT_MENU_BADGE_RESTART) != 0 && desc.warning[0] != '\0');
 
-    // Only the layout with two sticks explains that the screen senses one touch.
+    // Modes with extra touch controls display localized notes beneath the option card.
     PortBottomDescribeMenuOption(PORT_MENU_ITEM_VFX_BOTTOM_SCREEN, false, false, &desc);
-    CHECK(strstr(desc.body, "Touch Sticks") != NULL && desc.warning[0] == '\0');
+    CHECK(strstr(desc.body, "Touch Sticks") != NULL && strstr(desc.body, "Old 3DS") != NULL &&
+          desc.warning[0] == '\0');
     CHECK(PortBottomModeNote(0)[0] == '\0');
     CHECK(strstr(PortBottomModeNote(PORT_BOTTOM_MODE_TOUCH_STICKS), "only one touch stick") != NULL);
+    CHECK(strstr(PortBottomModeNote(PORT_BOTTOM_MODE_OLD_3DS), "Old 3DS") != NULL);
 
     // Word wrapping splits on word boundaries, honors newlines, and breaks long tokens safely.
     char lines[6][64];

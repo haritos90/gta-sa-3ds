@@ -1,4 +1,5 @@
 // Built with -fshort-enums -fno-lto to match libctru's enum ABI.
+#ifdef GTASA_3DS_TEST_HARNESS
 #include "test_queue_3ds.h"
 
 #include <3ds.h>
@@ -173,3 +174,4 @@ int PortTestQueueReceiveCallerTid(uint64_t *outTid)
         *outTid = sender;
     return 1;
 }
+#endif

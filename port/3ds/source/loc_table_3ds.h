@@ -93,6 +93,8 @@ static const LocEntry kLocTable[] = {
     {"val.bottom_touch_sticks",
      {"TOUCH STICKS", "STICKS TACT.", "TOUCH-STICKS", "STICK TOUCH", "STICKS TÁCT.", "СЕНС. СТИКИ", "СЕНС. СТІКИ",
       "STICKS TÁTEIS", "DRĄŻKI DOT.", "DOKUNM. ÇUBUK"}},
+    {"val.bottom_old_3ds",
+     {"OLD 3DS", "OLD 3DS", "OLD 3DS", "OLD 3DS", "OLD 3DS", "OLD 3DS", "OLD 3DS", "OLD 3DS", "OLD 3DS", "OLD 3DS"}},
     {"val.top2d_400",
      {"400X240", "400X240", "400X240", "400X240", "400X240", "400X240", "400X240", "400X240", "400X240", "400X240"}},
     {"val.top2d_800",
@@ -749,6 +751,25 @@ static const LocEntry kLocTable[] = {
       "Circle Pada lub C-Sticka.",
       "3DS alt ekranı çoklu dokunmayı desteklemez: aynı anda yalnızca bir dokunmatik çubuk çalışır. Diğeri için "
       "Circle Pad veya C-Stick kullanın."}},
+    {"desc.mode_old_3ds_note",
+     {"Adds touch ZL, ZL+ZR, ZR, and a floating camera stick for Old 3DS. Physical ZL, ZR, and C-Stick also stay "
+      "active.",
+      "Ajoute ZL, ZL+ZR, ZR et un stick caméra flottant pour Old 3DS. Les ZL, ZR et stick C physiques restent "
+      "actifs.",
+      "Zeigt Touch-ZL, ZL+ZR, ZR und einen freien Kamerastick für Old 3DS. Physische ZL, ZR und C-Stick bleiben "
+      "aktiv.",
+      "Aggiunge ZL, ZL+ZR, ZR touch e uno stick telecamera mobile per Old 3DS. ZL, ZR e stick C fisici restano "
+      "attivi.",
+      "Añade ZL, ZL+ZR, ZR táctiles y una palanca de cámara flotante para Old 3DS. ZL, ZR y palanca C físicos "
+      "siguen activos.",
+      "Добавляет сенсорные ZL, ZL+ZR, ZR и плавающий стик камеры для Old 3DS. Физические ZL, ZR и C-Stick также "
+      "работают.",
+      "Додає сенсорні ZL, ZL+ZR, ZR і плаваючий стік камери для Old 3DS. Фізичні ZL, ZR і C-Stick також працюють.",
+      "Adiciona ZL, ZL+ZR, ZR táteis e stick de câmera flutuante para Old 3DS. ZL, ZR e C-Stick físicos seguem "
+      "ativos.",
+      "Dodaje dotykowe ZL, ZL+ZR, ZR oraz pływający drążek kamery dla Old 3DS. Fizyczne ZL, ZR i C-Stick też "
+      "działają.",
+      "Old 3DS için dokunmatik ZL, ZL+ZR, ZR ve kayan kamera çubuğu ekler. Fiziksel ZL, ZR ve C-Stick de çalışır."}},
     {"desc.warn.custom_build",
      {"Custom-branded local build: installing a GitHub release replaces your custom banner, icon, and HOME tune "
       "with stock art. Rebuild from source to keep them.",
@@ -1776,24 +1797,26 @@ static const LocEntry kLocTable[] = {
       "PC: PC sürümü renkleri. PS2: PlayStation 2 gibi daha sıcak ve koyu renkler. 2D ve 3D’de çalışır. "
       "Varsayılan: PC."}},
     {"desc.vfx.bottom_screen",
-     {"Gameplay lower layout: Full Map, Grove Split (map + side HUD), Panorama (map between HUD columns), Off, "
-      "or Touch Sticks: two on-screen sticks for moving and looking.",
-      "Affichage inférieur en jeu : Carte pleine, Grove Split (carte + ATH), Panorama, Non ou Sticks tactiles "
-      "(deux sticks à l’écran).",
-      "Unteres Spiel-Layout: Volle Karte, Grove Split (Karte + HUD), Panorama, Aus oder Touch-Sticks (zwei "
-      "Bildschirm-Sticks).",
-      "Layout inferiore in gioco: Mappa piena, Grove Split (mappa + HUD), Panorama, No o Stick touch (due stick "
-      "su schermo).",
-      "Diseño inferior en juego: Mapa completo, Grove Split (mapa + HUD), Panorama, No o Sticks táctiles (dos "
-      "sticks en pantalla).",
-      "Нижний экран в игре: Полная карта, Grove Split (карта + HUD), Панорама, Выкл или Сенс. стики для движения "
-      "и обзора.",
-      "Нижній екран у грі: Повна карта, Grove Split (карта + HUD), Панорама, Вимк або Сенс. стіки для руху й "
-      "огляду.",
-      "Layout inferior no jogo: Mapa Cheio, Grove Split (mapa + HUD), Panorama, Desligado ou Sticks Táteis na "
-      "tela.",
-      "Układ dolnego ekranu: Pełna mapa, Grove Split (mapa + HUD), Panorama, Wył. lub Drążki dotykowe na ekranie.",
-      "Oyun içi alt düzen: Tam Harita, Grove Split (harita + yan HUD), Panorama, Kapalı veya Dokunmatik Çubuklar."}},
+     {"Gameplay lower layout: Full Map, Grove Split (map + side HUD), Panorama (map between HUD columns), Off, Touch "
+      "Sticks, or Old 3DS (ZL/ZR strip + camera stick).",
+      "Affichage inférieur en jeu : Carte pleine, Grove Split (carte + ATH), Panorama, Non, Sticks tact. ou Old 3DS "
+      "(ZL/ZR + stick caméra).",
+      "Unteres Spiel-Layout: Volle Karte, Grove Split (Karte + HUD), Panorama, Aus, Touch-Sticks oder Old 3DS "
+      "(ZL/ZR + Kamerastick).",
+      "Layout inferiore in gioco: Mappa piena, Grove Split (mappa + HUD), Panorama, No, Stick touch o Old 3DS "
+      "(ZL/ZR + stick camera).",
+      "Diseño inferior en juego: Mapa completo, Grove Split (mapa + HUD), Panorama, No, Sticks táct. u Old 3DS "
+      "(ZL/ZR + cámara).",
+      "Нижний экран в игре: Полная карта, Grove Split (карта + HUD), Панорама, Выкл, Сенс. стики или Old 3DS "
+      "(ZL/ZR + стик камеры).",
+      "Нижній екран у грі: Повна карта, Grove Split (карта + HUD), Панорама, Вимк, Сенс. стіки або Old 3DS (ZL/ZR + "
+      "стік камери).",
+      "Layout inferior no jogo: Mapa Cheio, Grove Split (mapa + HUD), Panorama, Desligado, Sticks Táteis ou Old 3DS "
+      "(ZL/ZR + câmera).",
+      "Układ dolnego ekranu: Pełna mapa, Grove Split (mapa + HUD), Panorama, Wył., Drążki dot. lub Old 3DS (ZL/ZR + "
+      "kamera).",
+      "Oyun içi alt düzen: Tam Harita, Grove Split (harita + HUD), Panorama, Kapalı, Dokunm. Çubuk veya Old 3DS "
+      "(ZL/ZR + kamera)."}},
     {"desc.vfx.top_hud",
      {"Controls top-screen radar and stats during play. Auto hides elements moved to the bottom screen; Full shows "
       "all; Minimal hides both.",
@@ -3330,6 +3353,28 @@ static const LocEntry kLocTable[] = {
     {"upd.act.install",
      {"INSTALL UPDATE", "INSTALLER MÀJ", "UPDATE INSTALL.", "INSTALLA AGG.", "INSTALAR ACT.", "УСТАНОВИТЬ",
       "ВСТАНОВИТИ", "INSTALAR ATUAL.", "ZAINSTALUJ", "GÜNCELLEMEYİ KUR"}},
+    {"upd.act.stage_switch",
+     {"STAGE STABLE CIA", "PRÉPARER CIA STABLE", "STABLE-CIA SPEICHERN", "PREPARA CIA STAB.", "PREP. CIA ESTABLE",
+      "СКАЧАТЬ STABLE CIA", "ЗАВАНТ. STABLE CIA", "BAIXAR CIA ESTÁV.", "POBIERZ STABLE CIA", "STABLE CIA İNDİR"}},
+    {"upd.act.track_stable",
+     {"TRACK: STABLE", "CANAL : STABLE", "KANAL: STABLE", "CANALE: STABILE", "CANAL: ESTABLE", "КАНАЛ: STABLE",
+      "КАНАЛ: STABLE", "CANAL: ESTÁVEL", "KANAŁ: STABLE", "KANAL: STABLE"}},
+    {"upd.act.track_unstable",
+     {"TRACK: UNSTABLE", "CANAL : UNSTABLE", "KANAL: UNSTABLE", "CANALE: INSTABILE", "CANAL: INESTABLE",
+      "КАНАЛ: UNSTABLE", "КАНАЛ: UNSTABLE", "CANAL: INSTÁVEL", "KANAŁ: UNSTABLE", "KANAL: UNSTABLE"}},
+    {"upd.track.stable",
+     {"Stable", "Stable", "Stable", "Stabile", "Estable", "Stable", "Stable", "Estável", "Stable", "Stable"}},
+    {"upd.track.unstable",
+     {"Unstable", "Unstable", "Unstable", "Instabile", "Inestable", "Unstable", "Unstable", "Instável", "Unstable",
+      "Unstable"}},
+    {"upd.track_fmt",
+     {"Track: %s", "Canal : %s", "Kanal: %s", "Canale: %s", "Canal: %s", "Канал: %s", "Канал: %s", "Canal: %s",
+      "Kanał: %s", "Kanal: %s"}},
+    {"upd.track_unstable_fmt",
+     {"Track: %s (test builds)", "Canal : %s (versions test)", "Kanal: %s (Testversionen)",
+      "Canale: %s (build di test)", "Canal: %s (versiones de prueba)", "Канал: %s (тестовые сборки)",
+      "Канал: %s (тестові збірки)", "Canal: %s (builds de teste)", "Kanał: %s (wersje testowe)",
+      "Kanal: %s (test sürümleri)"}},
     {"upd.act.check_again",
      {"CHECK AGAIN", "VÉRIFIER ENCORE", "ERNEUT PRÜFEN", "RICONTROLLA", "RECOMPROBAR", "ПРОВЕРИТЬ СНОВА",
       "ПЕРЕВІРИТИ ЗНОВУ", "VERIF. NOVAM.", "SPRAWDŹ ZNOWU", "TEKRAR DENETLE"}},
@@ -3368,6 +3413,17 @@ static const LocEntry kLocTable[] = {
     {"upd.panel.release_notes",
      {"RELEASE NOTES", "NOTES DE VERSION", "VERSIONSINFOS", "NOTE DI RILASCIO", "NOTAS DE VERSIÓN",
       "СПИСОК ИЗМЕНЕНИЙ", "СПИСОК ЗМІН", "NOTAS DA VERSÃO", "LISTA ZMIAN", "SÜRÜM NOTLARI"}},
+    {"upd.panel.unstable_warn",
+     {"Test builds may have bugs. To revert, switch to Stable, uninstall current title, install CIA in FBI.",
+      "Versions de test parfois instables. Pour revenir : Stable, désinstallez ce titre, installez CIA via FBI.",
+      "Testbuilds können Fehler haben. Zurück: Stable, Titel löschen, dann CIA per FBI installieren.",
+      "Le build di test possono avere bug. Per tornare: Stabile, disinstalla il titolo e installa il CIA via FBI.",
+      "Las versiones de prueba pueden fallar. Para volver: Estable, desinstala el título e instala el CIA en FBI.",
+      "Тестовые сборки могут сбоить. Для отката: Stable, удалите тайтл, затем CIA через FBI.",
+      "Тестові збірки можуть містити збої. Для відкату: Stable, видаліть тайтл, потім CIA у FBI.",
+      "Builds de teste podem falhar. Para voltar: Estável, desinstale o título e instale o CIA pelo FBI.",
+      "Wersje testowe mogą mieć błędy. Powrót: Stable, usuń tytuł i zainstaluj plik CIA w FBI.",
+      "Test sürümleri hata içerebilir. Dönmek için: Stable, başlığı kaldırıp CIA'yı FBI ile kurun."}},
     {"upd.panel.installed_latest_fmt",
      {"Installed: v%s (CIA)  Latest: v%s", "Installée : v%s (CIA)  Dernière : v%s",
       "Installiert: v%s (CIA)  Neu: v%s", "Installata: v%s (CIA)  Ultima: v%s",
@@ -3398,6 +3454,26 @@ static const LocEntry kLocTable[] = {
       "Feche o jogo, abra o FBI, vá em SD, depois cias e instale gtasa-3ds-%s.cia",
       "Zamknij grę, otwórz FBI, wejdź w SD -> cias i zainstaluj gtasa-3ds-%s.cia",
       "Oyunu kapatın, FBI’ı açın, SD -> cias yoluna gidip gtasa-3ds-%s.cia kurun"}},
+    {"upd.status.switch_ready_fmt",
+     {"Stable v%s ready to stage", "Version stable v%s prête", "Stable v%s bereit zum Laden",
+      "Stabile v%s pronta", "Estable v%s lista", "Stable v%s готова к загрузке", "Stable v%s готова",
+      "Estável v%s pronta", "Stable v%s gotowa do pobrania", "Stable v%s indirmeye hazır"}},
+    {"upd.status.switch_staged_fmt",
+     {"Stable v%s saved to SD", "Stable v%s enregistrée sur SD", "Stable v%s auf SD gespeichert",
+      "Stabile v%s salvata su SD", "Estable v%s guardada en SD", "Stable v%s сохранена на SD",
+      "Stable v%s збережено на SD", "Estável v%s salva no SD", "Stable v%s zapisana na SD",
+      "Stable v%s SD karta kaydedildi"}},
+    {"upd.status.fbi_downgrade_fmt",
+     {"Uninstall current title, open FBI -> SD -> cias, and install gtasa-3ds-%s.cia",
+      "Désinstallez le titre actuel, ouvrez FBI -> SD -> cias et installez gtasa-3ds-%s.cia",
+      "Aktuellen Titel löschen, FBI -> SD -> cias öffnen und gtasa-3ds-%s.cia installieren",
+      "Disinstalla il titolo attuale, apri FBI -> SD -> cias e installa gtasa-3ds-%s.cia",
+      "Desinstala el título actual, abre FBI -> SD -> cias e instala gtasa-3ds-%s.cia",
+      "Удалите текущий тайтл, откройте FBI -> SD -> cias и установите gtasa-3ds-%s.cia",
+      "Видаліть поточний тайтл, відкрийте FBI -> SD -> cias і встановіть gtasa-3ds-%s.cia",
+      "Desinstale o título atual, abra FBI -> SD -> cias e instale gtasa-3ds-%s.cia",
+      "Usuń obecny tytuł, otwórz FBI -> SD -> cias i zainstaluj gtasa-3ds-%s.cia",
+      "Mevcut başlığı kaldırın, FBI -> SD -> cias açıp gtasa-3ds-%s.cia kurun"}},
     {"upd.status.offline",
      {"Offline", "Hors ligne", "Offline", "Offline", "Sin conexión", "Нет сети", "Немає мережі", "Offline",
       "Offline", "Çevrimdışı"}},
@@ -4671,6 +4747,25 @@ static const LocEntry kLocTable[] = {
       "KAPAT"}},
     {"retry.prompt.seconds_fmt",
      {"%ds", "%ds", "%ds", "%ds", "%ds", "%dс", "%dс", "%ds", "%ds", "%dsn"}},
+    {"old.act.target",
+     {"TARGET", "CIBLE", "ZIEL", "BERSAGLIO", "OBJETIVO", "ЦЕЛЬ", "ЦІЛЬ", "ALVO", "CEL", "HEDEF"}},
+    {"old.act.strafe",
+     {"STRAFE", "LATÉRAL", "SEITWÄRTS", "LATERALE", "LATERAL", "СТРЕЙФ", "СТРЕЙФ", "LATERAL", "UNIK", "YAN ADIM"}},
+    {"old.act.turn_left",
+     {"TURN LEFT", "VIR. GAUCHE", "LINKS DREH.", "GIRA SX", "GIRAR IZQ.", "ПОВ. ВЛЕВО", "ПОВ. ВЛІВО", "VIRAR ESQ.",
+      "SKRĘT LEWO", "SOLA DÖN"}},
+    {"old.act.turn_right",
+     {"TURN RIGHT", "VIR. DROITE", "RECHTS DREH.", "GIRA DX", "GIRAR DER.", "ПОВ. ВПРАВО", "ПОВ. ВПРАВО", "VIRAR DIR.",
+      "SKRĘT PRAWO", "SAĞA DÖN"}},
+    {"old.act.hover",
+     {"HOVER", "STABILISER", "SCHWEBEN", "STAZIONA", "FLOTAR", "ЗАВИСНУТЬ", "ЗАВИСНУТИ", "PAIRAR", "ZAWIS",
+      "HAVADA KAL"}},
+    {"old.act.zoom_in",
+     {"ZOOM IN", "ZOOM +", "VERGRÖSSERN", "INGRANDISCI", "ACERCAR", "ПРИБЛИЗИТЬ", "НАБЛИЗИТИ", "APROXIMAR",
+      "PRZYBLIŻ", "YAKINLAŞTIR"}},
+    {"old.act.zoom_out",
+     {"ZOOM OUT", "ZOOM -", "VERKLEINERN", "RIDUCI", "ALEJAR", "ОТДАЛИТЬ", "ВІДДАЛИТИ", "AFASTAR", "ODDAL",
+      "UZAKLAŞTIR"}},
 };
 
 }  // namespace

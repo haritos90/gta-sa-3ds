@@ -289,8 +289,8 @@ void CheckBottomView()
     ui.gameplayStarted = true;
     ui.inGameplayScene = true;
     const int modes[] = {PORT_BOTTOM_MODE_FULL_MAP, PORT_BOTTOM_MODE_GROVE_SPLIT, PORT_BOTTOM_MODE_PANORAMA,
-                         PORT_BOTTOM_MODE_TOUCH_STICKS};
-    for (int i = 0; i < 4; i++) {
+                         PORT_BOTTOM_MODE_TOUCH_STICKS, PORT_BOTTOM_MODE_OLD_3DS};
+    for (int i = 0; i < 5; i++) {
         PortBottomStateSetScreenMode(ui, modes[i]);
         const PortBottomUiView chosen = PortBottomResolveView(ui);
         ui.poolActive = true;

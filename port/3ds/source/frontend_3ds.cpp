@@ -10,6 +10,7 @@
 #include "bottom_ui_3ds.h"
 #include "cheat_keyboard_3ds.h"
 #include "control_map_3ds.h"
+#include "data_root_3ds.h"
 #include "decoded_tex_3ds.h"
 #include "diag_hooks_3ds.h"
 #include "diagnostics_3ds.h"
@@ -21,6 +22,7 @@
 #include "loc_3ds.h"
 #include "memory_3ds.h"
 #include "mission_retry_3ds.h"
+#include "old_layout_3ds.h"
 #include "paths_public_3ds.h"
 #include "platform/platform.h"
 #include "progress_screen_3ds.h"
@@ -99,6 +101,7 @@ int8 gChosenTopHudMode = -1;
 int8 gChosenTop2DMode = -1;
 int32 gChosenBottomBrightness = -1;
 int8 gChosenBannerPreset = -1;
+int8 gChosenUpdateChannel = -1;
 
 int32 gChosenCirclePadSensitivity = -1;
 int32 gChosenCStickSensitivity = -1;
@@ -595,16 +598,49 @@ void ReserveFrontendTextureSpace(const char *path, size_t bytes, size_t maxTextu
 enum UpdateUiAction {
     UPD_ACT_CHECK,
     UPD_ACT_INSTALL,
+    UPD_ACT_TRACK,
     UPD_ACT_CANCEL,
     UPD_ACT_RESTART,
     UPD_ACT_BACK
 };
 
-int PortUpdateActions(const PortUpdateStatus &status, UpdateUiAction actions[3], const char *labels[3])
+UpdateUiAction gUpdateSelectedAction = UPD_ACT_CHECK;
+
+int ResolveUpdateSelectedOption(const UpdateUiAction actions[4], int actionCount)
 {
+    for (int i = 0; i < actionCount; i++)
+    {
+        if (actions[i] == gUpdateSelectedAction)
+            return i;
+    }
+    return 0;
+}
+
+#ifndef GTASA_3DS_SEPARATE_ROOT
+const char *PortUpdateTrackActionLabel(PortUpdateChannel channel)
+{
+    return channel == PORT_UPDATE_CHANNEL_UNSTABLE ? PortLocGet("upd.act.track_unstable")
+                                                   : PortLocGet("upd.act.track_stable");
+}
+#endif
+
+int PortUpdateActions(const PortUpdateStatus &status, UpdateUiAction actions[4], const char *labels[4])
+{
+#ifndef GTASA_3DS_SEPARATE_ROOT
+    const char *trackLabel = PortUpdateTrackActionLabel(status.channel);
+#endif
+    int n = 0;
     switch (status.state)
     {
     case PORT_UPDATE_CHECKING:
+#ifndef GTASA_3DS_SEPARATE_ROOT
+        actions[n] = UPD_ACT_TRACK;
+        labels[n] = trackLabel;
+        n++;
+#endif
+        actions[n] = UPD_ACT_CANCEL;
+        labels[n] = PortLocGet("common.cancel");
+        return n + 1;
     case PORT_UPDATE_DOWNLOADING:
     case PORT_UPDATE_VERIFYING:
     case PORT_UPDATE_INSTALLING:
@@ -612,21 +648,38 @@ int PortUpdateActions(const PortUpdateStatus &status, UpdateUiAction actions[3],
         labels[0] = PortLocGet("common.cancel");
         return 1;
     case PORT_UPDATE_AVAILABLE:
-        actions[0] = UPD_ACT_INSTALL;
-        labels[0] = PortLocGet("upd.act.install");
-        actions[1] = UPD_ACT_CHECK;
-        labels[1] = PortLocGet("upd.act.check_again");
-        actions[2] = UPD_ACT_BACK;
-        labels[2] = PortLocGet("common.back");
-        return 3;
+        actions[n] = UPD_ACT_INSTALL;
+        labels[n] = PortLocGet(status.isDowngrade ? "upd.act.stage_switch" : "upd.act.install");
+        n++;
+        actions[n] = UPD_ACT_CHECK;
+        labels[n] = PortLocGet("upd.act.check_again");
+        n++;
+#ifndef GTASA_3DS_SEPARATE_ROOT
+        actions[n] = UPD_ACT_TRACK;
+        labels[n] = trackLabel;
+        n++;
+#endif
+        actions[n] = UPD_ACT_BACK;
+        labels[n] = PortLocGet("common.back");
+        return n + 1;
     case PORT_UPDATE_STAGED_CIA:
-        actions[0] = UPD_ACT_INSTALL;
-        labels[0] = PortLocGet("common.try_again");
-        actions[1] = UPD_ACT_CHECK;
-        labels[1] = PortLocGet("upd.act.check_again");
-        actions[2] = UPD_ACT_BACK;
-        labels[2] = PortLocGet("common.back");
-        return 3;
+        if (!status.isDowngrade)
+        {
+            actions[n] = UPD_ACT_INSTALL;
+            labels[n] = PortLocGet("common.try_again");
+            n++;
+        }
+        actions[n] = UPD_ACT_CHECK;
+        labels[n] = PortLocGet("upd.act.check_again");
+        n++;
+#ifndef GTASA_3DS_SEPARATE_ROOT
+        actions[n] = UPD_ACT_TRACK;
+        labels[n] = trackLabel;
+        n++;
+#endif
+        actions[n] = UPD_ACT_BACK;
+        labels[n] = PortLocGet("common.back");
+        return n + 1;
     case PORT_UPDATE_READY_RESTART:
         actions[0] = UPD_ACT_RESTART;
         labels[0] = PortLocGet("upd.act.restart_now");
@@ -634,11 +687,17 @@ int PortUpdateActions(const PortUpdateStatus &status, UpdateUiAction actions[3],
         labels[1] = PortLocGet("common.back");
         return 2;
     default:
-        actions[0] = UPD_ACT_CHECK;
-        labels[0] = PortLocGet("menu.opt.check_updates");
-        actions[1] = UPD_ACT_BACK;
-        labels[1] = PortLocGet("common.back");
-        return 2;
+        actions[n] = UPD_ACT_CHECK;
+        labels[n] = PortLocGet("menu.opt.check_updates");
+        n++;
+#ifndef GTASA_3DS_SEPARATE_ROOT
+        actions[n] = UPD_ACT_TRACK;
+        labels[n] = trackLabel;
+        n++;
+#endif
+        actions[n] = UPD_ACT_BACK;
+        labels[n] = PortLocGet("common.back");
+        return n + 1;
     }
 }
 
@@ -1186,8 +1245,9 @@ int32 GetBottomScreenMode()
 {
     if (gChosenBottomScreenMode < 0)
     {
-        int32 value = 0;
-        gChosenBottomScreenMode = 0;
+        const int32 fallback = PortBottomDefaultScreenMode(PortFrontendConsoleModel() == PORT_CONSOLE_OLD_3DS);
+        int32 value = fallback;
+        gChosenBottomScreenMode = (int8)fallback;
         if (ReadRegistryNumber("BottomScreen", &value) && value >= 0 && value < PORT_BOTTOM_MODE_COUNT)
             gChosenBottomScreenMode = (int8)value;
         PortBottomUiSetScreenMode(gChosenBottomScreenMode);
@@ -1197,7 +1257,8 @@ int32 GetBottomScreenMode()
 
 void SetBottomScreenMode(int32 mode)
 {
-    int32 cleanMode = (mode >= 0 && mode < PORT_BOTTOM_MODE_COUNT) ? mode : 0;
+    const int32 fallback = PortBottomDefaultScreenMode(PortFrontendConsoleModel() == PORT_CONSOLE_OLD_3DS);
+    int32 cleanMode = (mode >= 0 && mode < PORT_BOTTOM_MODE_COUNT) ? mode : fallback;
     gChosenBottomScreenMode = (int8)cleanMode;
     char value[16];
     sprintf(value, "%d", (int)cleanMode);
@@ -1311,6 +1372,32 @@ void SetBannerPreset(int32 preset)
     char value[16];
     sprintf(value, "%d", (int)clean);
     WriteRegistryString("BannerPreset", value);
+    PortBottomUiMarkDirty();
+}
+
+int32 GetUpdateChannel()
+{
+    int8 cached = __atomic_load_n(&gChosenUpdateChannel, __ATOMIC_ACQUIRE);
+    if (cached < 0)
+    {
+        int32 value = PORT_UPDATE_CHANNEL_STABLE;
+        if (ReadRegistryNumber("UpdateChannel", &value))
+            value = value == PORT_UPDATE_CHANNEL_UNSTABLE ? PORT_UPDATE_CHANNEL_UNSTABLE : PORT_UPDATE_CHANNEL_STABLE;
+        else
+            value = PORT_UPDATE_CHANNEL_STABLE;
+        cached = (int8)value;
+        __atomic_store_n(&gChosenUpdateChannel, cached, __ATOMIC_RELEASE);
+    }
+    return cached;
+}
+
+void SetUpdateChannel(int32 channel)
+{
+    int32 clean = channel == PORT_UPDATE_CHANNEL_UNSTABLE ? PORT_UPDATE_CHANNEL_UNSTABLE : PORT_UPDATE_CHANNEL_STABLE;
+    __atomic_store_n(&gChosenUpdateChannel, (int8)clean, __ATOMIC_RELEASE);
+    char value[16];
+    sprintf(value, "%d", (int)clean);
+    WriteRegistryString("UpdateChannel", value);
     PortBottomUiMarkDirty();
 }
 
@@ -1454,11 +1541,12 @@ int32 GetGyroAimMode()
 {
     if (gChosenGyroAimMode < 0)
     {
-        int32 value = PORT_GYRO_OFF;
+        const int32 fallback = PortOldLayoutDefaultGyroMode(PortFrontendConsoleModel() == PORT_CONSOLE_OLD_3DS);
+        int32 value = fallback;
         if (ReadRegistryNumber("GyroAim", &value))
             value = PortGyroSanitizeMode(value);
         else
-            value = PORT_GYRO_OFF;
+            value = fallback;
         gChosenGyroAimMode = (int8)value;
         PortGyroSetMode(gChosenGyroAimMode);
     }
@@ -1970,7 +2058,7 @@ void PortFrontendResetControlsDefaults()
     SetStickCurve(PORT_3DS_STICK_CURVE_DEFAULT);
     SetVehicleCamera(PORT_VEHICLE_CAMERA_AUTO);
     SetFootCamera(PORT_FOOT_CAMERA_AUTO);
-    SetGyroAimMode(PORT_GYRO_OFF);
+    SetGyroAimMode(PortOldLayoutDefaultGyroMode(PortFrontendConsoleModel() == PORT_CONSOLE_OLD_3DS));
     SetGyroSensitivity(PORT_GYRO_SENS_DEFAULT);
     SetGyroLockBreak(PORT_GYRO_LOCK_BREAK_DEFAULT);
     PortSetControlMap(Port3dsDefaultControlMap());
@@ -1980,7 +2068,7 @@ void PortFrontendResetDisplayHudDefaults()
 {
     SetBottomBrightness(PORT_BOTTOM_BRIGHTNESS_DEFAULT);
     PortBottomBrightnessSet(PORT_BOTTOM_BRIGHTNESS_DEFAULT, true);
-    SetBottomScreenMode(0);
+    SetBottomScreenMode(PortBottomDefaultScreenMode(PortFrontendConsoleModel() == PORT_CONSOLE_OLD_3DS));
     SetTopHudMode(0);
 }
 
@@ -2097,6 +2185,7 @@ void PortFrontendOnLoadSettings(CMenuManager *menu)
     GetTop2DMode();
     GetBottomBrightness();
     GetBannerPreset();
+    PortUpdateSetChannel((PortUpdateChannel)GetUpdateChannel());
     PortLocSetPreference(PORT_LOC_PREF_AUTO);
     PortLocSyncGameLanguage(menu->m_PrefsLanguage);
     GetCirclePadSensitivity();
@@ -2436,6 +2525,7 @@ bool PortFrontendHandleOption(CMenuManager *menu, uint8 action, int8 leftRight)
             // Save calling screen and option so the update screen returns to its origin.
             aScreens[SCR_UPDATE].m_nParentScreen = menu->PortCurrentScreen();
             aScreens[SCR_UPDATE].m_nParentOption = menu->CurrentOption;
+            gUpdateSelectedAction = UPD_ACT_CHECK;
             menu->SwitchToNewScreen(SCR_UPDATE);
             PortUpdateStatus status;
             PortUpdateGetStatus(&status);
@@ -2502,9 +2592,8 @@ bool PortFrontendDrawHelperText(CMenuManager *menu, char *passedHelper)
         const char *hintAscii = NULL;
         if (strcmp(passedHelper, "FEH_MPB") == 0)
             hintAscii = PortLocGet("hint.map_brief");
-        else if (strcmp(passedHelper, "FEH_MPH") == 0)
-            hintAscii = PortLocGet("hint.map_controls");
-        else if (strcmp(passedHelper, "FEH_SSA") == 0 || strcmp(passedHelper, "FET_RIG") == 0 ||
+        else if (strcmp(passedHelper, "FEH_MPH") == 0 ||
+                 strcmp(passedHelper, "FEH_SSA") == 0 || strcmp(passedHelper, "FET_RIG") == 0 ||
                  strcmp(passedHelper, "FET_CIG") == 0 || strcmp(passedHelper, "FET_EIG") == 0)
             return true;
 
@@ -3160,7 +3249,7 @@ char *PortFrontendGetOptionValue(uint8 action, char *printBuf)
     {
         static const char *const kModeKeys[PORT_BOTTOM_MODE_COUNT] = {
             "val.bottom_full_map", "val.bottom_grove_split", "val.bottom_panorama", "common.off",
-            "val.bottom_touch_sticks"};
+            "val.bottom_touch_sticks", "val.bottom_old_3ds"};
         int32 mode = GetBottomScreenMode();
         if (mode < 0 || mode >= PORT_BOTTOM_MODE_COUNT)
             mode = 0;
@@ -3600,11 +3689,10 @@ void CMenuManager::DrawUpdateScreen()
     PortUpdateStatus status;
     PortUpdateGetStatus(&status);
 
-    UpdateUiAction actions[3];
-    const char *labels[3];
+    UpdateUiAction actions[4];
+    const char *labels[4];
     int actionCount = PortUpdateActions(status, actions, labels);
-    if (CurrentOption >= actionCount)
-        CurrentOption = 0;
+    CurrentOption = ResolveUpdateSelectedOption(actions, actionCount);
 
     CFont::SetBackground(false, false);
     CFont::SetProportional(true);
@@ -3621,7 +3709,7 @@ void CMenuManager::DrawUpdateScreen()
     CFont::SetDropColor(HudColour.GetRGBA(HUD_COLOUR_BLACK));
     PrintAsciiLine(StretchX(MENU_TITLE_X), StretchY(MENU_TITLE_Y), PortLocGet("menu.screen.updates"));
 
-    // Centered version and transfer status block in subtitle body tier.
+    // Centered version, track, and transfer status block in subtitle body tier.
     CFont::SetOrientation(FO_CENTRE);
     CFont::SetFontStyle(FO_FONT_STYLE_STANDARD);
     PortSetMenuTierScale(PORT_UI_TIER_SUBTITLE_BODY, true);
@@ -3632,7 +3720,7 @@ void CMenuManager::DrawUpdateScreen()
     char line[224];
     snprintf(line, sizeof(line), PortLocGet("upd.current_fmt"),
              status.currentVersion[0] ? status.currentVersion : "0.0.0");
-    PrintAsciiLine(StretchX(320.0f), StretchY(112.0f), line);
+    PrintAsciiLine(StretchX(320.0f), StretchY(79.0f), line);
 
     if (status.latestVersion[0])
         snprintf(line, sizeof(line), PortLocGet("upd.latest_fmt"), status.latestVersion);
@@ -3640,12 +3728,20 @@ void CMenuManager::DrawUpdateScreen()
         snprintf(line, sizeof(line), "%s", PortLocGet("upd.latest_checking"));
     else
         snprintf(line, sizeof(line), "%s", PortLocGet("upd.latest_none"));
-    PrintAsciiLine(StretchX(320.0f), StretchY(142.0f), line);
+    PrintAsciiLine(StretchX(320.0f), StretchY(104.0f), line);
 
-    const bool installFailed = status.state == PORT_UPDATE_STAGED_CIA;
+    const bool isUnstable = status.channel == PORT_UPDATE_CHANNEL_UNSTABLE;
+    CFont::SetColor(isUnstable ? CRGBA(226, 192, 99, 255) : CRGBA(172, 203, 241, 255));
+    snprintf(line, sizeof(line),
+             PortLocGet(isUnstable ? "upd.track_unstable_fmt" : "upd.track_fmt"),
+             PortLocGet(isUnstable ? "upd.track.unstable" : "upd.track.stable"));
+    PrintAsciiLine(StretchX(320.0f), StretchY(129.0f), line);
+
+    const bool stagedCia = status.state == PORT_UPDATE_STAGED_CIA;
+    const bool installFailed = stagedCia && !status.isDowngrade;
     if (status.state == PORT_UPDATE_ERROR || installFailed)
         CFont::SetColor(CRGBA(225, 110, 110, 255));
-    else if (status.state == PORT_UPDATE_READY_RESTART)
+    else if (status.state == PORT_UPDATE_READY_RESTART || (stagedCia && status.isDowngrade))
         CFont::SetColor(CRGBA(115, 205, 120, 255));
     else
         CFont::SetColor(CRGBA(225, 225, 225, 255));
@@ -3662,34 +3758,38 @@ void CMenuManager::DrawUpdateScreen()
     PortUiFitScaleUniform(StretchX(520.0f), detailWidth, &detailSx, &detailSy);
     CFont::SetScaleLang(detailSx, detailSy);
     CFont::SetCentreSize(StretchX(524.0f));
-    Int16 detailLines = CFont::GetNumberLines(StretchX(320.0f), StretchY(172.0f), detailGxt);
+    Int16 detailLines = CFont::GetNumberLines(StretchX(320.0f), StretchY(154.0f), detailGxt);
     if (detailLines < 1)
         detailLines = 1;
-    CFont::PrintString(StretchX(320.0f), StretchY(172.0f), detailGxt);
+    CFont::PrintString(StretchX(320.0f), StretchY(154.0f), detailGxt);
 
     float lineUnits = CFont::GetHeight() / (RsGlobal.screenHeight / DEFAULT_HUD_HEIGHT);
-    float detailBottom = 172.0f + detailLines * lineUnits;
+    float detailBottom = 154.0f + detailLines * lineUnits;
     PortSetMenuTierScale(PORT_UI_TIER_SUBTITLE_BODY, true);
     CFont::SetCentreSize(StretchX(520.0f));
 
-    // A failed install also says what to do next, with the system's code in small print.
-    if (installFailed)
+    // A staged CIA also prints FBI instructions, plus any non-zero system code.
+    if (stagedCia)
     {
+        PortSetMenuTierScale(PORT_UI_TIER_HINT_FOOTER, true);
+        CFont::SetCentreSize(StretchX(560.0f));
         CFont::SetColor(CRGBA(225, 225, 225, 255));
         AsciiToGxtChar(status.nextStep, detailGxt);
-        const float stepY = detailBottom + 4.0f;
-        const Int16 stepLines = CFont::GetNumberLines(StretchX(320.0f), StretchY(stepY), detailGxt);
+        const float stepY = detailBottom + 3.0f;
+        Int16 stepLines = CFont::GetNumberLines(StretchX(320.0f), StretchY(stepY), detailGxt);
+        if (stepLines < 1)
+            stepLines = 1;
         CFont::PrintString(StretchX(320.0f), StretchY(stepY), detailGxt);
         detailBottom = stepY + stepLines * CFont::GetHeight() / (RsGlobal.screenHeight / DEFAULT_HUD_HEIGHT);
         if (status.installResult != 0)
         {
-            PortSetMenuTierScale(PORT_UI_TIER_HINT_FOOTER, true);
             CFont::SetColor(CRGBA(150, 160, 172, 255));
             snprintf(line, sizeof(line), PortLocGet("upd.code_fmt"), (unsigned)status.installResult);
             PrintAsciiLine(StretchX(320.0f), StretchY(detailBottom + 4.0f), line);
             detailBottom += 4.0f + CFont::GetHeight() / (RsGlobal.screenHeight / DEFAULT_HUD_HEIGHT);
-            PortSetMenuTierScale(PORT_UI_TIER_SUBTITLE_BODY, true);
         }
+        PortSetMenuTierScale(PORT_UI_TIER_SUBTITLE_BODY, true);
+        CFont::SetCentreSize(StretchX(520.0f));
     }
 
     // Centered segmented progress slider with separate numeric readout below.
@@ -3725,7 +3825,7 @@ void CMenuManager::DrawUpdateScreen()
 
     // Warn local custom-branded builds before installing stock GitHub release art.
     float contentBottom = showBar ? (barY + 56.0f) : detailBottom;
-    if (status.customBranding && status.state != PORT_UPDATE_READY_RESTART && !installFailed)
+    if (status.customBranding && status.state != PORT_UPDATE_READY_RESTART && !stagedCia)
     {
         CFont::SetFontStyle(FO_FONT_STYLE_STANDARD);
         CFont::SetOrientation(FO_CENTRE);
@@ -3748,19 +3848,28 @@ void CMenuManager::DrawUpdateScreen()
     // Selectable menu actions using unified primary tier.
     CFont::SetCentreSize(RsGlobal.screenWidth);
     CFont::SetFontStyle(FO_FONT_STYLE_SPACEAGE);
-    PortSetMenuTierScale(PORT_UI_TIER_MENU_PRIMARY, false);
     CFont::SetEdge(2);
     CFont::SetDropColor(CRGBA(0, 0, 0, 255));
     CFont::SetOrientation(FO_CENTRE);
-    float baseY = showBar ? (contentBottom + 10.0f) : MAX(contentBottom + 18.0f, 250.0f);
-    float maxBaseY = 368.0f - (float)(actionCount - 1) * 38.0f;
+    const PortUiFrontendTier actionTier = actionCount >= 4 ? PORT_UI_TIER_MENU_COMPACT : PORT_UI_TIER_MENU_PRIMARY;
+    const float actionStep = actionCount >= 4 ? 30.0f : 38.0f;
+    float baseY = showBar ? (contentBottom + 10.0f) : MAX(contentBottom + 14.0f, actionCount >= 4 ? 244.0f : 248.0f);
+    float maxBaseY = (actionCount >= 4 ? 382.0f : 368.0f) - (float)(actionCount - 1) * actionStep;
     if (baseY > maxBaseY)
         baseY = maxBaseY;
     for (int i = 0; i < actionCount; i++)
     {
-        float itemY = baseY + i * 38.0f;
+        float itemY = baseY + i * actionStep;
         char optGxt[96];
         AsciiToGxtChar(labels[i], optGxt);
+        float optSx = 0.0f;
+        float optSy = 0.0f;
+        PortUiFrontendFontScale(actionTier, (float)RsGlobal.screenWidth, (float)RsGlobal.screenHeight,
+                                &optSx, &optSy);
+        CFont::SetScale(optSx, optSy);
+        float optWidth = CFont::GetStringWidth(optGxt, true, false);
+        PortUiFitScaleUniform(StretchX(500.0f), optWidth, &optSx, &optSy);
+        CFont::SetScale(optSx, optSy);
         CFont::SetColor(i == CurrentOption ? CRGBA(172, 203, 241, 255) : CRGBA(74, 90, 107, 255));
         CFont::PrintString(StretchX(320.0f), StretchY(itemY), optGxt);
         if (i == CurrentOption)
@@ -3788,33 +3897,51 @@ void CMenuManager::DrawUpdateScreen()
 }
 
 void CMenuManager::ProcessUpdateScreenInput(bool8 GoDownMenu, bool8 GoUpMenu, bool8 EnterMenuOption,
-                                            bool8 GoBackOneMenu)
+                                            bool8 GoBackOneMenu, Int8 LeftRight)
 {
     PortUpdateStatus status;
     PortUpdateGetStatus(&status);
 
     if (status.state == PORT_UPDATE_READY_RESTART && PortUpdateAutoRestartReady())
     {
+        gUpdateSelectedAction = UPD_ACT_CHECK;
         PortUpdateRequestRestart();
         SwitchToNewScreen(SCR_QUITTING_TO_OS);
         return;
     }
 
-    UpdateUiAction actions[3];
-    const char *labels[3];
+    UpdateUiAction actions[4];
+    const char *labels[4];
     int actionCount = PortUpdateActions(status, actions, labels);
-    if (CurrentOption >= actionCount)
-        CurrentOption = 0;
+    CurrentOption = ResolveUpdateSelectedOption(actions, actionCount);
 
     if (actionCount > 1 && GoDownMenu)
     {
         AudioEngine.ReportFrontendAudioEvent(AUDIO_EVENT_FRONTEND_HIGHLIGHT, 0.0f, 1.0f);
         CurrentOption = (CurrentOption + 1) % actionCount;
+        gUpdateSelectedAction = actions[CurrentOption];
     }
     if (actionCount > 1 && GoUpMenu)
     {
         AudioEngine.ReportFrontendAudioEvent(AUDIO_EVENT_FRONTEND_HIGHLIGHT, 0.0f, 1.0f);
         CurrentOption = CurrentOption > 0 ? CurrentOption - 1 : actionCount - 1;
+        gUpdateSelectedAction = actions[CurrentOption];
+    }
+    if (((LeftRight != 0 && !GoDownMenu && !GoUpMenu) || EnterMenuOption) && actions[CurrentOption] == UPD_ACT_TRACK)
+    {
+        PortUpdateChannel next = status.channel == PORT_UPDATE_CHANNEL_UNSTABLE
+                                     ? PORT_UPDATE_CHANNEL_STABLE
+                                     : PORT_UPDATE_CHANNEL_UNSTABLE;
+        PortUpdateSetChannel(next);
+        if (PortUpdateGetChannel() == next)
+        {
+            AudioEngine.ReportFrontendAudioEvent(AUDIO_EVENT_FRONTEND_SELECT, 0.0f, 1.0f);
+            SetUpdateChannel(next);
+            gUpdateSelectedAction = UPD_ACT_TRACK;
+            PortUpdateCheckNow();
+        }
+        if (EnterMenuOption || !GoBackOneMenu)
+            return;
     }
     if (EnterMenuOption)
     {
@@ -3827,14 +3954,18 @@ void CMenuManager::ProcessUpdateScreenInput(bool8 GoDownMenu, bool8 GoUpMenu, bo
         case UPD_ACT_INSTALL:
             PortUpdateStartInstall();
             break;
+        case UPD_ACT_TRACK:
+            break;
         case UPD_ACT_CANCEL:
             PortUpdateCancel();
             break;
         case UPD_ACT_RESTART:
+            gUpdateSelectedAction = UPD_ACT_CHECK;
             PortUpdateRequestRestart();
             SwitchToNewScreen(SCR_QUITTING_TO_OS);
             return;
         case UPD_ACT_BACK:
+            gUpdateSelectedAction = UPD_ACT_CHECK;
             PortUpdateCancel();
             SwitchToNewScreen(aScreens[SCR_UPDATE].m_nParentScreen);
             CurrentOption = aScreens[SCR_UPDATE].m_nParentOption;
@@ -3844,6 +3975,7 @@ void CMenuManager::ProcessUpdateScreenInput(bool8 GoDownMenu, bool8 GoUpMenu, bo
     if (GoBackOneMenu)
     {
         AudioEngine.ReportFrontendAudioEvent(AUDIO_EVENT_FRONTEND_BACK, 0.0f, 1.0f);
+        gUpdateSelectedAction = UPD_ACT_CHECK;
         PortUpdateCancel();
         SwitchToNewScreen(aScreens[SCR_UPDATE].m_nParentScreen);
         CurrentOption = aScreens[SCR_UPDATE].m_nParentOption;

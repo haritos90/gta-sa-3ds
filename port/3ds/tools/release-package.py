@@ -310,12 +310,13 @@ def elf32_symbol_names(data):
         return None
     e_shoff = struct.unpack_from("<I", data, 32)[0]
     e_shentsize, e_shnum = struct.unpack_from("<HH", data, 46)
-    if e_shoff == 0 or e_shentsize < 40 or e_shoff + e_shnum * e_shentsize > len(data):
+    if e_shoff == 0 or e_shnum == 0 or e_shentsize < 40 or e_shoff + e_shnum * e_shentsize > len(data):
         return None
     sections = [
         struct.unpack_from("<10I", data, e_shoff + idx * e_shentsize)
         for idx in range(e_shnum)
     ]
+    saw_symtab = False
     names = []
     for sh in sections:
         sh_type, _, _, sh_offset, sh_size, sh_link, _, _, sh_entsize = sh[1:]
@@ -326,6 +327,7 @@ def elf32_symbol_names(data):
         str_end = str_off + str_size
         if sh_offset + sh_size > len(data) or str_end > len(data):
             continue
+        saw_symtab = True
         for pos in range(sh_offset, sh_offset + sh_size - 15, sh_entsize):
             st_name = struct.unpack_from("<I", data, pos)[0]
             if st_name == 0 or str_off + st_name >= str_end:
@@ -334,7 +336,7 @@ def elf32_symbol_names(data):
             if end < 0:
                 end = str_end
             names.append(data[str_off + st_name:end].decode("utf-8", errors="replace"))
-    return names
+    return names if saw_symtab else None
 
 
 def verify_package(directory, version, commit):

@@ -2,6 +2,12 @@
 #include "loc_3ds.h"
 #include "loc_table_3ds.h"
 
+#if defined(__3DS__) && !defined(GTASA_3DS_HOST_TEST)
+#include <3ds.h>
+#else
+#include <pthread.h>
+#endif
+
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -33,6 +39,26 @@ struct OverrideEntry {
     std::string value;
 };
 
+struct LanguageOverrides {
+    bool loaded;
+    std::vector<OverrideEntry> entries;
+};
+
+#if defined(__3DS__) && !defined(GTASA_3DS_HOST_TEST)
+// Zero-initialized BSS is an unlocked LightLock in libctru.
+LightLock g_locLock;
+struct LocLockGuard {
+    LocLockGuard() { LightLock_Lock(&g_locLock); }
+    ~LocLockGuard() { LightLock_Unlock(&g_locLock); }
+};
+#else
+pthread_mutex_t g_locLock = PTHREAD_MUTEX_INITIALIZER;
+struct LocLockGuard {
+    LocLockGuard() { pthread_mutex_lock(&g_locLock); }
+    ~LocLockGuard() { pthread_mutex_unlock(&g_locLock); }
+};
+#endif
+
 int g_sortedIndex[LOC_KEY_COUNT > 0 ? LOC_KEY_COUNT : 1];
 bool g_indexBuilt = false;
 
@@ -46,15 +72,15 @@ std::string g_overrideDir = GTASA_3DS_ROOT_PATH "/lang";
 #else
 std::string g_overrideDir;
 #endif
-bool g_overridesLoadedForActive = false;
-std::vector<OverrideEntry> g_overrides;
+// Retain loaded overrides per language so active pointers stay valid across switches.
+LanguageOverrides g_overridesByLang[PORT_LOC_LANGUAGE_COUNT];
 
 #ifdef GTASA_3DS_HOST_TEST
 int g_testMaskedLang = -1;
 std::string g_testMaskedKey;
 #endif
 
-void EnsureIndexBuilt()
+void EnsureIndexBuiltLocked()
 {
     if (g_indexBuilt)
         return;
@@ -74,11 +100,11 @@ void EnsureIndexBuilt()
     g_indexBuilt = true;
 }
 
-int FindBuiltInIndex(const char *key)
+int FindBuiltInIndexLocked(const char *key)
 {
     if (!key || !key[0])
         return -1;
-    EnsureIndexBuilt();
+    EnsureIndexBuiltLocked();
     int lo = 0;
     int hi = LOC_KEY_COUNT - 1;
     while (lo <= hi) {
@@ -95,17 +121,20 @@ int FindBuiltInIndex(const char *key)
     return -1;
 }
 
-const char *FindOverrideValue(const char *key)
+const char *FindOverrideValueLocked(int langIdx, const char *key)
 {
-    if (!key || !key[0] || g_overrides.empty())
+    if (!key || !key[0] || langIdx < 0 || langIdx >= PORT_LOC_LANGUAGE_COUNT)
+        return NULL;
+    const std::vector<OverrideEntry> &entries = g_overridesByLang[langIdx].entries;
+    if (entries.empty())
         return NULL;
     size_t lo = 0;
-    size_t hi = g_overrides.size();
+    size_t hi = entries.size();
     while (lo < hi) {
         const size_t mid = lo + (hi - lo) / 2;
-        const int cmp = strcmp(g_overrides[mid].key.c_str(), key);
+        const int cmp = strcmp(entries[mid].key.c_str(), key);
         if (cmp == 0)
-            return g_overrides[mid].value.c_str();
+            return entries[mid].value.c_str();
         if (cmp < 0)
             lo = mid + 1;
         else
@@ -114,33 +143,33 @@ const char *FindOverrideValue(const char *key)
     return NULL;
 }
 
-void SortAndDeduplicateOverrides()
+void SortAndDeduplicateOverrides(std::vector<OverrideEntry> *entries)
 {
     // Stable insertion sort keeps later definitions on duplicate keys so the last line wins.
-    for (size_t i = 1; i < g_overrides.size(); i++) {
-        OverrideEntry cur = g_overrides[i];
+    for (size_t i = 1; i < entries->size(); i++) {
+        OverrideEntry cur = (*entries)[i];
         size_t j = i;
-        while (j > 0 && strcmp(g_overrides[j - 1].key.c_str(), cur.key.c_str()) > 0) {
-            g_overrides[j] = g_overrides[j - 1];
+        while (j > 0 && strcmp((*entries)[j - 1].key.c_str(), cur.key.c_str()) > 0) {
+            (*entries)[j] = (*entries)[j - 1];
             j--;
         }
-        g_overrides[j] = cur;
+        (*entries)[j] = cur;
     }
     size_t out = 0;
-    for (size_t i = 0; i < g_overrides.size(); i++) {
-        if (out > 0 && g_overrides[out - 1].key == g_overrides[i].key)
-            g_overrides[out - 1].value = g_overrides[i].value;
+    for (size_t i = 0; i < entries->size(); i++) {
+        if (out > 0 && (*entries)[out - 1].key == (*entries)[i].key)
+            (*entries)[out - 1].value = (*entries)[i].value;
         else
-            g_overrides[out++] = g_overrides[i];
+            (*entries)[out++] = (*entries)[i];
     }
-    g_overrides.resize(out);
+    entries->resize(out);
     // Drop keys whose final definition was empty so they fall back to built-in text.
     size_t kept = 0;
-    for (size_t i = 0; i < g_overrides.size(); i++) {
-        if (!g_overrides[i].value.empty())
-            g_overrides[kept++] = g_overrides[i];
+    for (size_t i = 0; i < entries->size(); i++) {
+        if (!(*entries)[i].value.empty())
+            (*entries)[kept++] = (*entries)[i];
     }
-    g_overrides.resize(kept);
+    entries->resize(kept);
 }
 
 bool IsAsciiSpace(char c)
@@ -171,200 +200,11 @@ std::string UnescapeIniValue(const char *start, size_t len)
     return result;
 }
 
-PortLocLanguage ComputeActiveLanguage()
+void ParseOverridesInto(const char *data, size_t len, std::vector<OverrideEntry> *out)
 {
-    if (g_preference == PORT_LOC_PREF_AUTO)
-        return g_gameLanguage;
-    const int idx = (int)g_preference - 1;
-    if (idx >= 0 && idx < PORT_LOC_LANGUAGE_COUNT)
-        return (PortLocLanguage)idx;
-    return PORT_LOC_EN;
-}
-
-void RefreshActiveLanguage(bool forceReload)
-{
-    const PortLocLanguage resolved = ComputeActiveLanguage();
-    const bool changed = resolved != g_activeLanguage;
-    g_activeLanguage = resolved;
-    if (changed || forceReload) {
-        g_overridesLoadedForActive = false;
-        PortLocReloadOverrides();
-        g_revision++;
-    }
-}
-
-void EnsureOverridesLoaded()
-{
-    if (g_overridesLoadedForActive)
-        return;
-    g_overridesLoadedForActive = true;
-    if (g_overrideDir.empty())
-        return;
-    std::string path = g_overrideDir;
-    if (path[path.size() - 1] != '/')
-        path.push_back('/');
-    path += PortLocLanguageCode(g_activeLanguage);
-    path += ".ini";
-    PortLocLoadOverrideFile(path.c_str());
-}
-
-}  // namespace
-
-const char *PortLocGetForLanguage(PortLocLanguage lang, const char *key)
-{
-    if (!key)
-        return "";
-    if (!key[0])
-        return key;
-
-    const int langIdx = (lang >= 0 && lang < PORT_LOC_LANGUAGE_COUNT) ? (int)lang : (int)PORT_LOC_EN;
-    if (langIdx == (int)g_activeLanguage) {
-        EnsureOverridesLoaded();
-        const char *overrideVal = FindOverrideValue(key);
-        if (overrideVal && overrideVal[0])
-            return overrideVal;
-    }
-
-    const int entryIndex = FindBuiltInIndex(key);
-    if (entryIndex >= 0) {
-        const char *activeVal = kLocTable[entryIndex].text[langIdx];
-#ifdef GTASA_3DS_HOST_TEST
-        if (langIdx == g_testMaskedLang && !g_testMaskedKey.empty() && strcmp(g_testMaskedKey.c_str(), key) == 0)
-            activeVal = NULL;
-#endif
-        if (activeVal && activeVal[0])
-            return activeVal;
-        const char *enVal = kLocTable[entryIndex].text[PORT_LOC_EN];
-#ifdef GTASA_3DS_HOST_TEST
-        if (PORT_LOC_EN == g_testMaskedLang && !g_testMaskedKey.empty() && strcmp(g_testMaskedKey.c_str(), key) == 0)
-            enVal = NULL;
-#endif
-        if (enVal && enVal[0])
-            return enVal;
-    }
-    return key;
-}
-
-const char *PortLocGet(const char *key)
-{
-    return PortLocGetForLanguage(g_activeLanguage, key);
-}
-
-void PortLocSetPreference(PortLocPreference pref)
-{
-    if (pref < 0 || pref >= PORT_LOC_PREF_COUNT)
-        pref = PORT_LOC_PREF_AUTO;
-    const bool prefChanged = pref != g_preference;
-    g_preference = pref;
-    const PortLocLanguage before = g_activeLanguage;
-    RefreshActiveLanguage(false);
-    if (prefChanged && g_activeLanguage == before)
-        g_revision++;
-}
-
-PortLocPreference PortLocGetPreference()
-{
-    return g_preference;
-}
-
-void PortLocCyclePreference(int delta)
-{
-    int step = delta < 0 ? -1 : 1;
-    int next = ((int)g_preference + step + PORT_LOC_PREF_COUNT) % PORT_LOC_PREF_COUNT;
-    PortLocSetPreference((PortLocPreference)next);
-}
-
-bool PortLocParsePreference(const char *code, PortLocPreference *out)
-{
-    if (!code || !code[0])
-        return false;
-    while (*code == ' ' || *code == '\t')
-        code++;
-    size_t len = strlen(code);
-    while (len > 0 && (code[len - 1] == ' ' || code[len - 1] == '\t' || code[len - 1] == '\r' || code[len - 1] == '\n'))
-        len--;
-    if (len == 0)
-        return false;
-    std::string trimmed(code, len);
-    for (size_t i = 0; i < trimmed.size(); i++) {
-        if (trimmed[i] == '_')
-            trimmed[i] = '-';
-    }
-    for (int i = 0; i < PORT_LOC_PREF_COUNT; i++) {
-        if (strcasecmp(trimmed.c_str(), kPreferenceCodes[i]) == 0) {
-            if (out)
-                *out = (PortLocPreference)i;
-            return true;
-        }
-    }
-    return false;
-}
-
-const char *PortLocPreferenceCode(PortLocPreference pref)
-{
-    if (pref < 0 || pref >= PORT_LOC_PREF_COUNT)
-        return kPreferenceCodes[PORT_LOC_PREF_AUTO];
-    return kPreferenceCodes[pref];
-}
-
-const char *PortLocPreferenceLabel(PortLocPreference pref)
-{
-    if (pref < 0 || pref >= PORT_LOC_PREF_COUNT)
-        pref = PORT_LOC_PREF_AUTO;
-    return PortLocGet(kPreferenceLabelKeys[pref]);
-}
-
-void PortLocSyncGameLanguage(int gameLanguage)
-{
-    PortLocLanguage mapped = PORT_LOC_EN;
-    if (gameLanguage >= 0 && gameLanguage <= 4)
-        mapped = (PortLocLanguage)gameLanguage;
-    g_gameLanguage = mapped;
-    RefreshActiveLanguage(false);
-}
-
-PortLocLanguage PortLocGetActiveLanguage()
-{
-    return g_activeLanguage;
-}
-
-const char *PortLocLanguageCode(PortLocLanguage lang)
-{
-    if (lang < 0 || lang >= PORT_LOC_LANGUAGE_COUNT)
-        return kLanguageCodes[PORT_LOC_EN];
-    return kLanguageCodes[lang];
-}
-
-uint32_t PortLocRevision()
-{
-    return g_revision;
-}
-
-void PortLocSetOverrideDir(const char *dir)
-{
-    g_overrideDir = (dir && dir[0]) ? std::string(dir) : std::string();
-    RefreshActiveLanguage(true);
-}
-
-const char *PortLocGetOverrideDir()
-{
-    return g_overrideDir.c_str();
-}
-
-void PortLocClearOverrides()
-{
-    g_overrides.clear();
-    g_overridesLoadedForActive = true;
-    g_revision++;
-}
-
-bool PortLocLoadOverridesFromMemory(const char *data, size_t len)
-{
-    g_overrides.clear();
-    g_overridesLoadedForActive = true;
-    g_revision++;
+    out->clear();
     if (!data || len == 0)
-        return true;
+        return;
 
     size_t pos = 0;
     // Strip optional UTF-8 byte order mark at the beginning of the buffer.
@@ -415,17 +255,17 @@ bool PortLocLoadOverridesFromMemory(const char *data, size_t len)
         entry.key.assign(data + lineStart, keyEnd - lineStart);
         if (valEnd > valStart)
             entry.value = UnescapeIniValue(data + valStart, valEnd - valStart);
-        g_overrides.push_back(entry);
+        out->push_back(entry);
     }
 
-    SortAndDeduplicateOverrides();
-    return true;
+    SortAndDeduplicateOverrides(out);
 }
 
-bool PortLocLoadOverrideFile(const char *path)
+bool LoadOverrideFileLocked(int langIdx, const char *path)
 {
-    g_overrides.clear();
-    g_overridesLoadedForActive = true;
+    LanguageOverrides &slot = g_overridesByLang[langIdx];
+    slot.entries.clear();
+    slot.loaded = true;
     g_revision++;
     if (!path || !path[0])
         return false;
@@ -451,19 +291,261 @@ bool PortLocLoadOverrideFile(const char *path)
     fclose(file);
     if (got != (size_t)size)
         return false;
-    return PortLocLoadOverridesFromMemory(&buf[0], got);
+    ParseOverridesInto(&buf[0], got, &slot.entries);
+    return true;
+}
+
+void EnsureOverridesLoadedLocked(int langIdx)
+{
+    if (langIdx < 0 || langIdx >= PORT_LOC_LANGUAGE_COUNT)
+        return;
+    LanguageOverrides &slot = g_overridesByLang[langIdx];
+    if (slot.loaded)
+        return;
+    slot.loaded = true;
+    if (g_overrideDir.empty())
+        return;
+    std::string path = g_overrideDir;
+    if (path[path.size() - 1] != '/')
+        path.push_back('/');
+    path += PortLocLanguageCode((PortLocLanguage)langIdx);
+    path += ".ini";
+    LoadOverrideFileLocked(langIdx, path.c_str());
+}
+
+PortLocLanguage ComputeActiveLanguageLocked()
+{
+    if (g_preference == PORT_LOC_PREF_AUTO)
+        return g_gameLanguage;
+    const int idx = (int)g_preference - 1;
+    if (idx >= 0 && idx < PORT_LOC_LANGUAGE_COUNT)
+        return (PortLocLanguage)idx;
+    return PORT_LOC_EN;
+}
+
+void RefreshActiveLanguageLocked(bool forceReload)
+{
+    EnsureIndexBuiltLocked();
+    const PortLocLanguage resolved = ComputeActiveLanguageLocked();
+    const bool changed = resolved != g_activeLanguage;
+    g_activeLanguage = resolved;
+    if (forceReload) {
+        for (int i = 0; i < PORT_LOC_LANGUAGE_COUNT; i++) {
+            g_overridesByLang[i].entries.clear();
+            g_overridesByLang[i].loaded = false;
+        }
+        EnsureOverridesLoadedLocked((int)resolved);
+        g_revision++;
+        return;
+    }
+    EnsureOverridesLoadedLocked((int)resolved);
+    if (changed)
+        g_revision++;
+}
+
+const char *GetForLanguageLocked(PortLocLanguage lang, const char *key)
+{
+    if (!key)
+        return "";
+    if (!key[0])
+        return key;
+
+    const int langIdx = (lang >= 0 && lang < PORT_LOC_LANGUAGE_COUNT) ? (int)lang : (int)PORT_LOC_EN;
+    if (langIdx == (int)g_activeLanguage) {
+        EnsureOverridesLoadedLocked(langIdx);
+        const char *overrideVal = FindOverrideValueLocked(langIdx, key);
+        if (overrideVal && overrideVal[0])
+            return overrideVal;
+    }
+
+    const int entryIndex = FindBuiltInIndexLocked(key);
+    if (entryIndex >= 0) {
+        const char *activeVal = kLocTable[entryIndex].text[langIdx];
+#ifdef GTASA_3DS_HOST_TEST
+        if (langIdx == g_testMaskedLang && !g_testMaskedKey.empty() && strcmp(g_testMaskedKey.c_str(), key) == 0)
+            activeVal = NULL;
+#endif
+        if (activeVal && activeVal[0])
+            return activeVal;
+        const char *enVal = kLocTable[entryIndex].text[PORT_LOC_EN];
+#ifdef GTASA_3DS_HOST_TEST
+        if (PORT_LOC_EN == g_testMaskedLang && !g_testMaskedKey.empty() && strcmp(g_testMaskedKey.c_str(), key) == 0)
+            enVal = NULL;
+#endif
+        if (enVal && enVal[0])
+            return enVal;
+    }
+    return key;
+}
+
+}  // namespace
+
+const char *PortLocGetForLanguage(PortLocLanguage lang, const char *key)
+{
+    LocLockGuard guard;
+    return GetForLanguageLocked(lang, key);
+}
+
+const char *PortLocGet(const char *key)
+{
+    LocLockGuard guard;
+    return GetForLanguageLocked(g_activeLanguage, key);
+}
+
+void PortLocSetPreference(PortLocPreference pref)
+{
+    LocLockGuard guard;
+    if (pref < 0 || pref >= PORT_LOC_PREF_COUNT)
+        pref = PORT_LOC_PREF_AUTO;
+    const bool prefChanged = pref != g_preference;
+    g_preference = pref;
+    const PortLocLanguage before = g_activeLanguage;
+    RefreshActiveLanguageLocked(false);
+    if (prefChanged && g_activeLanguage == before)
+        g_revision++;
+}
+
+PortLocPreference PortLocGetPreference()
+{
+    LocLockGuard guard;
+    return g_preference;
+}
+
+void PortLocCyclePreference(int delta)
+{
+    PortLocPreference next;
+    {
+        LocLockGuard guard;
+        int step = delta < 0 ? -1 : 1;
+        next = (PortLocPreference)(((int)g_preference + step + PORT_LOC_PREF_COUNT) % PORT_LOC_PREF_COUNT);
+    }
+    PortLocSetPreference(next);
+}
+
+bool PortLocParsePreference(const char *code, PortLocPreference *out)
+{
+    if (!code || !code[0])
+        return false;
+    while (*code == ' ' || *code == '\t')
+        code++;
+    size_t len = strlen(code);
+    while (len > 0 && (code[len - 1] == ' ' || code[len - 1] == '\t' || code[len - 1] == '\r' || code[len - 1] == '\n'))
+        len--;
+    if (len == 0)
+        return false;
+    std::string trimmed(code, len);
+    for (size_t i = 0; i < trimmed.size(); i++) {
+        if (trimmed[i] == '_')
+            trimmed[i] = '-';
+    }
+    for (int i = 0; i < PORT_LOC_PREF_COUNT; i++) {
+        if (strcasecmp(trimmed.c_str(), kPreferenceCodes[i]) == 0) {
+            if (out)
+                *out = (PortLocPreference)i;
+            return true;
+        }
+    }
+    return false;
+}
+
+const char *PortLocPreferenceCode(PortLocPreference pref)
+{
+    if (pref < 0 || pref >= PORT_LOC_PREF_COUNT)
+        return kPreferenceCodes[PORT_LOC_PREF_AUTO];
+    return kPreferenceCodes[pref];
+}
+
+const char *PortLocPreferenceLabel(PortLocPreference pref)
+{
+    if (pref < 0 || pref >= PORT_LOC_PREF_COUNT)
+        pref = PORT_LOC_PREF_AUTO;
+    return PortLocGet(kPreferenceLabelKeys[pref]);
+}
+
+void PortLocSyncGameLanguage(int gameLanguage)
+{
+    LocLockGuard guard;
+    PortLocLanguage mapped = PORT_LOC_EN;
+    if (gameLanguage >= 0 && gameLanguage <= 4)
+        mapped = (PortLocLanguage)gameLanguage;
+    g_gameLanguage = mapped;
+    EnsureIndexBuiltLocked();
+    RefreshActiveLanguageLocked(false);
+    EnsureOverridesLoadedLocked((int)g_activeLanguage);
+}
+
+PortLocLanguage PortLocGetActiveLanguage()
+{
+    LocLockGuard guard;
+    return g_activeLanguage;
+}
+
+const char *PortLocLanguageCode(PortLocLanguage lang)
+{
+    if (lang < 0 || lang >= PORT_LOC_LANGUAGE_COUNT)
+        return kLanguageCodes[PORT_LOC_EN];
+    return kLanguageCodes[lang];
+}
+
+uint32_t PortLocRevision()
+{
+    LocLockGuard guard;
+    return g_revision;
+}
+
+void PortLocSetOverrideDir(const char *dir)
+{
+    LocLockGuard guard;
+    g_overrideDir = (dir && dir[0]) ? std::string(dir) : std::string();
+    RefreshActiveLanguageLocked(true);
+}
+
+const char *PortLocGetOverrideDir()
+{
+    LocLockGuard guard;
+    return g_overrideDir.c_str();
+}
+
+void PortLocClearOverrides()
+{
+    LocLockGuard guard;
+    LanguageOverrides &slot = g_overridesByLang[(int)g_activeLanguage];
+    slot.entries.clear();
+    slot.loaded = true;
+    g_revision++;
+}
+
+bool PortLocLoadOverridesFromMemory(const char *data, size_t len)
+{
+    LocLockGuard guard;
+    LanguageOverrides &slot = g_overridesByLang[(int)g_activeLanguage];
+    std::vector<OverrideEntry> parsed;
+    ParseOverridesInto(data, len, &parsed);
+    slot.entries.swap(parsed);
+    slot.loaded = true;
+    g_revision++;
+    return true;
+}
+
+bool PortLocLoadOverrideFile(const char *path)
+{
+    LocLockGuard guard;
+    return LoadOverrideFileLocked((int)g_activeLanguage, path);
 }
 
 void PortLocReloadOverrides()
 {
-    g_overrides.clear();
-    g_overridesLoadedForActive = false;
-    EnsureOverridesLoaded();
+    LocLockGuard guard;
+    LanguageOverrides &slot = g_overridesByLang[(int)g_activeLanguage];
+    slot.entries.clear();
+    slot.loaded = false;
+    EnsureOverridesLoadedLocked((int)g_activeLanguage);
 }
 
 int PortLocOverrideCount()
 {
-    return (int)g_overrides.size();
+    LocLockGuard guard;
+    return (int)g_overridesByLang[(int)g_activeLanguage].entries.size();
 }
 
 int PortLocKeyCount()
@@ -490,7 +572,8 @@ const char *PortLocBuiltInByKey(PortLocLanguage lang, const char *key)
 {
     if (lang < 0 || lang >= PORT_LOC_LANGUAGE_COUNT)
         return "";
-    const int idx = FindBuiltInIndex(key);
+    LocLockGuard guard;
+    const int idx = FindBuiltInIndexLocked(key);
     if (idx < 0)
         return "";
     const char *val = kLocTable[idx].text[lang];
@@ -500,6 +583,7 @@ const char *PortLocBuiltInByKey(PortLocLanguage lang, const char *key)
 #ifdef GTASA_3DS_HOST_TEST
 void PortLocSetTestMaskedBuiltIn(int lang, const char *key)
 {
+    LocLockGuard guard;
     g_testMaskedLang = lang;
     g_testMaskedKey = (key && key[0]) ? std::string(key) : std::string();
 }

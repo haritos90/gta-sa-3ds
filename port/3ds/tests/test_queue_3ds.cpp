@@ -573,6 +573,28 @@ void TestHomeAbortAndGrantHalt()
 
         RemoveTree(root);
     }
+
+    // Script error exit marks entry failed and advances to the next entry.
+    {
+        std::string root = MakeTempUserRoot();
+        SetupQueueDirs(root);
+        InstallHooks(root);
+
+        CHECK(WriteFile(root + "/test-queue/plan.txt",
+                        "version 1\nreturn none\nentry broken\nentry normal\n"));
+        CHECK(WriteFile(root + "/test-queue/state.txt",
+                        "version=1\nindex=0\nphase=staged\nreturn_tid=0000000000000000\nreturn_media=0\n"));
+        CHECK(PortTestQueueInit() == PORT_TEST_QUEUE_RUN);
+        CHECK(WriteFile(root + "/headless.log", "[400] test input: script error: line 2\n"));
+        PortTestQueueFinish("script error");
+
+        CHECK(env.selfRestartCalls == 1 && env.returnCalls == 0);
+        CHECK(ReadFile(root + "/test-queue/logs/00-broken/result.txt")
+                  .find("status=failed\nreason=script error\n") != std::string::npos);
+        CHECK(ReadFile(root + "/test-queue/state.txt").find("index=1\nphase=staged\n") != std::string::npos);
+
+        RemoveTree(root);
+    }
 }
 
 void TestStateTmpRecoveryAndReturnValidation()
