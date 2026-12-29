@@ -549,6 +549,34 @@ class LooseConverterTest(unittest.TestCase):
                 )
             self.assertEqual(code, 2)
             self.assertIn("loose:", err.getvalue())
+            self.assertFalse((work / "out_ok").exists())
+            self.assertFalse((work / "out_ok-loose-manifest.tsv").exists())
+            self.assertFalse((work / "out_ok-loose-report.json").exists())
+            self.assertFalse((work / "out_ok-audit.tsv").exists())
+
+        # Duplicate rename targets and body children=None raise TextureError cleanly.
+        dup_target_txd = disc_dictionary(
+            disc_texture(b"a", 16, 16, 8, [(16, 16, bytes(256))], grey_palette(8)),
+            disc_texture(b"b", 16, 16, 8, [(16, 16, bytes(256))], grey_palette(8)),
+        )
+        with self.assertRaises(textures.TextureError):
+            loose.convert_loose_dictionary(
+                dup_target_txd, models.Report(), renames={b"a": b"same", b"b": b"SAME"}
+            )
+        none_body = chunk(
+            textures.NATIVE_TEXTURE,
+            chunk(models.STRUCT, textures.PLATFORM_PS2, struct.pack("<I", 0x1106)),
+            chunk(2, b"n\0\0\0"),
+            chunk(2, bytes(4)),
+            chunk(models.STRUCT, b""),
+        )
+        parsed_none = models.parse_chunks(none_body, 0, len(none_body), {textures.NATIVE_TEXTURE})[0]
+        with self.assertRaises(textures.TextureError):
+            loose.read_loose_texture(parsed_none)
+
+        # pack_dictionary enforces 16-bit texture count.
+        with self.assertRaises(textures.TextureError):
+            loose.pack_dictionary([None] * 0x10000, loose.DEFAULT_VERSION, models.Report())
 
 
 if __name__ == "__main__":

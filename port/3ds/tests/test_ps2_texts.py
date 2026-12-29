@@ -268,6 +268,24 @@ class GxtBinaryFormatTests(unittest.TestCase):
         with self.assertRaisesRegex(texts.TextError, "32767"):
             texts.write_gxt({"MAIN": too_many})
 
+        # Embedded NUL in table name rejected in write_gxt.
+        with self.assertRaisesRegex(texts.TextError, "invalid GXT table name"):
+            texts.write_gxt({"MAIN": {}, "A\0B": {}})
+
+        # Exceeding MAX_TABLES or MAX_TABLE_ENTRIES rejected in read_gxt.
+        too_many_tables = texts.GXT_HEADER + b"TABL" + struct.pack("<I", (texts.MAX_TABLES + 1) * 12)
+        with self.assertRaisesRegex(texts.TextError, str(texts.MAX_TABLES)):
+            texts.read_gxt(too_many_tables)
+        too_many_tkey = (
+            texts.GXT_HEADER
+            + b"TABL"
+            + struct.pack("<I8sI", 12, b"MAIN\0\0\0\0", 24)
+            + b"TKEY"
+            + struct.pack("<I", (texts.MAX_TABLE_ENTRIES + 1) * 8)
+        )
+        with self.assertRaisesRegex(texts.TextError, str(texts.MAX_TABLE_ENTRIES)):
+            texts.read_gxt(too_many_tkey)
+
 
 class ButtonTokenRemapTests(unittest.TestCase):
     """Verify PlayStation 2 button token remapping rules and token validation."""
@@ -359,6 +377,26 @@ class ButtonTokenRemapTests(unittest.TestCase):
         _, stats = texts.convert_gxt(src_gxt, "AMERICAN")
         self.assertEqual(len(stats["leftover_ps2_tokens"]), 1)
         self.assertEqual(stats["leftover_ps2_tokens"][0][2], ["~k~~UNKNOWN_ACT~"])
+
+        # Lowercase and hyphenated unknown actions after ~k~ are preserved and flagged verbatim.
+        for bad_seq in (b"~k~~bad_act~", b"~k~~FOO-BAR~"):
+            raw = b"Use " + bad_seq + b" now."
+            converted, replacements = texts.remap_ps2_tokens("MAIN", 0x12345678, raw)
+            self.assertEqual(converted, raw)
+            self.assertEqual(replacements, [])
+            self.assertEqual(texts.find_ps2_button_tokens(raw), [bad_seq.decode("ascii")])
+
+        # Single-character tokens immediately after ~K~ are treated as separate adjacent tokens.
+        for adj, expected_bytes, expected_reps, expected_leftovers in (
+            (b"~K~~X~", b"~k~~PED_ANSWER_PHONE~~k~~PED_SPRINT~", [("~K~", "PED_ANSWER_PHONE"), ("~X~", "PED_SPRINT")], ["~K~", "~X~"]),
+            (b"~K~~1~", b"~k~~PED_ANSWER_PHONE~~1~", [("~K~", "PED_ANSWER_PHONE")], ["~K~"]),
+            (b"~K~~A~", b"~k~~PED_ANSWER_PHONE~~k~~VEHICLE_HORN~", [("~K~", "PED_ANSWER_PHONE"), ("~A~", "VEHICLE_HORN")], ["~K~", "~A~"]),
+        ):
+            self.assertEqual(texts.find_ps2_button_tokens(adj), expected_leftovers)
+            self.assertEqual(texts.find_action_tokens(adj), [])
+            converted, replacements = texts.remap_ps2_tokens("MAIN", 0x12345678, adj)
+            self.assertEqual(converted, expected_bytes)
+            self.assertEqual(replacements, expected_reps)
 
     def test_all_configured_actions_match_engine_controller_config(self):
         # Validate every configured action name against the engine action set.

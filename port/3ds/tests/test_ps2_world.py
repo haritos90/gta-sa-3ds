@@ -501,6 +501,44 @@ class DiscTest(unittest.TestCase):
             with self.assertRaises(disc.DiscError):
                 disc.DiscImage(p)
 
+            # Corrupt huge directory size fails fast before allocating a sector set.
+            huge_dir = bytearray(base)
+            struct.pack_into("<I", huge_dir, 16 * SECTOR + 156 + 10, 0xFFFFFFFF)
+            p = Path(folder) / "huge_dir.iso"
+            p.write_bytes(bytes(huge_dir))
+            with self.assertRaises(disc.DiscError):
+                disc.DiscImage(p)
+
+            # Regular file pointing into system/PVD sectors (< 17) is rejected.
+            low_file = bytearray(base)
+            recs = (
+                disc_record(b"\0", 17, SECTOR, True)
+                + disc_record(b"\1", 17, SECTOR, True)
+                + disc_record(b"SYS.BIN;1", 16, 16, False)
+            )
+            low_file[root_off : root_off + SECTOR] = recs.ljust(SECTOR, b"\0")
+            p = Path(folder) / "low_file.iso"
+            p.write_bytes(bytes(low_file))
+            with self.assertRaises(disc.DiscError):
+                disc.DiscImage(p)
+
+            # Embedded NUL in resolve_output_path raises DiscError.
+            with self.assertRaises(disc.DiscError):
+                disc.resolve_output_path(folder, "bad\0name")
+
+            # Audio pack name validation rejects unsafe characters, length > 8, and duplicates.
+            bad_pack = b"BAD/NAME\0" + bytes(disc.PAK_FILE_RECORD_SIZE - 9)
+            with self.assertRaises(disc.DiscError):
+                disc._parse_audio_pack_names(bad_pack, disc.PAK_FILE_RECORD_SIZE, "PAKFILES.DAT")
+            dup_pack = (
+                b"GENRL\0\0\0\0" + bytes(disc.PAK_FILE_RECORD_SIZE - 9)
+            ) * 2
+            with self.assertRaises(disc.DiscError):
+                disc._parse_audio_pack_names(dup_pack, disc.PAK_FILE_RECORD_SIZE, "PAKFILES.DAT")
+            long_pack = b"ABCDEFGHI" + bytes(disc.PAK_FILE_RECORD_SIZE - 9)
+            with self.assertRaises(disc.DiscError):
+                disc._parse_audio_pack_names(long_pack, disc.PAK_FILE_RECORD_SIZE, "PAKFILES.DAT")
+
     def test_archive_bounds_realsize_overlap_and_writer_guards(self):
         with tempfile.TemporaryDirectory() as folder:
             # Archive bounded by explicit size rejects entry reading past archive span even if file has trailing bytes.
@@ -728,6 +766,19 @@ class TextureTest(unittest.TestCase):
         with self.assertRaises(textures.TextureError):
             textures.read_dictionary(struct.pack("<III", textures.DICTIONARY, 9999, VERSION))
 
+        # pack_nibbles masks values above 15 instead of spilling into the high nibble.
+        self.assertEqual(textures.pack_nibbles(bytes([16, 17])), bytes([0x10]))
+
+        # write_texture validates uint16 dimensions and uint8 mip level count.
+        with self.assertRaises(textures.TextureError):
+            textures.write_texture(
+                textures.Texture(b"wide", b"", 0, 70000, 1, 32, None, [bytes(4)]), True, VERSION
+            )
+        with self.assertRaises(textures.TextureError):
+            textures.write_texture(
+                textures.Texture(b"mips", b"", 0, 1, 1, 8, bytes(1024), [b"\x00"] * 256), False, VERSION
+            )
+
 
 class ModelTest(unittest.TestCase):
     def convert(self, *arguments, **options):
@@ -900,6 +951,77 @@ class ModelTest(unittest.TestCase):
         with self.assertRaises(models.ModelError):
             models.weights_and_bones((float("inf"), 0.0, 0.0, 0.0))
 
+        # DMA_REFE and DMA_REF with [UNPACK, ITOP] patch ref_start before committing.
+        ref_pos = b"".join(struct.pack("<3hH", 10 + i, 20 + i, 30 + i, 0) for i in range(4))
+        ref_unpack_pos = ((0x60 | models.SHORT4) << 24) | (4 << 16) | models.SLOT_POSITION
+        ref_itop_4 = (models.VIF_SET_COUNT << 24) | 4
+        refe_mesh = (
+            struct.pack("<4I", (models.DMA_REFE << 28) | 2, 1, ref_unpack_pos, ref_itop_4)
+            + ref_pos.ljust(32, b"\0")
+        )
+        refe_batches = models.mesh_batches(refe_mesh)
+        self.assertEqual(len(refe_batches), 1)
+        self.assertEqual(refe_batches[0].slots[models.SLOT_POSITION][1][0], (10, 20, 30, 0))
+
+        ref_mesh = (
+            struct.pack("<4I", (models.DMA_REF << 28) | 2, 2, ref_unpack_pos, ref_itop_4)
+            + struct.pack("<4I", (models.DMA_END << 28) | 0, 0, 0, 0)
+            + ref_pos.ljust(32, b"\0")
+        )
+        ref_batches = models.mesh_batches(ref_mesh)
+        self.assertEqual(len(ref_batches), 1)
+        self.assertEqual(ref_batches[0].slots[models.SLOT_POSITION][1][3], (13, 23, 33, 0))
+
+        # DMA_REFE with [UNPACK, MSCAL] uses prior pending_count after patching ref_start.
+        ref_mscal = models.VIF_MSCAL << 24
+        refe_mscal_mesh = (
+            struct.pack("<4I", (models.DMA_CNT << 28) | 0, 0, ref_itop_4, 0)
+            + struct.pack("<4I", (models.DMA_REFE << 28) | 2, 2, ref_unpack_pos, ref_mscal)
+            + ref_pos.ljust(32, b"\0")
+        )
+        refe_mscal_batches = models.mesh_batches(refe_mscal_mesh)
+        self.assertEqual(len(refe_mscal_batches), 1)
+        self.assertEqual(refe_mscal_batches[0].slots[models.SLOT_POSITION][1][1], (11, 21, 31, 0))
+
+        # Back-to-back ITOP commits prior batch with pending_count and stores the next count.
+        pos10 = b"".join(struct.pack("<3hH", i, 0, 0, 0) for i in range(10))
+        pos6 = b"".join(struct.pack("<3hH", 100 + i, 0, 0, 0) for i in range(6))
+        chained_stream = (
+            struct.pack("<I", (models.VIF_SET_COUNT << 24) | 10)
+            + unpack_command(models.SLOT_POSITION, models.SHORT4, 10, pos10)
+            + struct.pack("<I", (models.VIF_SET_COUNT << 24) | 6)
+            + struct.pack("<I", models.VIF_MSCAL << 24)
+            + unpack_command(models.SLOT_POSITION, models.SHORT4, 6, pos6)
+            + struct.pack("<I", models.VIF_MSCAL << 24)
+        )
+        chained_batches = models.mesh_batches(native_mesh(chained_stream))
+        self.assertEqual([b.count for b in chained_batches], [10, 6])
+        self.assertEqual(chained_batches[0].slots[models.SLOT_POSITION][1][9], (9, 0, 0, 0))
+        self.assertEqual(chained_batches[1].slots[models.SLOT_POSITION][1][0], (100, 0, 0, 0))
+
+        # Numerically equal int and float positions/texcoords stay distinct in Vertices.
+        verts = models.Vertices(models.FLAG_POSITIONS | models.FLAG_TEXTURED, 1, False, False, 1024)
+        int_batch = models.Batch(
+            1,
+            {
+                models.SLOT_POSITION: (models.SHORT4, [(1024, 0, 0, 0)]),
+                models.SLOT_TEXCOORD: (0x5, [(1, 0)]),
+            },
+        )
+        flt_batch = models.Batch(
+            1,
+            {
+                models.SLOT_POSITION: (models.FLOAT3, [(1024.0, 0.0, 0.0)]),
+                models.SLOT_TEXCOORD: (0x4, [(1.0, 0.0)]),
+            },
+        )
+        idx_i, _ = verts.add_batch(int_batch)
+        idx_f, _ = verts.add_batch(flt_batch)
+        self.assertEqual(idx_i, [0])
+        self.assertEqual(idx_f, [1])
+        self.assertEqual(verts.positions(), [(1.0, 0.0, 0.0), (1024.0, 0.0, 0.0)])
+        self.assertEqual(verts.texcoords(0), [(1 / models.TEXCOORD_STEPS, 0.0), (1.0, 0.0)])
+
         # Invalid position format and missing geometry/atomic structs raise ModelError.
         bad_pos_batch = unpack_command(models.SLOT_POSITION, models.BYTE4, 4, bytes(16)) + struct.pack(
             "<I", models.VIF_SET_COUNT << 24 | 4
@@ -1033,6 +1155,25 @@ class ConvertTest(unittest.TestCase):
             convert.main(
                 ["--disc", str(self.work / "disc.iso"), "--output", str(self.work / "out2"), "--jobs", "0"]
             )
+
+        # Pre-existing sidecar directory fails cleanly without masking the error or creating output.
+        (self.work / "out_dirside-manifest.tsv").mkdir()
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            code = convert.main(
+                [
+                    "--disc",
+                    str(self.work / "disc.iso"),
+                    "--game",
+                    str(self.game),
+                    "--output",
+                    str(self.work / "out_dirside"),
+                    "--jobs",
+                    "1",
+                ]
+            )
+        self.assertEqual(code, 2)
+        self.assertFalse((self.work / "out_dirside").exists())
 
 
 if __name__ == "__main__":

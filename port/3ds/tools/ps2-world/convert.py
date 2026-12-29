@@ -177,6 +177,12 @@ def build(image, game, output, link, jobs):
         missing = [name for name in (*ARCHIVES, PLAIN_DICTIONARY) if name not in files]
         if missing:
             raise disc.DiscError(f"{game} lacks {', '.join(missing)}")
+        beside = output.parent
+        manifest_path = beside / f"{output.name}-manifest.tsv"
+        report_path = beside / f"{output.name}-report.json"
+        for sidecar in (manifest_path, report_path):
+            if sidecar.is_dir():
+                raise disc.DiscError(f"sidecar path is a directory: {sidecar}")
         created_output = False
         created_sidecars = []
         try:
@@ -234,18 +240,18 @@ def build(image, game, output, link, jobs):
                 if size > LARGEST_FILE:
                     raise disc.DiscError(f"{name} is too large for a FAT32 card: {size} bytes")
                 rows.append(f"{origin}\t{size}\t{name}\n")
-            beside = output.parent
-            manifest_path = beside / f"{output.name}-manifest.tsv"
             created_sidecars.append(manifest_path)
             manifest_path.write_text("".join(rows), encoding="utf-8")
             report = {"counts": counts, "failures": failures}
-            report_path = beside / f"{output.name}-report.json"
             created_sidecars.append(report_path)
             report_path.write_text(json.dumps(report, indent=1, sort_keys=True) + "\n", encoding="utf-8")
             return failures
         except BaseException:
             for sidecar in created_sidecars:
-                sidecar.unlink(missing_ok=True)
+                try:
+                    sidecar.unlink(missing_ok=True)
+                except OSError:
+                    pass
             if created_output:
                 shutil.rmtree(output, ignore_errors=True)
             raise
@@ -409,6 +415,12 @@ def build_standalone(image, output, jobs, game_source_dir=None, game_files_list=
         )
 
         required_paths, file_map, dir_map = _load_canonical_paths(game_files_list)
+        beside = output.parent
+        manifest_path = beside / f"{output.name}-manifest.tsv"
+        report_path = beside / f"{output.name}-report.json"
+        for sidecar in (manifest_path, report_path):
+            if sidecar.is_dir():
+                raise disc.DiscError(f"sidecar path is a directory: {sidecar}")
         created_output = False
         created_sidecars = []
         try:
@@ -548,8 +560,6 @@ def build_standalone(image, output, jobs, game_source_dir=None, game_files_list=
                 )
 
             rows = [f"{origin}\t{size}\t{rel_path}\n" for rel_path, (origin, size) in sorted(manifest.items())]
-            beside = output.parent
-            manifest_path = beside / f"{output.name}-manifest.tsv"
             created_sidecars.append(manifest_path)
             manifest_path.write_text("".join(rows), encoding="utf-8")
             report = {
@@ -568,13 +578,15 @@ def build_standalone(image, output, jobs, game_source_dir=None, game_files_list=
             }
             if game_files_report is not None:
                 report["game_files"] = game_files_report
-            report_path = beside / f"{output.name}-report.json"
             created_sidecars.append(report_path)
             report_path.write_text(json.dumps(report, indent=1, sort_keys=True) + "\n", encoding="utf-8")
             return failures
         except BaseException:
             for sidecar in created_sidecars:
-                sidecar.unlink(missing_ok=True)
+                try:
+                    sidecar.unlink(missing_ok=True)
+                except OSError:
+                    pass
             if created_output:
                 shutil.rmtree(output, ignore_errors=True)
             raise

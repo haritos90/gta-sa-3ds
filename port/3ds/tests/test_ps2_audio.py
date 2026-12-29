@@ -237,15 +237,21 @@ class SpuAdpcmTests(unittest.TestCase):
         self.assertEqual(min(pcm_clip), -32768)
 
     def test_terminator_flag_07_mutes_output_and_resets_predictor(self):
-        # First block produces non-zero predictor history; 0x07 block mutes and resets state.
+        # True SPU2 terminator blocks (header 0x00, flags 0x07, repeated 0x77 or 0x00) mute output.
         blk_loud = make_adpcm_block(0, 2, 0, [7] * 28)
-        blk_term = make_adpcm_block(0, 2, 0x07, [7] * 28)
-        blk_zero = make_adpcm_block(0, 2, 0, [0] * 28)
-        pcm = audio.decode_spu_adpcm(blk_loud + blk_term + blk_zero)
-        self.assertEqual(len(pcm), 84)
-        self.assertNotEqual(list(pcm[:28]), [0] * 28)
-        self.assertEqual(list(pcm[28:56]), [0] * 28)
-        self.assertEqual(list(pcm[56:84]), [0] * 28)
+        for fill in (0x77, 0x00):
+            blk_term = bytes((0x00, 0x07)) + bytes((fill,)) * 14
+            blk_zero = make_adpcm_block(0, 2, 0, [0] * 28)
+            pcm = audio.decode_spu_adpcm(blk_loud + blk_term + blk_zero)
+            self.assertEqual(len(pcm), 84)
+            self.assertNotEqual(list(pcm[:28]), [0] * 28)
+            self.assertEqual(list(pcm[28:56]), [0] * 28)
+            self.assertEqual(list(pcm[56:84]), [0] * 28)
+
+        # Non-terminator blocks carrying flag 0x07 still decode normally.
+        blk_non_term = make_adpcm_block(0, 2, 0x07, [7] * 28)
+        pcm_non_term = audio.decode_spu_adpcm(blk_non_term)
+        self.assertNotEqual(list(pcm_non_term), [0] * 28)
 
     def test_correlation_detects_exact_signal_and_lag(self):
         blocks = b"".join(
@@ -649,10 +655,13 @@ class BankSlotAndGenrlTests(unittest.TestCase):
         with self.assertRaisesRegex(audio.AudioError, "overlaps"):
             audio.rebuild_genrl_pack(io.BytesIO(pack_buf), 0, overlap_entries, 1, io.BytesIO())
 
-        # reindex_sfx_bank rejects bad loop_off, freq == 0, and non-16-byte-aligned sound.
+        # reindex_sfx_bank rejects bad loop_off, unaligned loop_off, freq == 0, and non-16-byte-aligned sound.
         bad_loop_hdr, bad_loop_pay = make_sfx_bank([(audio.SILENT_ADPCM_BLOCK, 16, 12000, 0)])
         with self.assertRaisesRegex(audio.AudioError, "loop offset"):
             audio.reindex_sfx_bank(bad_loop_hdr, bad_loop_pay, (0,), expected_ps2_sounds=1)
+        unaligned_loop_hdr, unaligned_loop_pay = make_sfx_bank([(audio.SILENT_ADPCM_BLOCK * 2, 8, 12000, 0)])
+        with self.assertRaisesRegex(audio.AudioError, "16-byte aligned"):
+            audio.reindex_sfx_bank(unaligned_loop_hdr, unaligned_loop_pay, (0,), expected_ps2_sounds=1)
         bad_freq_hdr, bad_freq_pay = make_sfx_bank([(audio.SILENT_ADPCM_BLOCK, -1, 0, 0)])
         with self.assertRaisesRegex(audio.AudioError, "sample rate"):
             audio.reindex_sfx_bank(bad_freq_hdr, bad_freq_pay, (0,), expected_ps2_sounds=1)
@@ -795,6 +804,26 @@ class ElfScannerAndConfigTests(unittest.TestCase):
         lower_blob = audio.serialize_pakfiles_dat(["genrl"])
         self.assertEqual(audio.parse_pack_names(lower_blob, audio.PAK_FILE_ENTRY.size), ["GENRL"])
 
+        # Duplicate normalized pack names are rejected.
+        dup_blob = audio.serialize_pakfiles_dat(["genrl", "GENRL"])
+        with self.assertRaisesRegex(audio.AudioError, "duplicate pack name"):
+            audio.parse_pack_names(dup_blob, audio.PAK_FILE_ENTRY.size)
+
+        # Negative track disc offset raises AudioError.
+        with self.assertRaises(audio.AudioError):
+            audio.convert_stream_track_streaming(io.BytesIO(), -1, 0, io.BytesIO())
+
+        # decode_p2ad_stream rejects invalid sample rate, unaligned payload, and negative max_blocks.
+        bad_rate = audio.P2AD_HEADER.pack(audio.P2AD_MAGIC, 100, 1, 28, 16) + audio.SILENT_ADPCM_BLOCK
+        with self.assertRaises(audio.AudioError):
+            audio.decode_p2ad_stream(bad_rate)
+        bad_stride = audio.P2AD_HEADER.pack(audio.P2AD_MAGIC, 24000, 2, 28, 16) + audio.SILENT_ADPCM_BLOCK * 2 + b"\x00"
+        with self.assertRaises(audio.AudioError):
+            audio.decode_p2ad_stream(bad_stride)
+        good_p2ad = audio.P2AD_HEADER.pack(audio.P2AD_MAGIC, 24000, 1, 28, 16) + audio.SILENT_ADPCM_BLOCK
+        with self.assertRaises(audio.AudioError):
+            audio.decode_p2ad_stream(good_p2ad, max_blocks=-1)
+
     def test_derive_removed_context_ids_with_and_without_candidates(self):
         pc_ctx = [
             (0, -1, -1, -1, -1, -1, 7000, 0),
@@ -869,6 +898,7 @@ class ElfScannerAndConfigTests(unittest.TestCase):
             {"script_null_bank": -1},
             {"script_null_bank": audio.PS2A_MAX_BANK_ID + 1},
             {"scanner_bank_base": -1},
+            {"scanner_bank_base": audio.PS2A_MAX_BANK_ID - audio.PS2A_SCANNER_BANK_SPAN + 1},
             {"scanner_bank_base": audio.PS2A_MAX_BANK_ID + 1},
             {"ply_rows": audio.PS2A_PLY_MAX_ROWS + 1},
             {"gfd_rows": audio.PS2A_GFD_MAX_ROWS + 1},
@@ -891,6 +921,13 @@ class ElfScannerAndConfigTests(unittest.TestCase):
             {"removed_ctx_ids": (), "speech_context_lookup": ((340, 22, -1, -1, -1, -1, 7000, 0),) + tuple((i, -1, -1, -1, -1, -1, 7000, 0) for i in range(1, 4))},
             # Int16 overflow raises AudioError rather than struct.error.
             {"ply_speech_lookup": (0, 40000) + tuple([-1] * (2 * audio.PLY_SPEECH_VOICES * 2 - 2))},
+            # Speech lookup upper bounds enforced even without bank_sound_counts.
+            {"gen_speech_lookup": bytes((0, 255)) + base_gen[2:]},
+            {"ply_speech_lookup": (0, audio.BANK_HEADER_SOUNDS) + tuple([-1] * (2 * audio.PLY_SPEECH_VOICES * 2 - 2))},
+            {"gfd_speech_lookup": (0, audio.BANK_HEADER_SOUNDS) + tuple([-1] * (2 * audio.GFD_SPEECH_VOICES * 2 - 2))},
+            # Context cooldown and flag checks enforced in _validate_speech_tables_content.
+            {"speech_context_lookup": ((0, -1, -1, -1, -1, -1, -1, 0),) + tuple((i, -1, -1, -1, -1, -1, 7000, 0) for i in range(1, 4))},
+            {"speech_context_lookup": ((0, -1, -1, -1, -1, -1, 7000, 2),) + tuple((i, -1, -1, -1, -1, -1, 7000, 0) for i in range(1, 4))},
         ]
         for case in bad_serialize_cases:
             with self.subTest(serialize_case=case), self.assertRaises(audio.AudioError):
@@ -907,6 +944,7 @@ class ElfScannerAndConfigTests(unittest.TestCase):
             patch_blob(12, "<i", -1),
             patch_blob(12, "<i", audio.PS2A_MAX_BANK_ID + 1),
             patch_blob(16, "<i", -1),
+            patch_blob(16, "<i", audio.PS2A_MAX_BANK_ID - audio.PS2A_SCANNER_BANK_SPAN + 1),
             patch_blob(24, "<H", audio.PS2A_PLY_MAX_ROWS + 1),
             patch_blob(26, "<H", audio.PS2A_GFD_MAX_ROWS + 1),
             patch_blob(28, "<H", audio.PS2A_CTX_MAX_ROWS + 1),
@@ -979,6 +1017,13 @@ class ElfScannerAndConfigTests(unittest.TestCase):
         gen_retail[0] = 255
         gen_retail[1] = 6
         audio.validate_speech_bounds(dict(speech, gen_speech_lookup=bytes(gen_retail)), full_counts)
+
+        # gen_speech_lookup entry (0, 255) must be rejected.
+        gen_bad = bytearray(speech["gen_speech_lookup"])
+        gen_bad[0] = 0
+        gen_bad[1] = 255
+        with self.assertRaises(audio.AudioError):
+            audio.validate_speech_bounds(dict(speech, gen_speech_lookup=bytes(gen_bad)), full_counts)
 
         # ply/gfd pair (-1, 0) must be rejected.
         bad_ply = list(speech["ply_speech_lookup"])

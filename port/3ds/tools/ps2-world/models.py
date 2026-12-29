@@ -151,9 +151,36 @@ def mesh_batches(data):
     slots = {}
     last = None
     pending_count = None
+    deferred = []
+
+    def apply_set_count(immediate):
+        nonlocal slots, last, pending_count
+        if slots:
+            if pending_count is not None:
+                batches.append(read_batch(data, pending_count, slots))
+                slots = {}
+                last = None
+                pending_count = immediate
+            else:
+                batches.append(read_batch(data, immediate, slots))
+                slots = {}
+                last = None
+                pending_count = None
+        else:
+            pending_count = immediate
+
+    def apply_mscal():
+        nonlocal slots, last, pending_count
+        if slots:
+            if pending_count is None:
+                raise ModelError("VU program start without a vertex count")
+            batches.append(read_batch(data, pending_count, slots))
+            slots = {}
+            last = None
+            pending_count = None
 
     def commands(offset, end, in_tag=False):
-        nonlocal slots, last, pending_count
+        nonlocal slots, last
         while offset + 4 <= end:
             word = struct.unpack_from("<I", data, offset)[0]
             offset += 4
@@ -174,21 +201,16 @@ def mesh_batches(data):
                         raise ModelError("VIF unpack payload extends past its packet")
                     offset += payload_bytes
             elif command == VIF_SET_COUNT:
-                if slots:
-                    batches.append(read_batch(data, immediate, slots))
-                    slots = {}
-                    last = None
-                    pending_count = None
+                if in_tag and last is not None:
+                    # Wait until the reference address patches slots[last] before committing.
+                    deferred.append((VIF_SET_COUNT, immediate))
                 else:
-                    pending_count = immediate
+                    apply_set_count(immediate)
             elif command in (VIF_MSCAL, VIF_MSCALF, VIF_MSCNT):
-                if slots:
-                    if pending_count is None:
-                        raise ModelError("VU program start without a vertex count")
-                    batches.append(read_batch(data, pending_count, slots))
-                    slots = {}
-                    last = None
-                    pending_count = None
+                if in_tag and last is not None:
+                    deferred.append((command, 0))
+                else:
+                    apply_mscal()
             elif command == VIF_MASK:
                 if offset + 4 > end:
                     raise ModelError("truncated VIF STMASK operand")
@@ -218,6 +240,7 @@ def mesh_batches(data):
         if kind in (DMA_REF, DMA_REFS, DMA_REFE):
             # Reset last per reference tag so an earlier unpack cannot mask a missing one.
             last = None
+            deferred = []
             commands(position + 8, position + 16, in_tag=True)
             ref_start = address * 16
             ref_end = ref_start + quads * 16
@@ -236,6 +259,11 @@ def mesh_batches(data):
                 if ref_end > len(data):
                     raise ModelError("DMA reference extends past the mesh")
                 commands(ref_start, ref_end, in_tag=False)
+            for deferred_cmd, deferred_imm in deferred:
+                if deferred_cmd == VIF_SET_COUNT:
+                    apply_set_count(deferred_imm)
+                else:
+                    apply_mscal()
             position += 16
             if kind == DMA_REFE:
                 break
@@ -347,8 +375,9 @@ class Vertices:
             raise ModelError(f"unsupported position vertex format {kind:#x}")
         nothing = [None] * count
         coordinates = colours = normals = weights = nothing
+        uv_kind = 0
         if self.layers:
-            coordinates = batch.slots.get(SLOT_TEXCOORD, (0, nothing))[1]
+            uv_kind, coordinates = batch.slots.get(SLOT_TEXCOORD, (0, nothing))
         third = batch.slots.get(SLOT_COLOUR)
         fourth = batch.slots.get(SLOT_NORMAL)
         weighted = batch.slots.get(SLOT_WEIGHT)
@@ -379,11 +408,13 @@ class Vertices:
         indices = []
         index = self.index
         table = self.table
-        for key in zip(places, coordinates, colours, normals, weights):
+        for vertex in zip(places, coordinates, colours, normals, weights):
+            # Tag position and texcoord format kinds so equal int and float values stay distinct.
+            key = (kind, uv_kind, vertex)
             number = index.get(key)
             if number is None:
                 number = index[key] = len(table)
-                table.append(key)
+                table.append(vertex)
             indices.append(number)
         return indices, skipped
 

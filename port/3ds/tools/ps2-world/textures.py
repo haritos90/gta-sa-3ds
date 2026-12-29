@@ -225,12 +225,14 @@ def read_texture(native):
     if (
         width == 0
         or height == 0
+        or width > 0xFFFF
+        or height > 0xFFFF
         or depth not in (4, 8, 32)
         or not (raster & RASTER_HAS_HEADERS)
         or texel_bytes == 0
         or len(data) != texel_bytes + palette_bytes
     ):
-        raise TextureError(f"unknown picture form: {depth} bits, raster {raster:#x}")
+        raise TextureError(f"unknown picture form: {width}x{height}, {depth} bits, raster {raster:#x}")
     entry_bytes = palette_entry_bytes(depth, raster)
     if depth <= 8:
         need = (16 if depth == 4 else 256) * entry_bytes
@@ -247,6 +249,8 @@ def read_texture(native):
         levels.append(read_level(upload, across, down, max(1, width >> level), max(1, height >> level), depth))
     if not levels:
         raise TextureError("a picture holds no levels")
+    if len(levels) > 255:
+        raise TextureError(f"a picture holds {len(levels)} levels, exceeding 255")
     if len(levels) > 1 and not (raster & RASTER_MIPMAP):
         raise TextureError("a picture without levels holds several")
     palette = read_palette(data[texel_bytes + UPLOAD_HEADER :], depth, raster) if depth <= 8 else None
@@ -293,10 +297,12 @@ def true_colours(texture):
 def pack_nibbles(indices):
     if len(indices) & 1:
         indices = indices + b"\0"
-    return bytes(low | high << 4 for low, high in zip(indices[0::2], indices[1::2]))
+    return bytes((low & 0x0F) | ((high & 0x0F) << 4) for low, high in zip(indices[0::2], indices[1::2]))
 
 
 def write_texture(texture, plain, version):
+    if not (0 <= texture.width <= 0xFFFF and 0 <= texture.height <= 0xFFFF):
+        raise TextureError(f"texture dimensions {texture.width} x {texture.height} exceed 16-bit limit")
     alpha = texture.has_alpha()
     raster = RASTER_8888 if alpha else RASTER_888
     d3d_format = D3D_A8R8G8B8 if alpha else D3D_X8R8G8B8
@@ -312,6 +318,8 @@ def write_texture(texture, plain, version):
     else:
         depth, palette, levels = 8, texture.palette, texture.levels
         raster |= RASTER_PALETTE_8
+    if len(levels) > 255:
+        raise TextureError(f"texture holds {len(levels)} levels, exceeding 255")
     if len(levels) > 1:
         raster |= RASTER_MIPMAP
     head = struct.pack(

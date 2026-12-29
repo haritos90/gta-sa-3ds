@@ -381,35 +381,38 @@ class Ps2ScriptsSyntheticTest(unittest.TestCase):
                 engine=self.engine,
             )
 
-        # AND_OR mode 8 (9-condition AND chain) is valid per script.h ANDOR_ALL_MAX.
-        mode8_guard = (
-            encode_op(n["COMMAND_AND_OR"], arg_i8(8))
+        # AND_OR mode 7 (8-condition AND chain) is valid per script.cpp/script5.cpp.
+        mode7_guard = (
+            encode_op(n["COMMAND_AND_OR"], arg_i8(7))
             + encode_op(n["COMMAND_IS_XBOX_VERSION"])
             + encode_op(n["COMMAND_GOTO_IF_FALSE"], arg_i32(-15))
             + encode_op(2639)
             + encode_op(n["COMMAND_TERMINATE_THIS_SCRIPT"])
         )
-        mode8_summary = scripts.verify_scripts(
-            build_main_scm(encode_op(n["COMMAND_WAIT"], arg_i8(0)), missions=[mode8_guard]),
+        mode7_summary = scripts.verify_scripts(
+            build_main_scm(encode_op(n["COMMAND_WAIT"], arg_i8(0)), missions=[mode7_guard]),
             [],
             engine=self.engine,
         )
-        self.assertEqual(len(mode8_summary["dead_xbox_guards"]), 1)
+        self.assertEqual(len(mode7_summary["dead_xbox_guards"]), 1)
 
-        # AND_OR mode above 8 is invalid for AND chains and must be rejected.
-        bad_mode_guard = (
-            encode_op(n["COMMAND_AND_OR"], arg_i8(9))
-            + encode_op(n["COMMAND_IS_XBOX_VERSION"])
-            + encode_op(n["COMMAND_GOTO_IF_FALSE"], arg_i32(-15))
-            + encode_op(2639)
-            + encode_op(n["COMMAND_TERMINATE_THIS_SCRIPT"])
-        )
-        with self.assertRaisesRegex(scripts.ScriptError, "AND_OR mode"):
-            scripts.verify_scripts(
-                build_main_scm(encode_op(n["COMMAND_WAIT"], arg_i8(0)), missions=[bad_mode_guard]),
-                [],
-                engine=self.engine,
+        # AND_OR mode 8 sets AndOrState = 9 (exceeds ANDOR_ALL_MAX) and must be rejected.
+        for bad_mode in (8, 9):
+            bad_mode_guard = (
+                encode_op(n["COMMAND_AND_OR"], arg_i8(bad_mode))
+                + encode_op(n["COMMAND_IS_XBOX_VERSION"])
+                + encode_op(n["COMMAND_GOTO_IF_FALSE"], arg_i32(-15))
+                + encode_op(2639)
+                + encode_op(n["COMMAND_TERMINATE_THIS_SCRIPT"])
             )
+            with self.subTest(and_or_mode=bad_mode), self.assertRaisesRegex(
+                scripts.ScriptError, "AND_OR mode"
+            ):
+                scripts.verify_scripts(
+                    build_main_scm(encode_op(n["COMMAND_WAIT"], arg_i8(0)), missions=[bad_mode_guard]),
+                    [],
+                    engine=self.engine,
+                )
 
         # Missing governing COMMAND_AND_OR must be rejected.
         no_and_or_guard = (
@@ -695,7 +698,7 @@ class Ps2ScriptsSyntheticTest(unittest.TestCase):
                 engine=self.engine,
             )
 
-        # COMMAND_SWITCH_START gates default target args[3] on args[2] != 0.
+        # COMMAND_SWITCH_START always includes default target args[3] regardless of args[2].
         sw_no_default = scripts.Instruction(
             0,
             40,
@@ -704,16 +707,74 @@ class Ps2ScriptsSyntheticTest(unittest.TestCase):
             (
                 (4, b"\x00"),  # value
                 (4, b"\x01"),  # 1 case
-                (4, b"\x00"),  # has_default = 0
-                (1, struct.pack("<i", -99)),  # dummy default target (must be ignored)
+                (4, b"\x00"),  # has_default = 0 (ignored by engine)
+                (1, struct.pack("<i", -99)),
                 (4, b"\x01"),
                 (1, struct.pack("<i", -20)),
                 *((4, b"\x00"), (1, struct.pack("<i", 0))) * 6,
             ),
         )
         edges_no_def = scripts._collect_jump_targets([sw_no_default], 100, self.engine)
-        self.assertNotIn((0, 199), edges_no_def)
+        self.assertIn((0, 199), edges_no_def)
         self.assertIn((0, 120), edges_no_def)
+
+        # COMMAND_SKIP_CUTSCENE_START_INTERNAL target is collected as control flow.
+        skip_cut = scripts.Instruction(
+            0,
+            7,
+            n["COMMAND_SKIP_CUTSCENE_START_INTERNAL"],
+            0,
+            ((1, struct.pack("<i", -55)),),
+        )
+        self.assertEqual(scripts._collect_jump_targets([skip_cut], 100, self.engine), [(0, 155)])
+
+        # Cross-part jump from streamed script and mission-base runtime offset are checked.
+        probe_streamed_scm = build_main_scm(
+            encode_op(n["COMMAND_WAIT"], arg_i8(0)),
+            missions=[guarded_mission],
+            streamed=[("jump", encode_op(n["COMMAND_GOTO"], arg_i32(0)))],
+        )
+        streamed_dead_abs = scripts.parse_main_header(probe_streamed_scm)["mission_offsets"][0] + 13
+        streamed_cross = encode_op(n["COMMAND_GOTO"], arg_i32(streamed_dead_abs))
+        with self.assertRaisesRegex(scripts.ScriptError, "cross-part jump.*dead Xbox block"):
+            scripts.verify_scripts(
+                build_main_scm(
+                    encode_op(n["COMMAND_WAIT"], arg_i8(0)),
+                    missions=[guarded_mission],
+                    streamed=[("jump", streamed_cross)],
+                ),
+                [("jump.scm", streamed_cross)],
+                engine=self.engine,
+            )
+        mission_base_target = self.engine.limits["SIZE_MAIN_SCRIPT"] + 13
+        mission_base_scm = build_main_scm(
+            encode_op(n["COMMAND_GOTO"], arg_i32(mission_base_target)),
+            missions=[guarded_mission],
+        )
+        with self.assertRaisesRegex(scripts.ScriptError, "cross-part jump.*dead Xbox block"):
+            scripts.verify_scripts(mission_base_scm, [], engine=self.engine)
+
+        # Negative START_NEW_SCRIPT / LAUNCH_MISSION targets fail in strict mode.
+        neg_start = scripts.Instruction(
+            0,
+            7,
+            n["COMMAND_START_NEW_SCRIPT"],
+            0,
+            ((1, struct.pack("<i", -10)),),
+        )
+        with self.assertRaisesRegex(scripts.ScriptError, "negative target"):
+            scripts._collect_jump_targets([neg_start], 0, self.engine, strict_literals=True)
+
+        # Non-empty seg5 with wrong length fails explicitly.
+        bad_seg5_scm = build_main_scm(encode_op(n["COMMAND_WAIT"], arg_i8(0)), seg5=b"\x01\x02\x03")
+        with self.assertRaisesRegex(scripts.ScriptError, "seg5 length"):
+            scripts.verify_scripts(bad_seg5_scm, [], engine=self.engine)
+
+        # strip_c_comments preserves string literals and separates single-line block comments.
+        self.assertEqual(
+            scripts.strip_c_comments('const char *u = "http://x/*y*/"; int/*c*/z = 1; // tail'),
+            'const char *u = "http://x/*y*/"; int z = 1; ',
+        )
 
         sw_with_default = scripts.Instruction(
             0,

@@ -13,8 +13,11 @@ IMG_ENTRY = struct.Struct("<IHH24s")
 DIRECTORY_FLAG = 2
 MULTI_EXTENT_FLAG = 0x80
 MAX_DIR_DEPTH = 64
+MAX_DIR_BYTES = 16 * 1024 * 1024
+MAX_TOTAL_DIR_BYTES = 64 * 1024 * 1024
 PAK_FILE_RECORD_SIZE = 52
 STRM_PAK_RECORD_SIZE = 16
+PACK_NAME_PATTERN = re.compile(r"^[A-Z0-9_-]{1,8}$")
 
 # Official GTA San Andreas PlayStation 2 disc serial numbers and regions.
 ACCEPTED_SERIALS = {
@@ -94,9 +97,11 @@ class DiscError(Exception):
 
 def resolve_output_path(output_root, rel_path):
     """Resolve rel_path under output_root and reject paths escaping the root."""
-    root = Path(output_root).resolve()
-    target = (root / rel_path).resolve()
+    if "\0" in str(output_root) or "\0" in str(rel_path):
+        raise DiscError(f"output path contains a NUL byte: {rel_path!r}")
     try:
+        root = Path(output_root).resolve()
+        target = (root / rel_path).resolve()
         rel = target.relative_to(root)
     except ValueError:
         raise DiscError(f"output path escapes destination directory: {rel_path!r}") from None
@@ -148,7 +153,8 @@ class DiscImage:
                     f"corrupt primary volume descriptor: root directory sector {root_sector} < 17"
                 )
             self.files = {}
-            self._walk(root_sector, root_size, "", set(), set(), 0)
+            self._total_dir_bytes = 0
+            self._walk(root_sector, root_size, "", [], set(), 0)
         except BaseException:
             self.file.close()
             raise
@@ -161,7 +167,8 @@ class DiscImage:
 
     def _walk(self, sector, size, prefix, visited=None, seen_paths=None, depth=0):
         if visited is None:
-            visited = set()
+            visited = []
+            self._total_dir_bytes = 0
         if seen_paths is None:
             seen_paths = set()
         label = prefix.rstrip("/") or "/"
@@ -169,20 +176,30 @@ class DiscImage:
             raise DiscError(f"corrupt directory tree: recursion depth exceeds {MAX_DIR_DEPTH} at {label}")
         if sector < 17:
             raise DiscError(f"corrupt directory tree: directory {label} at invalid sector {sector}")
-        sector_count = max(1, (size + DISC_SECTOR - 1) // DISC_SECTOR)
-        extent = range(sector, sector + sector_count)
-        for sec in extent:
-            if sec in visited:
-                raise DiscError(
-                    f"corrupt directory tree: cycle or overlap at directory {label} (sector {sec})"
-                )
-        visited.update(extent)
+        if size > MAX_DIR_BYTES:
+            raise DiscError(
+                f"corrupt directory tree: directory {label} size {size} exceeds {MAX_DIR_BYTES} bytes"
+            )
         start_offset = sector * DISC_SECTOR
         if start_offset + size > self.size:
             raise DiscError(
                 f"image is truncated: directory {label} requires {start_offset + size} bytes, "
                 f"image is {self.size} bytes"
             )
+        if self._total_dir_bytes + size > MAX_TOTAL_DIR_BYTES:
+            raise DiscError(
+                f"corrupt directory tree: cumulative directory bytes exceed {MAX_TOTAL_DIR_BYTES} at {label}"
+            )
+        sector_count = max(1, (size + DISC_SECTOR - 1) // DISC_SECTOR)
+        end_sector = sector + sector_count
+        for lo, hi in visited:
+            if sector < hi and lo < end_sector:
+                overlap = max(sector, lo)
+                raise DiscError(
+                    f"corrupt directory tree: cycle or overlap at directory {label} (sector {overlap})"
+                )
+        visited.append((sector, end_sector))
+        self._total_dir_bytes += size
         self.file.seek(start_offset)
         data = self.file.read(size)
         if len(data) != size:
@@ -233,6 +250,10 @@ class DiscImage:
                 if flags & DIRECTORY_FLAG:
                     self._walk(start, bytes_, path + "/", visited, seen_paths, depth + 1)
                 else:
+                    if start < 17:
+                        raise DiscError(
+                            f"corrupt directory {label}: file {path} at invalid sector {start}"
+                        )
                     self.files[path] = (start * DISC_SECTOR, bytes_)
             offset += length
 
@@ -335,14 +356,18 @@ def _parse_audio_pack_names(raw_bytes, record_size, label):
     if not raw_bytes or len(raw_bytes) % record_size != 0:
         raise DiscError(f"incomplete disc image: {label} has invalid size {len(raw_bytes)}")
     names = []
+    seen = set()
     for offset in range(0, len(raw_bytes), record_size):
         raw_name = raw_bytes[offset : offset + 9].split(b"\x00", 1)[0].decode("latin1").strip().upper()
         if raw_name.endswith("01.PAK"):
             raw_name = raw_name[:-6]
         elif raw_name.endswith(".PAK"):
             raw_name = raw_name[:-4]
-        if not raw_name:
-            raise DiscError(f"incomplete disc image: empty pack entry in {label}")
+        if not raw_name or not PACK_NAME_PATTERN.match(raw_name):
+            raise DiscError(f"corrupt pack table: invalid pack entry {raw_name!r} in {label}")
+        if raw_name in seen:
+            raise DiscError(f"corrupt pack table: duplicate pack entry {raw_name!r} in {label}")
+        seen.add(raw_name)
         names.append(raw_name)
     return names
 

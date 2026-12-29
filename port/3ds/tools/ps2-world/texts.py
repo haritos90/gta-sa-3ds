@@ -730,7 +730,7 @@ PORT_TEXTS = {
 }
 
 _TILDE_TOKEN_RE = re.compile(rb"~[^~]*~")
-_ACTION_FOLLOW_RE = re.compile(rb"~([A-Z0-9_]+)~")
+_ACTION_FOLLOW_RE = re.compile(rb"~([^~]+)~")
 
 
 class TextError(Exception):
@@ -791,6 +791,8 @@ def read_gxt(data):
     if tabl_size % 12 != 0:
         raise TextError(f"TABL size {tabl_size} is not a multiple of 12")
     table_count = tabl_size // 12
+    if table_count > MAX_TABLES:
+        raise TextError(f"GXT table count {table_count} exceeds engine limit {MAX_TABLES}")
     tabl_end = pos + 8 + tabl_size
     if tabl_end > len(data):
         raise TextError("TABL chunk exceeds file length")
@@ -827,6 +829,10 @@ def read_gxt(data):
         tkey_size = struct.unpack_from("<I", data, cursor + 4)[0]
         if tkey_size % 8 != 0:
             raise TextError(f"table {name} TKEY size {tkey_size} is not a multiple of 8")
+        if tkey_size // 8 > MAX_TABLE_ENTRIES:
+            raise TextError(
+                f"GXT table {name} entry count {tkey_size // 8} exceeds engine limit {MAX_TABLE_ENTRIES}"
+            )
         tkey_start = cursor + 8
         tkey_end = tkey_start + tkey_size
         if tkey_end + 8 > len(data):
@@ -873,7 +879,7 @@ def write_gxt(tables, header=GXT_HEADER):
             encoded_name = name.encode("ascii")
         except UnicodeEncodeError:
             raise TextError(f"non-ASCII GXT table name {name!r}") from None
-        if not encoded_name or len(encoded_name) > MAX_TABLE_NAME:
+        if not encoded_name or len(encoded_name) > MAX_TABLE_NAME or b"\0" in encoded_name:
             raise TextError(f"invalid GXT table name {name!r}")
 
     tabl_chunk_size = 8 + 12 * len(ordered_names)
@@ -931,6 +937,20 @@ def _normalize_button(token_bytes):
     return "A" if char == "A" else char.lower()
 
 
+def _match_action_follow(tok, value, offset):
+    """Classify the token following ~k~ or ~K~ as valid, unknown, or separate."""
+    follow = _ACTION_FOLLOW_RE.match(value, offset)
+    if not follow:
+        return None
+    name_bytes = follow.group(1)
+    action_name = name_bytes.decode("latin1")
+    if action_name in VALID_CONTROLLER_ACTIONS:
+        return ("valid", action_name, follow)
+    if len(name_bytes) >= 2 or b"_" in name_bytes or tok == b"~k~":
+        return ("unknown", action_name, follow)
+    return None
+
+
 def find_ps2_button_tokens(value):
     """Return all raw PlayStation 2 button tokens present in a GXT byte string."""
     found = []
@@ -946,15 +966,15 @@ def find_ps2_button_tokens(value):
         tok = match.group(0)
         # Validate action sequences following ~k~ or ~K~ and flag unrecognized action names.
         if tok in (b"~k~", b"~K~"):
-            follow = _ACTION_FOLLOW_RE.match(value, match.end())
-            if follow:
-                action_name = follow.group(1).decode("ascii")
-                if action_name in VALID_CONTROLLER_ACTIONS:
+            result = _match_action_follow(tok, value, match.end())
+            if result is not None:
+                kind, _, follow = result
+                if kind == "valid":
                     if tok == b"~k~":
                         pos = follow.end()
                         continue
                 else:
-                    found.append((tok + follow.group(0)).decode("ascii"))
+                    found.append((tok + follow.group(0)).decode("latin1"))
                     pos = follow.end()
                     continue
         if tok in PS2_BUTTON_TOKENS:
@@ -977,9 +997,10 @@ def find_action_tokens(value):
             break
         tok = match.group(0)
         if tok in (b"~k~", b"~K~"):
-            follow = _ACTION_FOLLOW_RE.match(value, match.end())
-            if follow:
-                actions.append(follow.group(1).decode("ascii"))
+            result = _match_action_follow(tok, value, match.end())
+            if result is not None:
+                _, action_name, follow = result
+                actions.append(action_name)
                 pos = follow.end()
                 continue
         pos = match.end()
@@ -1013,10 +1034,10 @@ def remap_ps2_tokens(table_name, key_crc, value):
             break
         tok = match.group(0)
         if tok in (b"~k~", b"~K~"):
-            follow = _ACTION_FOLLOW_RE.match(value, match.end())
-            if follow:
-                action_name = follow.group(1).decode("ascii")
-                if action_name in VALID_CONTROLLER_ACTIONS:
+            result = _match_action_follow(tok, value, match.end())
+            if result is not None:
+                kind, action_name, follow = result
+                if kind == "valid":
                     out.extend(b"~k~")
                     out.extend(follow.group(0))
                     if tok == b"~K~":

@@ -99,6 +99,7 @@ PS2A_FLAG_SFX_ADPCM = 0x01
 PS2A_FLAG_STREAMS_ADPCM = 0x02
 PS2A_VALID_FLAGS = PS2A_FLAG_SFX_ADPCM | PS2A_FLAG_STREAMS_ADPCM
 PS2A_MAX_BANK_ID = 0x7FFF
+PS2A_SCANNER_BANK_SPAN = 5
 PS2A_HEADER = struct.Struct("<4sIIiiIHHHH")
 PS2A_MAX_REMOVED_CTX = 16
 PS2A_PLY_MAX_ROWS = 111
@@ -201,6 +202,28 @@ class Ps2AudioConfig:
     speech_context_lookup: tuple
 
 
+_C_TOKEN_RE = re.compile(
+    r'"(?:\\.|[^"\\])*"'
+    r"|'(?:\\.|[^'\\])*'"
+    r"|//[^\n]*"
+    r"|/\*[\s\S]*?\*/"
+)
+
+
+def _strip_c_comments(text):
+    """Remove C and C++ comments while preserving string and character literals."""
+
+    def replace(match):
+        token = match.group(0)
+        if token.startswith("//"):
+            return ""
+        if token.startswith("/*"):
+            return "\n" * token.count("\n") if "\n" in token else " "
+        return token
+
+    return _C_TOKEN_RE.sub(replace, text)
+
+
 def decode_spu_adpcm(data, max_blocks=None, initial_state=(0, 0)):
     """Decode mono Sony SPU2/PSX 16-byte ADPCM blocks into signed 16-bit PCM samples."""
     num_blocks = len(data) // ADPCM_BLOCK_BYTES
@@ -211,7 +234,12 @@ def decode_spu_adpcm(data, max_blocks=None, initial_state=(0, 0)):
     for block_idx in range(num_blocks):
         base = block_idx * ADPCM_BLOCK_BYTES
         # SPU2 terminator blocks mute output and reset predictor history to silence.
-        if data[base + 1] == 0x07:
+        if (
+            data[base] == 0x00
+            and data[base + 1] == 0x07
+            and data[base + 2] in (0x00, 0x77)
+            and all(b == data[base + 2] for b in data[base + 3 : base + ADPCM_BLOCK_BYTES])
+        ):
             out.extend((0,) * ADPCM_BLOCK_SAMPLES)
             old = 0
             older = 0
@@ -244,12 +272,16 @@ def decode_p2ad_stream(data, start_block=0, max_blocks=None):
     magic, sample_rate, channels, total_frames, chunk_bytes = P2AD_HEADER.unpack_from(data, 0)
     if magic != P2AD_MAGIC:
         raise AudioError(f"unexpected P2AD magic {magic!r}")
+    if not (P2AD_MIN_SAMPLE_RATE <= sample_rate <= P2AD_MAX_SAMPLE_RATE):
+        raise AudioError(f"invalid P2AD sample rate {sample_rate}")
     if channels not in (1, 2):
         raise AudioError(f"unsupported P2AD channel count {channels}")
     if chunk_bytes != P2AD_CHUNK_BYTES:
         raise AudioError(f"unsupported P2AD chunk_adpcm_bytes {chunk_bytes}")
     payload = memoryview(data)[P2AD_HEADER.size :]
     stride = ADPCM_BLOCK_BYTES * channels
+    if len(payload) % stride != 0:
+        raise AudioError(f"P2AD payload size {len(payload)} is not a multiple of block stride {stride}")
     total_blocks = len(payload) // stride
     if total_frames != total_blocks * ADPCM_BLOCK_SAMPLES:
         raise AudioError(
@@ -257,6 +289,8 @@ def decode_p2ad_stream(data, start_block=0, max_blocks=None):
         )
     if start_block < 0 or start_block > total_blocks:
         raise AudioError(f"P2AD start_block {start_block} out of range 0..{total_blocks}")
+    if max_blocks is not None and max_blocks < 0:
+        raise AudioError(f"negative P2AD max_blocks {max_blocks}")
     end_block = total_blocks if max_blocks is None else min(total_blocks, start_block + max_blocks)
 
     channel_blocks = [bytearray() for _ in range(channels)]
@@ -622,9 +656,9 @@ def _validate_speech_tables_content(
             # Retail PS2 discs store (255, 6) for unused generic entries, so skip first == 255.
             if first == 255:
                 continue
-            if first > last:
+            if first > last or last >= 255:
                 raise AudioError(
-                    f"gGenSpeechLookup[{ctx}][{voice}] range ({first}, {last}) is inverted"
+                    f"gGenSpeechLookup[{ctx}][{voice}] range ({first}, {last}) is invalid"
                 )
             if bank_sound_counts is not None:
                 limit = bank_sound_counts[GEN_VOICE_BANK_START + voice]
@@ -641,8 +675,12 @@ def _validate_speech_tables_content(
                 raise AudioError(f"gPlySpeechLookup[{ctx}][{voice}] out of int16 range ({first}, {last})")
             if not ((first == -1 and last == -1) or (0 <= first <= last)):
                 raise AudioError(f"gPlySpeechLookup[{ctx}][{voice}] has invalid range ({first}, {last})")
-            if first != -1 and bank_sound_counts is not None:
-                limit = bank_sound_counts[PLY_VOICE_BANK_START + voice]
+            if first != -1:
+                limit = (
+                    bank_sound_counts[PLY_VOICE_BANK_START + voice]
+                    if bank_sound_counts is not None
+                    else BANK_HEADER_SOUNDS
+                )
                 if last >= limit:
                     raise AudioError(
                         f"gPlySpeechLookup[{ctx}][{voice}] range ({first}, {last}) exceeds bank size {limit}"
@@ -656,8 +694,12 @@ def _validate_speech_tables_content(
                 raise AudioError(f"gGfdSpeechLookup[{ctx}][{voice}] out of int16 range ({first}, {last})")
             if not ((first == -1 and last == -1) or (0 <= first <= last)):
                 raise AudioError(f"gGfdSpeechLookup[{ctx}][{voice}] has invalid range ({first}, {last})")
-            if first != -1 and bank_sound_counts is not None:
-                limit = bank_sound_counts[GFD_VOICE_BANK_START + voice]
+            if first != -1:
+                limit = (
+                    bank_sound_counts[GFD_VOICE_BANK_START + voice]
+                    if bank_sound_counts is not None
+                    else BANK_HEADER_SOUNDS
+                )
                 if last >= limit:
                     raise AudioError(
                         f"gGfdSpeechLookup[{ctx}][{voice}] range ({first}, {last}) exceeds bank size {limit}"
@@ -669,6 +711,10 @@ def _validate_speech_tables_content(
         for col, val in enumerate(row):
             if not (-32768 <= val <= 32767):
                 raise AudioError(f"speech_context_lookup[{idx}][{col}]={val} out of int16 range")
+        if row[6] < 0 or row[7] not in (0, 1):
+            raise AudioError(
+                f"speech_context_lookup row {idx} has invalid cooldown/flag ({row[6]}, {row[7]})"
+            )
         raw_id = row[0]
         if raw_id < 0 or raw_id > CONTEXT_GLOBAL_END:
             raise AudioError(f"context row {idx} rawId {raw_id} out of range 0..{CONTEXT_GLOBAL_END}")
@@ -714,7 +760,7 @@ def load_pc_speech_context_spec(game_source_dir=None):
     if not inl_path.is_file() or not ctx_hdr_path.is_file():
         raise AudioError(f"missing PC speech headers in {src_dir}")
 
-    inl_clean = re.sub(r"//.*", "", inl_path.read_text(encoding="latin1"))
+    inl_clean = _strip_c_comments(inl_path.read_text(encoding="latin1"))
     match = re.search(r"gSpeechContextLookup\[\d+\]\[8\]\s*=\s*\{(.*?)\};", inl_clean, re.S)
     if not match:
         raise AudioError("failed to parse gSpeechContextLookup from AEPedSpeechAudioEntityData.inl")
@@ -725,7 +771,7 @@ def load_pc_speech_context_spec(game_source_dir=None):
     if rows and rows[-1][0] == -1:
         rows = rows[:-1]
 
-    hdr_text = re.sub(r"//.*", "", ctx_hdr_path.read_text(encoding="latin1"))
+    hdr_text = _strip_c_comments(ctx_hdr_path.read_text(encoding="latin1"))
     names = re.findall(r"^\s+(CONTEXT_GLOBAL_\w+)", hdr_text, re.M)
     muffled_ids = tuple(idx for idx, name in enumerate(names) if name.endswith("_MUFFLED"))
     return tuple(rows), muffled_ids
@@ -812,7 +858,7 @@ def _validate_ps2audio_invariants(
         raise AudioError(f"unsupported PS2AUDIO.DAT flags 0x{flags:x}")
     if not (0 <= script_null_bank <= PS2A_MAX_BANK_ID):
         raise AudioError(f"invalid script_null_bank {script_null_bank}")
-    if not (0 <= scanner_bank_base <= PS2A_MAX_BANK_ID):
+    if not (0 <= scanner_bank_base <= PS2A_MAX_BANK_ID - PS2A_SCANNER_BANK_SPAN):
         raise AudioError(f"invalid scanner_bank_base {scanner_bank_base}")
     if len(removed_ctx_ids) > PS2A_MAX_REMOVED_CTX:
         raise AudioError(f"removed_ctx_ids exceeds max {PS2A_MAX_REMOVED_CTX}")
@@ -927,7 +973,7 @@ def parse_ps2audio_dat(data):
         raise AudioError(f"unsupported PS2AUDIO.DAT flags 0x{flags:x}")
     if not (0 <= script_null_bank <= PS2A_MAX_BANK_ID):
         raise AudioError(f"invalid script_null_bank {script_null_bank}")
-    if not (0 <= scanner_bank_base <= PS2A_MAX_BANK_ID):
+    if not (0 <= scanner_bank_base <= PS2A_MAX_BANK_ID - PS2A_SCANNER_BANK_SPAN):
         raise AudioError(f"invalid scanner_bank_base {scanner_bank_base}")
     if removed_ctx_count > PS2A_MAX_REMOVED_CTX:
         raise AudioError(f"invalid removed_ctx_count {removed_ctx_count}")
@@ -1032,7 +1078,7 @@ def load_pc_cutscene_map(game_source_dir=None):
     if not track_ids:
         raise AudioError("failed to parse AUDIO_TRACK_* enum from AudioTracks.h")
 
-    cpp_text = re.sub(r"//.*", "", cutscene_cpp.read_text(encoding="latin1"))
+    cpp_text = _strip_c_comments(cutscene_cpp.read_text(encoding="latin1"))
     mapping = {}
     for cut_name, sym in re.findall(r'\{"(\w+)",\s*(AUDIO_TRACK_\w+)\}', cpp_text):
         if sym not in track_ids:
@@ -1153,6 +1199,7 @@ def parse_pack_names(raw_bytes, entry_size):
     if len(raw_bytes) == 0 or len(raw_bytes) % entry_size != 0:
         raise AudioError(f"pack table size {len(raw_bytes)} is not a multiple of {entry_size}")
     names = []
+    seen = set()
     for off in range(0, len(raw_bytes), entry_size):
         raw_name = raw_bytes[off : off + 9].split(b"\x00", 1)[0].decode("latin1").strip().upper()
         if raw_name.endswith("01.PAK"):
@@ -1161,6 +1208,9 @@ def parse_pack_names(raw_bytes, entry_size):
             raw_name = raw_name[:-4]
         if not raw_name or len(raw_name) > 8:
             raise AudioError(f"invalid pack name {raw_name!r} at offset {off}")
+        if raw_name in seen:
+            raise AudioError(f"duplicate pack name {raw_name!r} at offset {off}")
+        seen.add(raw_name)
         names.append(raw_name)
     return names
 
@@ -1242,9 +1292,9 @@ def reindex_sfx_bank(bank_header_bytes, bank_payload_bytes, index_map, expected_
             )
         if freq <= 0:
             raise AudioError(f"PS2 sound {idx} has invalid sample rate {freq}")
-        if loop_off != -1 and not (0 <= loop_off < len(snd_bytes)):
+        if loop_off != -1 and (not (0 <= loop_off < len(snd_bytes)) or loop_off % ADPCM_BLOCK_BYTES != 0):
             raise AudioError(
-                f"PS2 sound {idx} loop offset {loop_off} out of range [-1, {len(snd_bytes)})"
+                f"PS2 sound {idx} loop offset {loop_off} invalid or not 16-byte aligned in [0, {len(snd_bytes)})"
             )
         ps2_sounds.append((snd_bytes, loop_off, freq, headroom))
 
@@ -1470,6 +1520,10 @@ def convert_stream_track(header_bytes, disc_payload_bytes):
 
 def convert_stream_track_streaming(src_file, track_disc_offset, disc_payload_len, dst_file):
     """Stream-convert one PS2 track directly from disc file handle to output pack file handle."""
+    if track_disc_offset < 0 or disc_payload_len < 0:
+        raise AudioError(
+            f"invalid stream track span (offset={track_disc_offset}, length={disc_payload_len})"
+        )
     src_file.seek(track_disc_offset)
     header_bytes = src_file.read(TRACK_HEADER_BYTES)
     if len(header_bytes) != TRACK_HEADER_BYTES:
@@ -1848,9 +1902,13 @@ def convert_audio(
                             src_size,
                             dst_file,
                         )
-                        if out_offset > 0xFFFFFFFF or payload_bytes > 0xFFFFFFFF:
+                        if (
+                            out_offset > 0x7FFFFFFF
+                            or payload_bytes > 0x7FFFFFFF
+                            or out_offset + TRACK_HEADER_BYTES + payload_bytes > 0x7FFFFFFF
+                        ):
                             raise AudioError(
-                                f"stream pack {name} track {tid} exceeds uint32 lookup limits"
+                                f"stream pack {name} track {tid} exceeds signed 32-bit pack offset limit"
                             )
                         converted_trak_entries[tid] = (pack_idx, out_offset, payload_bytes)
                         out_offset += TRACK_HEADER_BYTES + payload_bytes
@@ -1952,8 +2010,14 @@ def main(argv=None):
         return 2
 
     if options.report is not None:
-        options.report.parent.mkdir(parents=True, exist_ok=True)
-        options.report.write_text(json.dumps(summary, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        try:
+            options.report.parent.mkdir(parents=True, exist_ok=True)
+            options.report.write_text(
+                json.dumps(summary, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+            )
+        except OSError as error:
+            print(f"audio: {error}", file=sys.stderr)
+            return 2
 
     print(
         f"converted {summary['boot_elf']} ({summary['cutscene_overlay']}): "
