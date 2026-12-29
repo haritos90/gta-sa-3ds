@@ -78,14 +78,29 @@ PortHeapSplit PortHeapSplitForGrant(unsigned int granted)
     return split;
 }
 
-void PortHeapSplitSetCaps(PortHeapSplit *split, unsigned int textureCap, unsigned int streamingCap)
+void PortHeapSplitSetCapsForDataSet(PortHeapSplit *split, unsigned int textureCap, unsigned int streamingCap,
+                                    bool isPs2)
 {
     split->texture = 0;
     split->streaming = 0;
     if (split->mode == PORT_HEAP_FULL || split->mode == PORT_HEAP_REDUCED) {
+        const unsigned int heapReserve =
+            (isPs2 && split->mode == PORT_HEAP_FULL) ? GTASA_3DS_PS2_HEAP_RESERVE : PortHeapHeapReserve(split->heap);
         split->texture = Pool(split->linear, PortHeapLinearReserve(split->linear), textureCap);
-        split->streaming = Pool(split->heap, GTASA_3DS_MAIN_STACK_SIZE + PortHeapHeapReserve(split->heap), streamingCap);
+        split->streaming = Pool(split->heap, GTASA_3DS_MAIN_STACK_SIZE + heapReserve, streamingCap);
     }
+}
+
+void PortHeapSplitSetCaps(PortHeapSplit *split, unsigned int textureCap, unsigned int streamingCap)
+{
+    PortHeapSplitSetCapsForDataSet(split, textureCap, streamingCap, false);
+}
+
+void PortHeapSplitApplyPs2FullGrant(PortHeapSplit *split)
+{
+    if (split->mode != PORT_HEAP_FULL)
+        return;
+    PortHeapSplitSetCapsForDataSet(split, GTASA_3DS_PS2_TEXTURE_BUDGET, GTASA_3DS_PS2_STREAMING_MEMORY_BUDGET, true);
 }
 
 const char *PortHeapModeName(PortHeapMode mode)

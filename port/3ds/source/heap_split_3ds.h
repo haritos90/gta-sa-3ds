@@ -22,6 +22,10 @@
 #define GTASA_3DS_COMPACT_LINEAR_RESERVE (12 * 1024 * 1024)
 #define GTASA_3DS_HEAP_RESERVE (28 * 1024 * 1024)
 #define GTASA_3DS_COMPACT_HEAP_RESERVE (25 * 1024 * 1024)
+// Native ADPCM audio cuts PS2 heap usage by over 6 MiB, freeing room for models.
+#define GTASA_3DS_PS2_HEAP_RESERVE (22 * 1024 * 1024)
+#define GTASA_3DS_PS2_TEXTURE_BUDGET (26 * 1024 * 1024)
+#define GTASA_3DS_PS2_STREAMING_MEMORY_BUDGET (28 * 1024 * 1024)
 
 // Message-only start: gfx, bottom console, main stack.
 #define GTASA_3DS_SCREEN_HEAP (4 * 1024 * 1024)
@@ -51,6 +55,10 @@ unsigned int PortHeapLinearReserve(unsigned int linear);
 unsigned int PortHeapHeapReserve(unsigned int heap);
 // Recompute texture and streaming pool budgets under custom caps after subtracting reserves.
 void PortHeapSplitSetCaps(PortHeapSplit *split, unsigned int textureCap, unsigned int streamingCap);
+void PortHeapSplitSetCapsForDataSet(PortHeapSplit *split, unsigned int textureCap, unsigned int streamingCap,
+                                    bool isPs2);
+// Apply the PS2 full-grant pool split (26 MiB texture, 28 MiB streaming); leaves reduced grants unchanged.
+void PortHeapSplitApplyPs2FullGrant(PortHeapSplit *split);
 const char *PortHeapModeName(PortHeapMode mode);
 
 // Defined in heap_grant_3ds.cpp.

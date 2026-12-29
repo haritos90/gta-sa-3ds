@@ -247,6 +247,36 @@ void TestMinimumDerivation()
     CHECK(1612800 <= GTASA_3DS_SCREEN_LINEAR);
 }
 
+void TestPs2FullGrant()
+{
+    // Real New 3DS grant (114,000 KiB) shifts PS2 pools to 26 MiB texture / 28 MiB streaming.
+    PortHeapSplit split = PortHeapSplitForGrant(114000 * 1024);
+    CHECK(split.mode == PORT_HEAP_FULL);
+    CHECK(split.texture == 34 * MIB && split.streaming == 22 * MIB);
+    PortHeapSplitApplyPs2FullGrant(&split);
+    CHECK(split.texture == 26 * MIB && split.streaming == 28 * MIB);
+
+    // Smallest full grant clamps PS2 streaming cleanly to 27 MiB while holding 26 MiB texture.
+    split = PortHeapSplitForGrant(GTASA_3DS_FULL_HEAP_MIN + 60 * MIB);
+    CHECK(split.mode == PORT_HEAP_FULL);
+    PortHeapSplitApplyPs2FullGrant(&split);
+    CHECK(split.texture == 26 * MIB && split.streaming == 27 * MIB);
+
+    // Reduced and Old 3DS grants are untouched by the PS2 full-grant rebalance.
+    split = PortHeapSplitForGrant(80 * MIB - (11 * MIB + 512 * 1024));
+    CHECK(split.mode == PORT_HEAP_REDUCED);
+    const unsigned int origTex = split.texture;
+    const unsigned int origStream = split.streaming;
+    PortHeapSplitApplyPs2FullGrant(&split);
+    CHECK(split.texture == origTex && split.streaming == origStream);
+
+    // Custom caps on PS2 full grant respect the PS2 heap reserve.
+    split = PortHeapSplitForGrant(114000 * 1024);
+    PortHeapSplitSetCapsForDataSet(&split, 28 * MIB, 30 * MIB, true);
+    CHECK(split.texture == 28 * MIB);
+    CHECK(split.streaming == split.heap - GTASA_3DS_MAIN_STACK_SIZE - GTASA_3DS_PS2_HEAP_RESERVE);
+}
+
 }  // namespace
 
 int main()
@@ -256,6 +286,7 @@ int main()
     TestInsufficientGrant();
     TestInvariants();
     TestMinimumDerivation();
+    TestPs2FullGrant();
     if (failures) {
         printf("%d checks failed\n", failures);
         return 1;

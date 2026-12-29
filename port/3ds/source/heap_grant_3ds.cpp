@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include "ctru_abi_3ds.h"
+#include "data_root_3ds.h"
 #include "diagnostics_3ds.h"
 #include "diagnostics_screen_3ds.h"
 #include "early_screen_3ds.h"
@@ -106,7 +107,7 @@ void ApplyMemoryCaps()
         PortDiagEvent("test switch", "memory caps ignored");
         return;
     }
-    PortHeapSplitSetCaps(&grant.split, texture * 1024 * 1024, streaming * 1024 * 1024);
+    PortHeapSplitSetCapsForDataSet(&grant.split, texture * 1024 * 1024, streaming * 1024 * 1024, PortDataIsPs2());
     char detail[64];
     snprintf(detail, sizeof(detail), "memory caps texture=%u MiB streaming=%u MiB", texture, streaming);
     PortDiagEvent("test switch", detail);
@@ -116,6 +117,8 @@ void ApplyMemoryCaps()
 
 bool PortHeapGrantReport()
 {
+    if (PortDataIsPs2())
+        PortHeapSplitApplyPs2FullGrant(&grant.split);
     ApplyMemoryCaps();
     if (grant.split.mode == PORT_HEAP_FULL || grant.split.mode == PORT_HEAP_REDUCED)
         PortMemorySetBudgets(grant.split.texture, grant.split.streaming);
