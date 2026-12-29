@@ -68,6 +68,7 @@
 #include "Animation/RpAnimBlend.h"
 #include "Control/cheat.h"
 #include "Control/gamelogic.h"
+#include "Control/gangwars.h"
 #include "Control/script.h"
 #include "Core/Camera.h"
 #include "Core/FileMgr.h"
@@ -1009,6 +1010,16 @@ void MessageLoop()
     u32 touchKeysHeld = hidKeysHeld();
     u32 touchKeysUp = hidKeysUp();
     if (gGameState == GS_PLAYING_GAME) {
+        if (PortMissionRetryAvailable() && !PortMissionRetryIsMissionActive() && !PortMissionRetryIsReplaying()) {
+            const bool startedOtherActivity = CTheScripts::IsPlayerOnAMission() != 0 ||
+                                              CTheScripts::bAlreadyRunningAMissionScript != 0 ||
+                                              CTheScripts::bMiniGameInProgress != 0 ||
+                                              (CGangWars::GangWarFightingGoingOn() && !CGangWars::bTrainingMission);
+            if (startedOtherActivity) {
+                PortMissionRetryClearSnapshot();
+                PortBottomUiMarkDirty();
+            }
+        }
         PortMissionRetryTickInput retryTick;
         retryTick.nowMs = (uint32_t)osGetTime();
         retryTick.inGameplayState = CGameLogic::GameState == CGameLogic::GAMESTATE_PLAYING;
@@ -1100,7 +1111,13 @@ int CapturePad(unsigned int padID)
     Port3dsInputState input = nativeInput;
     bool skipPress = false;
     PortTestHarnessApplyInput(&input, &skipPress);
-    rawCheatPadButtons = (uint32_t)input.buttons;
+    rawCheatPadButtons = (PortBottomUiIsDiagActive() || PortBottomUiIsPoolViewActive())
+                             ? 0u
+                             : (uint32_t)input.buttons;
+    if (rawCheatPadButtons & PORT3DS_BUTTON_SELECT) {
+        rawCheatPadButtons &= ~(uint32_t)(PORT3DS_BUTTON_DPAD_UP | PORT3DS_BUTTON_DPAD_DOWN |
+                                          PORT3DS_BUTTON_DPAD_LEFT | PORT3DS_BUTTON_DPAD_RIGHT);
+    }
     PortBottomUiMergeTouchSticks(&input.circleX, &input.circleY, &input.cStickX, &input.cStickY);
     // Menus and input scripts always use the default layout, so neither depends on stored bindings.
     const bool defaultLayout = FrontEndMenuManager.m_bMenuActive || PortTestHarnessDefaultLayout();
@@ -1648,6 +1665,8 @@ int main(int argc, char **argv)
         }
 
         FrontEndMenuManager.UnloadTextures();
+        FrontEndMenuManager.m_bMenuActive = false;
+        FrontEndMenuManager.m_bWantsToCloseMenu = false;
         PortBottomUiResetForMenu();
         PortBottomUiSyncState(false, false, false,
                               PortTestHarnessBottomScreenMode(GetBottomScreenMode()),

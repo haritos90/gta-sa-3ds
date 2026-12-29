@@ -5161,8 +5161,6 @@ bool CCollision::PortCheckPedGroundClearance(
     return false;
 
   float safeMargin = inOutMargin;
-  const CVector anchorWorld(pedMat.tx, pedMat.ty, pedMat.tz);
-  const CVector localAnchor = PortInvTransformPoint(bldgMat, anchorWorld);
   const CVector localUp(bldgMat.zx, bldgMat.zy, bldgMat.zz);
 
   CColSphere envSphere;
@@ -5244,10 +5242,18 @@ bool CCollision::PortCheckPedGroundClearance(
 
   SphereGridBounds gridEnv;
   gridEnv.Set(envSphere);
-  const float maxFloorDz = -0.78f;
-  const float maxGroundDz = (groundZ - pedMat.tz) + 0.05f;
-  const float floorCapDz =
-      (maxFloorDz < maxGroundDz) ? maxFloorDz : maxGroundDz;
+  CVector skipNormal(0.0f, 0.0f, 0.0f);
+  float skipOffset = 0.0f;
+  bool bHasSkipPlane = false;
+  if ((int32)skipTriIdx < pColData->m_nNoOfTriangles) {
+    const CColTrianglePlane &skipPlane =
+        pColData->m_pTrianglePlaneArray[skipTriIdx];
+    skipPlane.GetNormal(skipNormal);
+    if (DotProduct(skipNormal, localUp) > 0.85f) {
+      skipOffset = skipPlane.GetNormalOffset();
+      bHasSkipPlane = true;
+    }
+  }
   const CollisionVector *pVerts = pColData->m_pTriCompressedVectorArray;
   const bool bSections = pColData->m_useColModelSections;
   const int32 nSections = bSections ? pColData->GetNoOfColModelSections() : 1;
@@ -5283,16 +5289,15 @@ bool CCollision::PortCheckPedGroundClearance(
                           pVerts[tri.m_nIndex3], plane))
         continue;
 #endif
-      // Ignore coplanar gentle floor triangles below the body clearance
-      // cylinder.
-      if (DotProduct(localNormal, localUp) > 0.85f) {
+      // Ignore gentle triangles on or below the cached ground triangle plane.
+      if (bHasSkipPlane && DotProduct(localNormal, localUp) > 0.85f) {
         CVector v1, v2, v3;
         DecompressTranslationVector(v1, pVerts[tri.m_nIndex1]);
         DecompressTranslationVector(v2, pVerts[tri.m_nIndex2]);
         DecompressTranslationVector(v3, pVerts[tri.m_nIndex3]);
-        if (DotProduct(v1 - localAnchor, localUp) <= floorCapDz &&
-            DotProduct(v2 - localAnchor, localUp) <= floorCapDz &&
-            DotProduct(v3 - localAnchor, localUp) <= floorCapDz)
+        if (DotProduct(v1, skipNormal) - skipOffset <= 0.005f &&
+            DotProduct(v2, skipNormal) - skipOffset <= 0.005f &&
+            DotProduct(v3, skipNormal) - skipOffset <= 0.005f)
           continue;
       }
       // Shrink safeMargin when any body sphere or foot curb sphere enters this

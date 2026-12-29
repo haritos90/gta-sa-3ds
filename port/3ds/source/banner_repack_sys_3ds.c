@@ -268,7 +268,6 @@ static PortBannerStatus AmInstallFinish(AmInstallWriteCtx *ctx, uint32_t *outRes
     if (R_FAILED(finishRes)) {
         if (outResult)
             *outResult = (uint32_t)finishRes;
-        AM_CancelCIAInstall(ctx->ciaHandle);
         ctx->installStarted = false;
         ctx->ciaHandle = 0;
         if (ctx->havePendingTitleId)

@@ -108,12 +108,21 @@ RwStream *_rpSkinSplitDataStreamRead(RwStream *stream, RpSkin *skin) {
     return NULL;
 
   if (numMeshes > 0) {
+    RwUInt64 totalSize;
+
+    if (numRLE < 0 || boneLimit < 0)
+      return NULL;
+
+    totalSize = (RwUInt64)skin->boneData.numBones +
+                ((RwUInt64)(RwUInt32)numMeshes + (RwUInt64)(RwUInt32)numRLE) * 2;
+    if (totalSize > (RwUInt64)0x7FFFFFFF)
+      return NULL;
+
     if (!_rpSkinSplitDataCreate(skin, boneLimit, skin->boneData.numBones,
                                 numMeshes, numRLE))
       return NULL;
 
-    streamSize = skin->boneData.numBones +
-                 (skinSplitData->numMeshes + skinSplitData->numRLE) * 2;
+    streamSize = (RwInt32)totalSize;
     if (!RwStreamRead(stream, skinSplitData->matrixRemapIndices, streamSize)) {
       /* A fix of PC's own bug (#4427): PC freed the split data's address,
          inside the skin's free-list block, rather than its buffer, so a skinned

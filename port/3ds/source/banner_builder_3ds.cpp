@@ -1,5 +1,6 @@
 #include "banner_builder_3ds.h"
 
+#include <climits>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -742,10 +743,13 @@ bool BuildBannerPayloadWithProgress(const char *gameRootDir, int preset,
                 rg_etc1::pack_etc1_block_release();
         }
     } etc1Scope(usesEtc1);
+    if (usesEtc1 && !etc1Scope.active)
+        return false;
 
     // Build CBMD and automatically downscale the largest texture if uncompressed CGFX exceeds 512 KiB.
     bool cbmdBuilt = false;
-    for (int attempt = 0; attempt < 24; ++attempt) {
+    const size_t maxAttempts = textures.size() * 6u + 4u;
+    for (size_t attempt = 0; attempt < maxAttempts; ++attempt) {
         std::vector<PortBannerTexture> cgfxTextures(textures.size());
         for (size_t i = 0; i < textures.size(); ++i) {
             std::memset(&cgfxTextures[i], 0, sizeof(cgfxTextures[i]));
@@ -959,7 +963,8 @@ bool PortBannerReadCiaTmdVersion(const char *ciaPath, uint16_t *outVersion)
     }
 
     uint64_t tmdOff = AlignUp64(hdrSize) + AlignUp64(certSize) + AlignUp64(ticketSize);
-    if (fseek(fp, static_cast<long>(tmdOff), SEEK_SET) != 0) {
+    if (tmdOff > static_cast<uint64_t>(LONG_MAX) ||
+        fseek(fp, static_cast<long>(tmdOff), SEEK_SET) != 0) {
         fclose(fp);
         return false;
     }
@@ -969,7 +974,8 @@ bool PortBannerReadCiaTmdVersion(const char *ciaPath, uint16_t *outVersion)
         return false;
     }
     size_t sigSize = SignatureBlockBytes(ReadU32BE(sigTypeBuf));
-    if (sigSize == 0u || sigSize + 0x9Eu > tmdSize) {
+    if (sigSize == 0u || sigSize + 0x9Eu > tmdSize ||
+        sigSize + 0x9Eu > static_cast<uint64_t>(LONG_MAX) - tmdOff) {
         fclose(fp);
         return false;
     }
@@ -1124,8 +1130,17 @@ extern "C" PortUpdateBannerResult PortBannerDefaultUpdaterHook(
 
     const uint64_t titleId = 0x0004000000000000ULL | (static_cast<uint64_t>(GTASA_3DS_CIA_UNIQUE_ID) << 8);
     int preset = PortBannerClampPreset(GetBannerPreset());
-    if (preset != PORT_BANNER_PRESET_DEFAULT)
+    if (preset == PORT_BANNER_PRESET_DEFAULT) {
+        PortBannerState state;
+        if (PortBannerLoadState(PortGameUserDirectory(), &state) &&
+            PortBannerClampPreset(state.appliedPreset) != PORT_BANNER_PRESET_DEFAULT) {
+            preset = PORT_BANNER_PRESET_GROVE_STREET;
+            SetBannerPreset(preset);
+        }
+    } else if (preset != PORT_BANNER_PRESET_GROVE_STREET) {
         preset = PORT_BANNER_PRESET_GROVE_STREET;
+        SetBannerPreset(preset);
+    }
 
     uint16_t installedVer = 0u;
     const bool haveInstalledVer = PortBannerSysQueryTmdVersion(titleId, &installedVer);

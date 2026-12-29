@@ -645,31 +645,37 @@ static bool PortPedInCombatOrDriveBy(const CPed &ped) {
 void CPedScanner::ScanForPedsInRange(const CPed &ped) {
   if (ped.IsAlive()) {
 #ifdef PLATFORM_3DS
-    const int32 pedType = ped.GetPedType();
-    if (PortSettingsFarStaggerActive() && ped.m_nPedFlags.bInVehicle &&
-        ped.m_pMyVehicle && !ped.IsPlayer() &&
-        ped.GetCharCreatedBy() != MISSION_CHAR && pedType != PEDTYPE_COP &&
-        !(pedType >= PEDTYPE_GANG1 && pedType <= PEDTYPE_GANG10) &&
-        !ped.m_pMyVehicle->IsOpenTopCar() &&
-        ped.m_pMyVehicle->GetBaseVehicleType() != VEHICLE_TYPE_BIKE &&
-        ped.m_pMyVehicle->GetVehicleType() != VEHICLE_TYPE_QUADBIKE &&
-        ped.m_pMyVehicle->GetBaseVehicleType() != VEHICLE_TYPE_BOAT &&
-        ped.m_pMyVehicle->GetVehicleType() != VEHICLE_TYPE_HELI &&
-        ped.m_pMyVehicle->GetVehicleType() != VEHICLE_TYPE_PLANE &&
-        !PortPedInCombatOrDriveBy(ped)) {
-      if (m_pClosestEntity || m_nPedScanFlags)
-        Clear();
-      return;
-    }
-    if (PortSettingsFarStaggerActive() && !ped.IsPlayer() &&
+    const bool bFarStagger = PortSettingsFarStaggerActive();
+    float distSqr = 0.0f;
+    if (bFarStagger && !ped.IsPlayer() &&
         ped.GetCharCreatedBy() != MISSION_CHAR) {
       const CVector &camPos = TheCamera.GetPosition();
       const CVector &pos = ped.GetPosition();
       const float dx = pos.x - camPos.x;
       const float dy = pos.y - camPos.y;
       const float dz = pos.z - camPos.z;
-      m_timer.SetPeriod(
-          (dx * dx + dy * dy + dz * dz > 25.0f * 25.0f) ? 24 : ms_iScanPeriod);
+      distSqr = dx * dx + dy * dy + dz * dz;
+      const float maxDist = 25.0f * TheCamera.LODDistMultiplier;
+      const int32 pedType = ped.GetPedType();
+      if (distSqr > maxDist * maxDist && ped.m_nPedFlags.bInVehicle &&
+          ped.m_pMyVehicle && !CGameLogic::LaRiotsActiveHere() &&
+          pedType != PEDTYPE_COP && pedType != PEDTYPE_CRIMINAL &&
+          pedType != PEDTYPE_SPECIAL && pedType != PEDTYPE_MEDIC &&
+          pedType != PEDTYPE_FIRE &&
+          !(pedType >= PEDTYPE_GANG1 && pedType <= PEDTYPE_GANG10) &&
+          CPedGroups::GetPedsGroup(&ped) == nullptr &&
+          !ped.m_pMyVehicle->IsOpenTopCar() &&
+          ped.m_pMyVehicle->GetBaseVehicleType() != VEHICLE_TYPE_BIKE &&
+          ped.m_pMyVehicle->GetVehicleType() != VEHICLE_TYPE_QUADBIKE &&
+          ped.m_pMyVehicle->GetBaseVehicleType() != VEHICLE_TYPE_BOAT &&
+          ped.m_pMyVehicle->GetVehicleType() != VEHICLE_TYPE_HELI &&
+          ped.m_pMyVehicle->GetVehicleType() != VEHICLE_TYPE_PLANE &&
+          !PortPedInCombatOrDriveBy(ped)) {
+        if (m_pClosestEntity || m_nPedScanFlags)
+          Clear();
+        return;
+      }
+      m_timer.SetPeriod((distSqr > 25.0f * 25.0f) ? 24 : ms_iScanPeriod);
     } else
       m_timer.SetPeriod(ms_iScanPeriod);
 #endif

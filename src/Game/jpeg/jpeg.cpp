@@ -57,6 +57,11 @@ void TermSource(j_decompress_ptr cinfo) {}
 
 void BufferInitDestination(j_compress_ptr cinfo) {
 #ifdef PLATFORM_3DS
+  if (!g_jpegBuffer) {
+    cinfo->dest->next_output_byte = nullptr;
+    cinfo->dest->free_in_buffer = 0;
+    return;
+  }
   cinfo->dest->next_output_byte = g_jpegBuffer;
   cinfo->dest->free_in_buffer = JPEG_BUFFER_SIZE;
 #else
@@ -70,6 +75,8 @@ void BufferInitDestination(j_compress_ptr cinfo) {
 // truncated) rather than failing
 boolean BufferEmptyOutputBuffer(j_compress_ptr cinfo) {
 #ifdef PLATFORM_3DS
+  if (!g_jpegBuffer)
+    return FALSE;
   if (g_tmp_buffer_offset + JPEG_BUFFER_SIZE < g_tmp_buffer_size) {
     memcpy(*g_tmp_buffer + g_tmp_buffer_offset, g_jpegBuffer, JPEG_BUFFER_SIZE);
     g_tmp_buffer_offset += JPEG_BUFFER_SIZE;
@@ -91,6 +98,8 @@ boolean BufferEmptyOutputBuffer(j_compress_ptr cinfo) {
 
 void BufferTermDestination(j_compress_ptr cinfo) {
 #ifdef PLATFORM_3DS
+  if (!g_jpegBuffer)
+    return;
   int32 size = (int32)(cinfo->dest->next_output_byte - g_jpegBuffer);
 
   if (g_tmp_buffer_offset + size < g_tmp_buffer_size) {
@@ -112,6 +121,8 @@ void BufferTermDestination(j_compress_ptr cinfo) {
 
 boolean BufferFillInputBuffer(j_decompress_ptr cinfo) {
 #ifdef PLATFORM_3DS
+  if (!g_jpegBuffer)
+    return FALSE;
   memcpy(g_jpegBuffer, FrontEndMenuManager.gallery_image_buffer + gBufferId,
          JPEG_BUFFER_SIZE);
 
@@ -166,6 +177,12 @@ void InitDestination(j_compress_ptr cinfo) {
 #ifdef PLATFORM_3DS
   g_jpegWriteFailed = false;
   g_jpegWriteErrno = 0;
+  if (!g_jpegBuffer) {
+    g_jpegWriteFailed = true;
+    cinfo->dest->next_output_byte = nullptr;
+    cinfo->dest->free_in_buffer = 0;
+    return;
+  }
   cinfo->dest->next_output_byte = g_jpegBuffer;
   cinfo->dest->free_in_buffer = JPEG_BUFFER_SIZE;
 #else
@@ -176,6 +193,10 @@ void InitDestination(j_compress_ptr cinfo) {
 
 boolean HDEmptyOutputBuffer(j_compress_ptr cinfo) {
 #ifdef PLATFORM_3DS
+  if (!g_jpegBuffer) {
+    g_jpegWriteFailed = true;
+    return FALSE;
+  }
   if (!g_jpegWriteFailed) {
     errno = 0;
     int32 written =
@@ -200,6 +221,10 @@ boolean HDEmptyOutputBuffer(j_compress_ptr cinfo) {
 
 void HDTermDestination(j_compress_ptr cinfo) {
 #ifdef PLATFORM_3DS
+  if (!g_jpegBuffer) {
+    g_jpegWriteFailed = true;
+    return;
+  }
   int32 size = (int32)(cinfo->dest->next_output_byte - g_jpegBuffer);
 
   if (size > 0 && !g_jpegWriteFailed) {
@@ -555,7 +580,7 @@ extern "C" {
 
 GLOBAL(void *)
 jpeg_get_small(j_common_ptr cinfo, size_t sizeofobject) {
-  return (void *)CMemoryMgr::Malloc(sizeofobject, 0);
+  return (void *)CMemoryMgr::Malloc(sizeofobject, PORT_MEMORY_OPTIONAL);
 }
 
 GLOBAL(void)
@@ -565,7 +590,7 @@ jpeg_free_small(j_common_ptr cinfo, void *object, size_t sizeofobject) {
 
 GLOBAL(void FAR *)
 jpeg_get_large(j_common_ptr cinfo, size_t sizeofobject) {
-  return (void FAR *)CMemoryMgr::Malloc(sizeofobject, 0);
+  return (void FAR *)CMemoryMgr::Malloc(sizeofobject, PORT_MEMORY_OPTIONAL);
 }
 
 GLOBAL(void)

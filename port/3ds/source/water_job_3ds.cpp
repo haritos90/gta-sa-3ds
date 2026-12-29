@@ -185,6 +185,8 @@ struct WaterBuilder {
         if (!PortCore2IsSphereVisible(in->frustum, cx, cy, p1.z, (x2 - x1) * 0.71f))
             return;
         const int32_t sizeInPolys = (x2 - x1) / 2;
+        if (sizeInPolys <= 0)
+            return;
         const int32_t polysNeeded = sizeInPolys * sizeInPolys;
         int32_t vertsNeeded = 0;
         for (int32_t c = 1; c <= sizeInPolys + 1; c++)
@@ -368,6 +370,8 @@ struct WaterBuilder {
         const int32_t maxY = y1 < y2 ? y2 : y1;
         const int32_t xPolys = (maxX - minX) / 2;
         const int32_t yPolys = (maxY - minY) / 2;
+        if (xPolys <= 0 || yPolys <= 0)
+            return;
         const int32_t polysNeeded = xPolys * yPolys * 2;
         const int32_t vertsNeeded = (xPolys + 1) * (yPolys + 1);
         if (polysNeeded * WATER_TRI_INDICES >= PORT_WATER_BATCH_INDEX_LIMIT ||

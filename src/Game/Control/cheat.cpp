@@ -623,6 +623,7 @@ void CCheat::AddToPadCheatString(char NewChar) {
       CReplay::Mode == REPLAY_MODE_PLAYBACK ||
       CWorld::Players[0].PlayerState != CPlayerInfo::PLAYERSTATE_PLAYING ||
       !FindPlayerPed()) {
+    padCheatString[0] = 0;
     return;
   }
 #else
@@ -1507,8 +1508,10 @@ void CCheat::AdrenalineCheat() {
 #ifdef PLATFORM_3DS
     // Clear flag, end time, timescale, and movement rates without lag.
     if (CPlayerPed *pPlayer = FindPlayerPed()) {
-      pPlayer->GetPlayerData()->m_bAdrenaline = false;
-      pPlayer->GetPlayerData()->m_AdrenalineEndTime = 0;
+      if (CPlayerPedData *pData = pPlayer->GetPlayerData()) {
+        pData->m_bAdrenaline = false;
+        pData->m_AdrenalineEndTime = 0;
+      }
       CTimer::SetTimeScale(1.0f);
       if (pPlayer->m_pRwObject) {
         const AnimationId moveAnims[] = {ANIM_STD_STARTWALK, ANIM_STD_WALK,

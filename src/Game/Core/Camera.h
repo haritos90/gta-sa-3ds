@@ -1123,6 +1123,10 @@ public:
   float m_FOVTargetFOVLO;       // 0xd70
   bool m_bSmoothLerpFOVLO;      // 0xd74
   bool m_bInitLockOnCam;        // 0xd75 (0xd78 bytes: Init clears them all)
+#ifdef PLATFORM_3DS
+  uint32 m_nPortFadeCallCount;
+  uint32 PortGetFadeCallCount() const { return m_nPortFadeCallCount; }
+#endif
   void CameraRunFOVLockOnLerp(CVector *);
   void CameraSetupFOVLockOn(CVector *, CVector *, float, float, bool);
   void ProcessFOVLockOnCam(CVector *, float, float, bool);

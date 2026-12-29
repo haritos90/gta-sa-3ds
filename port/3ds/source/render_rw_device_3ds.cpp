@@ -300,6 +300,8 @@ void ReleaseTopTargets()
         stereoOutputActive = false;
         SyncStereoSubsystems(false);
     }
+    if (postActiveTarget && (postActiveTarget == topTarget || postActiveTarget == topTargetRight))
+        postActiveTarget = NULL;
     // Delete shared-depth right-eye render target before freeing primary topTarget
     if (topTargetRight) {
         C3D_RenderTargetDelete(topTargetRight);
@@ -312,6 +314,8 @@ void ReleaseTopTargets()
         topTarget = NULL;
         topTargetBytes = 0;
     }
+    mainContext.view.target[0] = NULL;
+    mainContext.view.target[1] = NULL;
 }
 
 bool AllocateTopTargetsForMode(int targetMode)
@@ -614,6 +618,19 @@ bool InitializeGraphics()
         im2dDepthParamsUniform < 0)
         PortDiagFailure("renderer init", "im2d shader uniform mismatch", 0);
 #ifdef GTASA_3DS_TEST_HARNESS
+    if (grassProgramReady) {
+        shaderInstance_s *gvsh = grassProgram.vertexShader;
+        bool match = shaderInstanceGetUniformLocation(gvsh, "projection") == worldUniforms.projection &&
+                     shaderInstanceGetUniformLocation(gvsh, "modelview") == worldUniforms.modelview &&
+                     shaderInstanceGetUniformLocation(gvsh, "materialColor") == worldUniforms.materialColor &&
+                     shaderInstanceGetUniformLocation(gvsh, "shading") == worldUniforms.shading &&
+                     shaderInstanceGetUniformLocation(gvsh, "stereoParams") == worldUniforms.stereoParams &&
+                     shaderInstanceGetUniformLocation(gvsh, "fog") == worldUniforms.fog;
+        if (!match) {
+            grassProgramReady = false;
+            PortDiagFailure("renderer init", "grass shader uniform mismatch", 0);
+        }
+    }
     if (worldVariantReady[WORLD_APART]) {
         shaderInstance_s *avsh = worldApartProgram.vertexShader;
         bool match = shaderInstanceGetUniformLocation(avsh, "projection") == worldUniforms.projection &&

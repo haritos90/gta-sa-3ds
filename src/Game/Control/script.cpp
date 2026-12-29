@@ -240,7 +240,8 @@ void CMissionCleanup::Process() {
       CGameLogic::GameState == CGameLogic::GAMESTATE_DEATH ||
       CGameLogic::GameState == CGameLogic::GAMESTATE_ARREST ||
       (FindPlayerPed() && (FindPlayerPed()->GetPedState() == PED_DEAD ||
-                           FindPlayerPed()->GetPedState() == PED_DIE))) {
+                           FindPlayerPed()->GetPedState() == PED_DIE ||
+                           FindPlayerPed()->GetPedState() == PED_ARRESTED))) {
     PortMissionRetryOnFailCommand();
   }
   PortMissionRetryOnMissionCleanup();

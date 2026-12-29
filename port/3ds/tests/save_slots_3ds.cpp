@@ -98,6 +98,7 @@ int textLanguage;
 bool failEntryExitLoad;
 bool failRadioLoad;
 bool cameraFading;
+bool scriptCallsFadeOnLoad;
 bool mutateStatsOnSave;
 
 bool heapFull;
@@ -194,10 +195,18 @@ bool CGenericGameStorage::ms_bLoading;
 bool JustLoadedDontFadeInYet;
 bool StillToFadeOut;
 void CGenericGameStorage::DoGameSpecificStuffBeforeSave() { beforeSaveCalls++; }
+extern bool g_bPortLoadScriptCalledFade;
 void CGenericGameStorage::DoGameSpecificStuffAfterSucessLoad()
 {
     JustLoadedDontFadeInYet = true;
     StillToFadeOut = true;
+    // Match the game's forced fade-out before the first script tick.
+    TheCamera.Fade(0.0f, CCamera::FADE_OUT);
+    const uint32 fadeCallsBefore = TheCamera.PortGetFadeCallCount();
+    if (scriptCallsFadeOnLoad)
+        TheCamera.Fade(0.5f, CCamera::FADE_OUT);
+    g_bPortLoadScriptCalledFade =
+        (TheCamera.PortGetFadeCallCount() != fadeCallsBefore);
 }
 
 UInt8 CTheScripts::ScriptSpace[SIZE_SCRIPT_SPACE];
@@ -210,12 +219,13 @@ CPlaceable::CPlaceable() {}
 CPlaceable::~CPlaceable() {}
 CMatrix::~CMatrix() {}
 void CCam::Init() {}
-CCamera::CCamera() {}
+CCamera::CCamera() { m_nPortFadeCallCount = 0; }
 CCamera::~CCamera() {}
 CCamera TheCamera;
 Bool8 CCamera::GetFading() { return cameraFading; }
 void CCamera::Fade(float, Int16 OutOrIn)
 {
+    m_nPortFadeCallCount++;
     if (OutOrIn == CCamera::FADE_IN)
         fadeInCalls++;
 }
@@ -1028,6 +1038,18 @@ void CheckBackupIsPutBack()
     PcSaveHelper.PopulateSlotInfo();
     CHECK(Lists(1, "Game 2"));
     CHECK(Exists(SlotPath(1)) && !Exists(SlotPath(1, ".bak")));
+
+    // Recovery triggered by a failing open must rescan and list restored backups.
+    SaveThree();
+    CHECK(rename(SlotPath(0).c_str(), SlotPath(0, ".bak").c_str()) == 0);
+    CHECK(rename(SlotPath(1).c_str(), SlotPath(1, ".bak").c_str()) == 0);
+    PcSaveHelper.InvalidateSlotCache();
+    SetFault(OPERATION_OPEN, "GTASAsf3.b", 0, 1);
+    PcSaveHelper.PopulateSlotInfo();
+    fault.operation = OPERATION_NONE;
+    CHECK(Lists(0, "Game 1") && Lists(1, "Game 2") && Lists(2, "Game 3"));
+    CHECK(Exists(SlotPath(0)) && !Exists(SlotPath(0, ".bak")));
+    CHECK(Exists(SlotPath(1)) && !Exists(SlotPath(1, ".bak")));
 }
 
 void CheckMissionRetrySnapshotRoundTrip()
@@ -1113,8 +1135,9 @@ void CheckMissionRetrySnapshotRoundTrip()
     starter.ActivateTime = 99999u;
     CTheScripts::pActiveScripts = &starter;
 
-    // Arm and execute GenericLoad from retry.bin when camera is already fading.
+    // Arm and execute GenericLoad from retry.bin when the script sets its own fade.
     cameraFading = true;
+    scriptCallsFadeOnLoad = true;
     CHECK(PortMissionRetryArmLoadPending(PORT_MISSION_RETRY_SAVE_BYTES));
     loadedNumber = 0;
     bool wrongVersion = false;
@@ -1130,8 +1153,9 @@ void CheckMissionRetrySnapshotRoundTrip()
     CHECK(PortMissionRetryConsumeReplayLaunch(meta.missionId));
     CHECK(!PortMissionRetryIsReplaying());
 
-    // Unfaded retry load forces an immediate fade-in.
-    cameraFading = false;
+    // Even when the post-load fade-out leaves GetFading() true, force fade-in if scripts stayed silent.
+    cameraFading = true;
+    scriptCallsFadeOnLoad = false;
     CHECK(PortMissionRetryArmLoadPending(PORT_MISSION_RETRY_SAVE_BYTES));
     CHECK(CGenericGameStorage::GenericLoad(wrongVersion));
     CHECK(fadeInCalls == 1);
@@ -1154,6 +1178,27 @@ void CheckMissionRetrySnapshotRoundTrip()
         }
     }
     CHECK(!CGenericGameStorage::GenericLoad(wrongVersion));
+    CHECK(!PortMissionRetryAvailable());
+    CHECK(!Exists(retryPath));
+    // Swapping retry.bin on disk to a different missionId after arming fails GenericLoad cleanly.
+    CHECK(CGenericGameStorage::SaveMissionRetrySnapshot(meta));
+    PortMissionRetryOnCaptureSuccess(meta.missionId);
+    CHECK(PortMissionRetryArmLoadPending(PORT_MISSION_RETRY_SAVE_BYTES));
+    {
+        PortMissionRetryMeta staleMeta = meta;
+        staleMeta.missionId = 99u;
+        CHECK(CGenericGameStorage::SaveMissionRetrySnapshot(staleMeta));
+    }
+    CHECK(!CGenericGameStorage::GenericLoad(wrongVersion));
+    CHECK(!PortMissionRetryAvailable());
+    CHECK(!Exists(retryPath));
+
+    // Manual safehouse save clears any leftover pre-save retry.bin snapshot.
+    CHECK(CGenericGameStorage::SaveMissionRetrySnapshot(meta));
+    PortMissionRetryOnCaptureSuccess(meta.missionId);
+    CHECK(PortMissionRetryAvailable());
+    CHECK(Exists(retryPath));
+    CHECK(PcSaveHelper.SaveSlot(1) == NO_ERR_SUCCESS);
     CHECK(!PortMissionRetryAvailable());
     CHECK(!Exists(retryPath));
     CHECK(ReadWhole(SlotPath(0)) == manualBefore);

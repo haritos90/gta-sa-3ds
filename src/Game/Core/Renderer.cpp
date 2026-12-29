@@ -4249,8 +4249,6 @@ CRenderer::SetupBigBuildingVisibility(CEntity *pEntity, float &dist) {
       pEntity, pModelInfo, pLod, baseLodDist, maxLodDist, boundRadius, distSq,
       dist, hasDist, doStream, bOnScreen ? PORT_SCREEN_ON : PORT_SCREEN_OFF);
   if (rt == ENTITY_VISIBLE && pEntity->GetNumLodChildren() > 1) {
-    if (pLod && pModelInfo->GetAlpha() == MI_ALPHA_OPAQUE)
-      PortAddLodChildRendered(pLod);
     AddToLodRenderList(pEntity, PortEnsureDist(distSq, dist, hasDist));
     return ENTITY_INVISIBLE;
   }

@@ -137,7 +137,8 @@ enum {
     CORE3_VERIFY_WAITS,
     CORE3_VERIFY_RUNS,
     CORE3_VERIFY_WRONG_CORE,
-    CORE3_VERIFY_DROPPED
+    CORE3_VERIFY_DROPPED,
+    CORE3_VERIFY_DONE
 };
 
 // Handshake verifying a Core 3 thread wakes and reports processor ID 3 before working.
@@ -160,9 +161,10 @@ bool TryReclaimCore3SlotLocked(Core3Verify &verify)
 {
     if (verify.settling)
         return false;
-    if (verify.state == CORE3_VERIFY_IDLE || verify.state == CORE3_VERIFY_RUNS)
+    int state = __atomic_load_n(&verify.state, __ATOMIC_ACQUIRE);
+    if (state == CORE3_VERIFY_IDLE || state == CORE3_VERIFY_DONE)
         return true;
-    if ((verify.state == CORE3_VERIFY_DROPPED || verify.state == CORE3_VERIFY_WRONG_CORE) &&
+    if ((state == CORE3_VERIFY_DROPPED || state == CORE3_VERIFY_WRONG_CORE) &&
         verify.droppedThread != NULL) {
         if (verify.droppedRetired) {
             for (int i = 0; i < RETIRED_SLOTS; i++) {
@@ -201,7 +203,7 @@ Core3Verify *AcquireCore3VerifySlot(ThreadFunc entry, void *argument)
             chosen = &core3Verify[i];
             chosen->entry = entry;
             chosen->argument = argument;
-            chosen->state = CORE3_VERIFY_WAITS;
+            __atomic_store_n(&chosen->state, CORE3_VERIFY_WAITS, __ATOMIC_RELEASE);
             chosen->droppedThread = NULL;
             chosen->droppedHandle = 0;
             chosen->droppedRetired = false;
@@ -231,6 +233,8 @@ void Core3VerifyEntry(void *parameter)
         return;
     }
     LightEvent_Signal(&verify->ran);
+    // Mark slot reusable only after signaling finishes to avoid overwriting ran.
+    __atomic_store_n(&verify->state, CORE3_VERIFY_DONE, __ATOMIC_RELEASE);
     entry(argument);
 }
 
@@ -328,6 +332,8 @@ Thread PortThreadCreateCore3Only(PortThread which, ThreadFunc entry, void *argum
         reason = "core0-only test switch";
     else if (!isNew3ds)
         reason = "not a New 3DS";
+    else if (detached)
+        reason = "detached unsupported";
 
     Thread thread = NULL;
     if (!reason) {
@@ -344,12 +350,10 @@ Thread PortThreadCreateCore3Only(PortThread which, ThreadFunc entry, void *argum
                 Handle handle = threadGetHandle(thread);
                 LightEvent_WaitTimeout(&verify->ran, CORE_3_VERIFY_WAIT_NS);
                 if (__sync_bool_compare_and_swap(&verify->state, CORE3_VERIFY_WAITS, CORE3_VERIFY_DROPPED)) {
-                    bool retiredOk = false;
-                    if (!detached)
-                        retiredOk = PortThreadRetire(thread);
+                    bool retiredOk = PortThreadRetire(thread);
                     LightLock_Unlock(&verify->exitGate);
                     LightLock_Lock(&retiredLock);
-                    if (!detached && (retiredOk || (handle != 0 && handle != ~(Handle)0))) {
+                    if (retiredOk || (handle != 0 && handle != ~(Handle)0)) {
                         verify->droppedThread = thread;
                         verify->droppedHandle = handle;
                         verify->droppedRetired = retiredOk;
@@ -358,19 +362,14 @@ Thread PortThreadCreateCore3Only(PortThread which, ThreadFunc entry, void *argum
                     LightLock_Unlock(&retiredLock);
                     thread = NULL;
                     reason = "core 3 refused";
-                } else if (verify->state == CORE3_VERIFY_WRONG_CORE) {
+                } else if (__atomic_load_n(&verify->state, __ATOMIC_ACQUIRE) == CORE3_VERIFY_WRONG_CORE) {
                     LightLock_Unlock(&verify->exitGate);
-                    bool freed = false;
-                    bool retiredOk = false;
-                    if (!detached) {
-                        freed = PortThreadFreeEnded(thread, handle);
-                        if (!freed)
-                            retiredOk = PortThreadRetire(thread);
-                    }
+                    bool freed = PortThreadFreeEnded(thread, handle);
+                    bool retiredOk = !freed ? PortThreadRetire(thread) : false;
                     LightLock_Lock(&retiredLock);
                     if (freed) {
-                        verify->state = CORE3_VERIFY_IDLE;
-                    } else if (!detached && (retiredOk || (handle != 0 && handle != ~(Handle)0))) {
+                        __atomic_store_n(&verify->state, CORE3_VERIFY_IDLE, __ATOMIC_RELEASE);
+                    } else if (retiredOk || (handle != 0 && handle != ~(Handle)0)) {
                         verify->droppedThread = thread;
                         verify->droppedHandle = handle;
                         verify->droppedRetired = retiredOk;

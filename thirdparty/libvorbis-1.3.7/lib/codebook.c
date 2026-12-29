@@ -719,7 +719,7 @@ long vorbis_book_decodevv_add_stereo_br(const codebook *book,
 
 long vorbis_book_decodevv_add_br(const codebook *book,float **a,long offset,int ch,
                                  vorbis_fast_br *br,int n){
-  if(ch==2){
+  if(ch==2 && ((offset&1)==0) && ((n&1)==0)){
     long start=offset>>1;
     long end=(offset+n)>>1;
     return vorbis_book_decodevv_add_stereo_br(book,a[0]+start,a[1]+start,br,(int)(end-start));

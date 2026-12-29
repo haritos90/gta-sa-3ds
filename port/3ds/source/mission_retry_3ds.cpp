@@ -172,7 +172,10 @@ void PortMissionRetryStateOnCaptureSuccess(PortMissionRetryState *state, uint32_
     state->missionFailedDuringRun = false;
     state->loadPending = false;
     state->replaying = false;
+    state->skippedInVehicle = false;
+    state->hasLastMission = true;
     state->snapshotMissionId = missionId;
+    state->lastMissionId = missionId;
     state->promptState = PORT_MISSION_RETRY_PROMPT_HIDDEN;
     state->promptShownAtMs = 0;
 }
@@ -184,11 +187,27 @@ void PortMissionRetryStateOnCaptureSkipped(PortMissionRetryState *state)
     PortMissionRetryStateInit(state);
 }
 
+void PortMissionRetryStateOnCaptureSkippedInVehicle(PortMissionRetryState *state)
+{
+    if (!state || state->loadPending)
+        return;
+    PortMissionRetryStateInit(state);
+    state->skippedInVehicle = true;
+}
+
 void PortMissionRetryStateOnCaptureFailed(PortMissionRetryState *state)
 {
     if (!state || state->loadPending)
         return;
     PortMissionRetryStateInit(state);
+}
+
+void PortMissionRetryStateSetLastMission(PortMissionRetryState *state, uint32_t missionId)
+{
+    if (!state || state->loadPending)
+        return;
+    state->hasLastMission = true;
+    state->lastMissionId = missionId;
 }
 
 void PortMissionRetryStateOnRelaunchLoaded(PortMissionRetryState *state, uint32_t missionId)
@@ -201,7 +220,10 @@ void PortMissionRetryStateOnRelaunchLoaded(PortMissionRetryState *state, uint32_
     state->missionFailedDuringRun = false;
     state->loadPending = false;
     state->replaying = true;
+    state->skippedInVehicle = false;
+    state->hasLastMission = true;
     state->snapshotMissionId = missionId;
+    state->lastMissionId = missionId;
     state->promptState = PORT_MISSION_RETRY_PROMPT_HIDDEN;
     state->promptShownAtMs = 0;
 }
@@ -233,7 +255,10 @@ void PortMissionRetryStateOnFailCommand(PortMissionRetryState *state)
 
 void PortMissionRetryStateOnDeatharrestUnwind(PortMissionRetryState *state)
 {
-    if (!state || !state->hasSnapshot || !state->missionActive || state->missionPassedDuringRun)
+    if (!state || state->loadPending)
+        return;
+    state->skippedInVehicle = false;
+    if (!state->hasSnapshot || !state->missionActive || state->missionPassedDuringRun)
         return;
     state->missionFailedDuringRun = true;
     state->missionActive = false;
@@ -243,7 +268,10 @@ void PortMissionRetryStateOnDeatharrestUnwind(PortMissionRetryState *state)
 
 void PortMissionRetryStateOnMissionCleanup(PortMissionRetryState *state)
 {
-    if (!state || !state->hasSnapshot || state->loadPending)
+    if (!state || state->loadPending)
+        return;
+    state->skippedInVehicle = false;
+    if (!state->hasSnapshot)
         return;
     if (state->missionPassedDuringRun) {
         PortMissionRetryStateInit(state);
@@ -342,7 +370,19 @@ bool PortMissionRetryStateTickPrompt(PortMissionRetryState *state, const PortMis
 
 bool PortMissionRetryStateCanShowPauseEntry(const PortMissionRetryState &state)
 {
-    return state.hasSnapshot && !state.loadPending;
+    return state.hasSnapshot && state.hasLastMission && state.snapshotMissionId == state.lastMissionId &&
+           !state.loadPending;
+}
+
+bool PortMissionRetryStateIsSkippedInVehicle(const PortMissionRetryState &state)
+{
+    return state.skippedInVehicle && !state.hasSnapshot && !state.loadPending;
+}
+
+bool PortMissionRetryStateHeaderMatches(const PortMissionRetryState &state, const PortMissionRetryHeader &header)
+{
+    return state.hasSnapshot && state.hasLastMission && state.snapshotMissionId == state.lastMissionId &&
+           header.missionId == state.snapshotMissionId;
 }
 
 bool PortMissionRetryStateIsPromptVisible(const PortMissionRetryState &state)
@@ -450,6 +490,22 @@ bool PortMissionRetryAvailable()
     return PortMissionRetryStateCanShowPauseEntry(GlobalState());
 }
 
+bool PortMissionRetryIsSkippedInVehicle()
+{
+    return PortMissionRetryStateIsSkippedInVehicle(GlobalState());
+}
+
+bool PortMissionRetryIsMissionActive()
+{
+    const PortMissionRetryState &state = GlobalState();
+    return state.hasSnapshot && state.missionActive && !state.loadPending;
+}
+
+bool PortMissionRetryHeaderMatchesExpected(const PortMissionRetryHeader &header)
+{
+    return PortMissionRetryStateHeaderMatches(GlobalState(), header);
+}
+
 bool PortMissionRetryIsLoadPending()
 {
     return GlobalState().loadPending;
@@ -498,12 +554,25 @@ void PortMissionRetryOnCaptureSkipped()
     PortMissionRetryRemoveFiles();
 }
 
+void PortMissionRetryOnCaptureSkippedInVehicle()
+{
+    if (GlobalState().loadPending)
+        return;
+    PortMissionRetryStateOnCaptureSkippedInVehicle(&GlobalState());
+    PortMissionRetryRemoveFiles();
+}
+
 void PortMissionRetryOnCaptureFailed()
 {
     if (GlobalState().loadPending)
         return;
     PortMissionRetryStateOnCaptureFailed(&GlobalState());
     PortMissionRetryRemoveFiles();
+}
+
+void PortMissionRetryRecordLastMission(uint32_t missionId)
+{
+    PortMissionRetryStateSetLastMission(&GlobalState(), missionId);
 }
 
 void PortMissionRetryMarkJustRelaunched(uint32_t missionId)
@@ -566,7 +635,10 @@ bool PortMissionRetryArmLoadPending(uint32_t expectedSaveBytes)
     PortMissionRetryState &state = GlobalState();
     if (!PortMissionRetryStateCanShowPauseEntry(state))
         return false;
-    if (!PortMissionRetryFileValid(expectedSaveBytes, NULL)) {
+    PortMissionRetryHeader header;
+    memset(&header, 0, sizeof(header));
+    if (!PortMissionRetryFileValid(expectedSaveBytes, &header) ||
+        !PortMissionRetryStateHeaderMatches(state, header)) {
         PortMissionRetryClearSnapshot();
         return false;
     }

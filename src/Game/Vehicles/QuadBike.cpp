@@ -393,6 +393,9 @@ void CQuadBike::PreRender() {
     matrix.SetRotateY(fAngY);
     matrix.Translate(posn);
     matrix.UpdateRW();
+#ifdef PLATFORM_3DS
+    RwFrameUpdateObjects(m_aCarNodes[QUAD_SUSPENSION_LF]);
+#endif
   }
 
   if (m_aCarNodes[QUAD_SUSPENSION_RF]) {
@@ -406,6 +409,9 @@ void CQuadBike::PreRender() {
     matrix.SetRotateY(-fAngY);
     matrix.Translate(posn);
     matrix.UpdateRW();
+#ifdef PLATFORM_3DS
+    RwFrameUpdateObjects(m_aCarNodes[QUAD_SUSPENSION_RF]);
+#endif
   }
 
   if (m_aCarNodes[QUAD_HANDLEBARS]) {
@@ -415,6 +421,9 @@ void CQuadBike::PreRender() {
     matrix.SetRotateZ(QUAD_HBSTEER_ANIM_MULT * RideAnimData.m_fAnimLeanLeft);
     matrix.Translate(posn);
     matrix.UpdateRW();
+#ifdef PLATFORM_3DS
+    RwFrameUpdateObjects(m_aCarNodes[QUAD_HANDLEBARS]);
+#endif
   }
 }
 

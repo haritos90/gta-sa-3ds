@@ -40,7 +40,7 @@ Running a full PC open-world engine on New Nintendo 3DS hardware required some s
 - **Native 3DS renderer and GPU work:** Replaced the PC graphics backend with a native 3DS renderer featuring hardware character skinning, mesh and vehicle batching, hot texture caching in fast GPU memory, and tuned visual effects (bloom, shadows, reflections, particles, and water) for the handheld GPU.
 - **Multi-core CPU support:** Added multi-core offloading across the extra New 3DS CPU cores for world rendering preparation, character skinning, audio mixing and decoding, asset streaming from the SD card, and background cache generation.
 - **Pre-converted textures and runtime caches:** Converted all game textures into a native 3DS format (on-console conversion **TAKES APPROXIMATELY 8.4–14 HOURS ON HARDWARE**, so precomputing with [`texcache-convert`](docs/02-texcache-convert.md) on PC, macOS, or Linux is **strongly recommended**). Additional caches store pre-processed map geometry, collision bounds, and assembled player outfits to speed up loading and streaming.
-- **Frame limiter and display modes:** Changed the frame limiter to `30` FPS and `20` FPS modes, added hardware Stereoscopic 3D support, added an optional high-detail `800×240` 2D top-screen mode, added a `Lighting` choice between the PC colors (default) and the warmer, darker PlayStation 2 ones (`Options → Graphics → Advanced Effects`), and added independent top and bottom screen brightness controls.
+- **Frame limiter and display modes:** Changed the frame limiter to `30` FPS and `20` FPS modes, added hardware Stereoscopic 3D support, added an optional high-detail `800×240` 2D top-screen mode, added a `Lighting` choice between the PC colors (default) and the warmer, darker PlayStation 2 ones (`Options → Graphics → Effects and Shadows`), and added independent top and bottom screen brightness controls.
 - **Dual-screen layout and handheld controls:** Moved the map, HUD layouts, touch shortcuts, aircraft flight instruments (horizon, altimeter, airspeed, landing gear), and menu option descriptions onto the bottom screen, paired with a PlayStation 2-style New 3DS control scheme using the C-Stick, `ZL`, and `ZR`. The `TOUCH STICKS` layout draws two sticks on the bottom screen; the screen is not multitouch, so only one of them registers at a time, next to the Circle Pad or the C-Stick.
 - **Memory and streaming rework:** Rebuilt asset streaming, texture eviction, and memory pools to keep long multi-city sessions stable. The map's textures load at no more than `128` texels a side, which leaves room for more models; people, vehicles, menus, and maps keep their full textures.
 - **Audio and storage reliability:** Built a native 3DS audio backend that prioritizes radio and dialogue over background disk activity, plus power-loss-safe saving for unified `sa.ini` settings and PC-compatible save slots.
@@ -77,7 +77,7 @@ Follow the five guides in order:
    - Let console do the conversion (strongly NOT recommended: console generation **TAKES APPROXIMATELY 8.4–14 HOURS ON HARDWARE**).
 3. [SD card game data layout (`03-game-data.md`)](docs/03-game-data.md) — Copy PC US 1.0 folders and `textures.cache` onto the SD card and review the `sdmc:/3ds/gtasa/` tree and `user/sa.ini`.
 4. [Install and update on New Nintendo 3DS (`04-install-cia.md`)](docs/04-install-cia.md) — Install the `.cia` title via FBI Remote Install QR code or local `.cia`, dump optional `dspfirm.cdc`, and apply in-menu or custom-CIA updates.
-5. [Transfer PC 1.0 save games (`05-save-transfer.md`)](docs/05-save-transfer.md) — Optional copy of unmodified `GTASAsf1.b`–`GTASAsf8.b` saves between PC and `sdmc:/3ds/gtasa/user/`.
+5. [Transfer PC 1.0 save games (`05-save-transfer.md`)](docs/05-save-transfer.md) — Optional copy of unmodified `GTASAsf1.b`–`GTASAsf8.b` saves between PC and `sdmc:/3ds/gtasa/user/` (the 3DS port also supports scrolling `GTASAsf<n>.b` save slots).
 
 ### SD card layout summary
 
@@ -97,7 +97,7 @@ sdmc:/
 │       ├── texcache/
 │       │   └── textures.cache         # Precomputed (recommended) or console-generated ETC1 cache (~699 MiB)
 │       ├── cache/                     # Created at runtime: collision.cache, geometry.cache, player/<hash>.cache, player/used.order
-│       └── user/                      # Created at runtime: sa.ini, saves (GTASAsf1.b–GTASAsf8.b), User Tracks/, Gallery/, optional cacert.pem
+│       └── user/                      # Created at runtime: sa.ini, saves (GTASAsf<n>.b; PC transfers use GTASAsf1.b–GTASAsf8.b), User Tracks/, Gallery/, optional cacert.pem
 └── cias/
     └── gtasa-3ds-<version>.cia        # Optional staging folder for manual FBI installation
 ```

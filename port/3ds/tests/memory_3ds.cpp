@@ -1064,6 +1064,21 @@ void TestPinnedProgressAndSoftCeiling()
     CHECK(PortMemoryHeapSoftCeiling() == 42u * MIB);
     fakeHeapSize = 49u * MIB + 256u * KIB;
     CHECK(PortMemoryHeapSoftCeiling() == 40u * MIB);
+    // Mid-range grants must interpolate without 32-bit multiplication overflow on ARM11.
+    fakeHeapSize = 38u * MIB + 512u * KIB;
+    const size_t ceiling38_5 = PortMemoryHeapSoftCeiling();
+    CHECK(ceiling38_5 == 33659290u);
+    fakeHeapSize = 40u * MIB;
+    const size_t ceiling40 = PortMemoryHeapSoftCeiling();
+    CHECK(ceiling40 == 34760295u);
+    fakeHeapSize = 44u * MIB;
+    const size_t ceiling44 = PortMemoryHeapSoftCeiling();
+    CHECK(ceiling44 == 37696308u);
+    fakeHeapSize = 47u * MIB;
+    const size_t ceiling47 = PortMemoryHeapSoftCeiling();
+    CHECK(ceiling47 == 39898317u);
+    CHECK(31u * MIB + 768u * KIB < ceiling38_5 && ceiling38_5 < ceiling40 && ceiling40 < ceiling44 &&
+          ceiling44 < ceiling47 && ceiling47 < 42u * MIB);
     fakeHeapSize = 38u * MIB;
     CHECK(PortMemoryHeapSoftCeiling() == 31u * MIB + 768u * KIB);
     fakeHeapSize = 56u * MIB;

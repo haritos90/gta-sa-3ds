@@ -4831,6 +4831,9 @@ bool CCam::Using3rdPersonMouseCam() {
 // inlines, and InitialiseScriptableComponents (16830); it comes out in the
 // third pass as at 51a450. PC has no m_sphereMapRadius to clear
 CCamera::CCamera() {
+#ifdef PLATFORM_3DS
+  m_nPortFadeCallCount = 0;
+#endif
   m_CurShakeCam = 1;
   m_bMusicFadedOut = false;
   m_pMat = &m_cameraMatrix;
@@ -5143,6 +5146,9 @@ void CCamera::Enable1rstPersonWeaponsCamera() {
 }
 
 void CCamera::Fade(float FadeOutTime, Int16 OutOrIn) {
+#ifdef PLATFORM_3DS
+  m_nPortFadeCallCount++;
+#endif
   m_bFading = true;
   m_iFadingDirection = OutOrIn;
   m_fTimeToFadeOut = FadeOutTime;

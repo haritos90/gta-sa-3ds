@@ -351,7 +351,7 @@ public:
   void RemoveLodChild() { numLodChildren--; }
   int32 GetNumLodChildren() { return numLodChildren; }
   void AddLodChildRendered() {
-    if (numLodChildrenRendered < 127)
+    if (numLodChildrenRendered >= 0 && numLodChildrenRendered < 127)
       numLodChildrenRendered++;
   }
   void ResetLodRenderedCounter() { numLodChildrenRendered = 0; }

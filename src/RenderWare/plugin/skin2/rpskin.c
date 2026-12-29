@@ -491,9 +491,9 @@ static RwStream *SkinGeometryReadPS2(RwStream *stream, RwInt32 binaryLength,
   RpSkin *skin;
 
   if (!RwStreamFindChunk(stream, rwID_STRUCT, &size, &version) ||
+      size < 2 * sizeof(RwUInt32) ||
       !RwStreamReadInt32(stream, (RwInt32 *)&platform, sizeof(platform)) ||
-      !RwStreamReadInt32(stream, (RwInt32 *)&skinInfo, sizeof(skinInfo)) ||
-      size < 2 * sizeof(RwUInt32))
+      !RwStreamReadInt32(stream, (RwInt32 *)&skinInfo, sizeof(skinInfo)))
     return NULL;
 
   if (platform != rwPLATFORM_SKY2 ||

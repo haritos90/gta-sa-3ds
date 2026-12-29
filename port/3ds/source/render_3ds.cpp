@@ -3767,8 +3767,15 @@ void UseProgram(RenderContext &c, ShaderProgram program)
     } else {
         ApplyScissor(c, false);
     }
-    if (program == c.activeProgram)
+    if (program == c.activeProgram) {
+        if (program != PROGRAM_IM2D && c.projectionProgram != PROGRAM_WORLD) {
+            SetMatrixUniform(c, projectionUniform, &c.view.projection[0], 4);
+            c.projectionProgram = PROGRAM_WORLD;
+            if (c.main)
+                PortCountersUniforms(4);
+        }
         return;
+    }
     if (c.main)
         FarBreak(FAR_BREAK_PROGRAM);
     // Switch direct Im2D back to World within the shared DVLP without leaving direct mode.

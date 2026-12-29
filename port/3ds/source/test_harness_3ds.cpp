@@ -5893,12 +5893,12 @@ void TestInputProbe(CPlayerPed *ped, const Port3dsScriptStep &step)
         const bool save1Exists = TestSaveFileHash(0, &save1Bytes, &save1Hash);
         const CVector pos = ped ? ped->GetPosition() : CVector(0.0f, 0.0f, 0.0f);
         snprintf(detail, sizeof(detail),
-                 "%s available=%d promptVisible=%d fileValid=%d missionId=%u saveBytes=%u onMission=%d "
-                 "clock=%02d:%02d menu=%d reloads=%u save1Exists=%d save1Bytes=%lu save1Hash=0x%08lx "
+                 "%s available=%d skippedInVehicle=%d promptVisible=%d fileValid=%d missionId=%u saveBytes=%u "
+                 "onMission=%d clock=%02d:%02d menu=%d reloads=%u save1Exists=%d save1Bytes=%lu save1Hash=0x%08lx "
                  "pos=%.1f,%.1f,%.1f",
-                 label, PortMissionRetryAvailable() ? 1 : 0, PortMissionRetryIsPromptVisible() ? 1 : 0,
-                 fileValid ? 1 : 0, (unsigned int)hdr.missionId, (unsigned int)hdr.saveBytes,
-                 CTheScripts::IsPlayerOnAMission() ? 1 : 0, (int)CClock::GetGameClockHours(),
+                 label, PortMissionRetryAvailable() ? 1 : 0, PortMissionRetryIsSkippedInVehicle() ? 1 : 0,
+                 PortMissionRetryIsPromptVisible() ? 1 : 0, fileValid ? 1 : 0, (unsigned int)hdr.missionId,
+                 (unsigned int)hdr.saveBytes, CTheScripts::IsPlayerOnAMission() ? 1 : 0, (int)CClock::GetGameClockHours(),
                  (int)CClock::GetGameClockMinutes(), FrontEndMenuManager.m_bMenuActive ? 1 : 0,
                  (unsigned int)PortMissionRetryCompletedLoads(), save1Exists ? 1 : 0, (unsigned long)save1Bytes,
                  (unsigned long)save1Hash, (double)pos.x, (double)pos.y, (double)pos.z);

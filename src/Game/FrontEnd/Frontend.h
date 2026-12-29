@@ -361,7 +361,7 @@ float LodSliderPosition(float lod);         // #5729: Frontend.cpp
 #define MAP_CENTRE_Y 224.0f       // real name unknown
 #ifdef PLATFORM_3DS
 // Keep minimum map scale wide enough to span the full-screen 3DS map window.
-#define MAP_MIN_SCALE 320.0f
+#define MAP_MIN_SCALE 369.0f
 #else
 #define MAP_MIN_SCALE 300.0f      // real name unknown
 #endif

@@ -252,7 +252,15 @@ void CGenericGameStorage::DoGameSpecificStuffAfterSucessLoad() {
   JustLoadedDontFadeInYet = true;
   StillToFadeOut = true;
   TheCamera.Fade(0.0f, CCamera::FADE_OUT);
+#ifdef PLATFORM_3DS
+  extern bool g_bPortLoadScriptCalledFade;
+  const uint32 fadeCallsBefore = TheCamera.PortGetFadeCallCount();
   CTheScripts::Process();
+  g_bPortLoadScriptCalledFade =
+      (TheCamera.PortGetFadeCallCount() != fadeCallsBefore);
+#else
+  CTheScripts::Process();
+#endif
   CTagManager::UpdateNumTagged();
   CClothes::RebuildPlayer(CWorld::Players[0].pPed, false);
   CPopCycle::Update();

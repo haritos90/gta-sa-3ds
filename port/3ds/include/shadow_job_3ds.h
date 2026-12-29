@@ -142,9 +142,10 @@ struct PortShadowGroup {
     void *texturePtr;
     int32_t firstShadow;
     int32_t numShadows;
-    // Matches the main-thread OnWater fallback coordinate carried by the group's last shadow.
+    // First and last stored shadow indices matched against the main-thread loop.
+    uint8_t firstStoredIndex;
     uint8_t lastStoredIndex;
-    uint8_t pad2[3];
+    uint8_t pad2[2];
 };
 
 const int PORT_SHADOW_MAX_GROUPS = 48;

@@ -297,6 +297,10 @@ static void PortInvalidateLodTransitionSectors(CEntity *pLod,
                                                int32 oldChildren) {
   if (!pLod || (oldChildren != 0 && oldChildren != 1))
     return;
+  if (oldChildren == 1) {
+    CRenderer::PortInvalidateVisCaches();
+    return;
+  }
   CRect rect = pLod->GetBoundRect();
   if (rect.left < -WORLD_HALF_SIZE)
     rect.left = -WORLD_HALF_SIZE;

@@ -311,14 +311,16 @@ Int8 CRunningScript::ProcessCommands1000To1099(Int32 CurrCommand) {
             CTheScripts::NumberOfExclusiveMissionScripts == 0) {
           if (!PortMissionRetryConsumeReplayLaunch((uint32_t)missionId)) {
             CPlayerPed *pRetryPed = FindPlayerPed();
-            const bool eligible =
+            const bool baseEligible =
                 !CTheScripts::bAlreadyRunningAMissionScript &&
                 !CGameLogic::IsCoopGameGoingOn() && missionId >= 0 &&
                 missionId < NUM_MULTI_SCRIPTS && SeekPosition > 0 &&
                 !bIsThisAStreamedScript && ScriptBrainType == -1 &&
                 pPreCommandPC >= CTheScripts::ScriptSpace &&
                 pPreCommandPC < CTheScripts::ScriptSpace + SIZE_MAIN_SCRIPT &&
-                pRetryPed != nullptr && !pRetryPed->m_nPedFlags.bInVehicle;
+                pRetryPed != nullptr;
+            const bool eligible =
+                baseEligible && !pRetryPed->m_nPedFlags.bInVehicle;
             if (eligible) {
               PortMissionRetryMeta meta;
               memset(&meta, 0, sizeof(meta));
@@ -356,14 +358,23 @@ Int8 CRunningScript::ProcessCommands1000To1099(Int32 CurrCommand) {
 
               if (saved)
                 PortMissionRetryOnCaptureSuccess((uint32_t)missionId);
-              else
+              else {
                 PortMissionRetryOnCaptureFailed();
+                PortMissionRetryRecordLastMission((uint32_t)missionId);
+              }
+            } else if (baseEligible && pRetryPed->m_nPedFlags.bInVehicle) {
+              PortMissionRetryOnCaptureSkippedInVehicle();
+              PortMissionRetryRecordLastMission((uint32_t)missionId);
             } else {
               PortMissionRetryOnCaptureSkipped();
+              if (missionId >= 0 && missionId < NUM_MULTI_SCRIPTS)
+                PortMissionRetryRecordLastMission((uint32_t)missionId);
             }
           }
         } else {
           PortMissionRetryOnCaptureSkipped();
+          if (missionId >= 0 && missionId < NUM_MULTI_SCRIPTS)
+            PortMissionRetryRecordLastMission((uint32_t)missionId);
         }
       }
     }

@@ -1,4 +1,7 @@
 #include "gangwars.h"
+#ifdef PLATFORM_3DS
+#include "mission_retry_3ds.h"
+#endif
 #include "../Animation/CutsceneMgr.h"
 #include "../Audio/PC/GlobalSpeechContexts.h"
 #include "../Core/Camera.h"
@@ -145,6 +148,11 @@ void CGangWars::StartOffensiveGangWar() {
 
       TimeStarted = CTimer::GetTimeInMilliseconds();
       State = GW_CLEARINGSTREETS;
+#ifdef PLATFORM_3DS
+      if (!bTrainingMission && !PortMissionRetryIsMissionActive() &&
+          !PortMissionRetryIsReplaying())
+        PortMissionRetryClearSnapshot();
+#endif
       ClearTheStreets();
 
       WarFerocity = MIN(GANGWAR_MAX_STRENGTH_FEROCITY,
@@ -426,6 +434,11 @@ void CGangWars::Update() {
       {
         FightTimer += GANGWAR_DEFEND_EXTRA_FIGHT_TIME;
         State2 = GW2_FIGHT;
+#ifdef PLATFORM_3DS
+        if (!bTrainingMission && !PortMissionRetryIsMissionActive() &&
+            !PortMissionRetryIsReplaying())
+          PortMissionRetryClearSnapshot();
+#endif
       }
     } else {
       FightTimer -= CTimer::GetTimeElapsedInMilliseconds();

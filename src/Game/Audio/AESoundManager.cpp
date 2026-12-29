@@ -896,7 +896,8 @@ void CAESoundManager::Service() {
         if (ContenderSoundVolume <= AE_VOLUME_SILENT &&
             !ContenderPlayPhysically)
           continue;
-        if (lastUsed == maxSlot && ContenderSoundVolume < prioVol[lastUsed] &&
+        if (lastUsed == maxSlot && lastUsed >= FirstFreeSlot &&
+            ContenderSoundVolume < prioVol[lastUsed] &&
             ContenderPlayPhysically <= prioPhys[lastUsed]) {
           continue;
         }

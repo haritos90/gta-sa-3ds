@@ -248,13 +248,25 @@ uint32_t ComputeTextureDataBytes(uint16_t width, uint16_t height, PortBannerText
     return static_cast<uint32_t>(width) * height * info.bppBytes;
 }
 
-void SwizzlePica200(uint16_t width, uint16_t height, const uint8_t *rgba, PortBannerTextureFormat fmt,
+bool SwizzlePica200(uint16_t width, uint16_t height, const uint8_t *rgba, PortBannerTextureFormat fmt,
                     std::vector<uint8_t> &out)
 {
     const uint32_t tilesX = width / 8u;
     const uint32_t tilesY = height / 8u;
     if (fmt == PORT_BANNER_TEX_ETC1) {
-        rg_etc1::pack_etc1_block_init();
+        struct Etc1TableGuard {
+            bool held;
+            Etc1TableGuard() : held(rg_etc1::pack_etc1_block_acquire()) {}
+            ~Etc1TableGuard()
+            {
+                if (held)
+                    rg_etc1::pack_etc1_block_release();
+            }
+        } guard;
+        if (!guard.held) {
+            out.clear();
+            return false;
+        }
         rg_etc1::etc1_pack_params params;
         params.clear();
         params.m_quality = rg_etc1::cMediumQuality;
@@ -288,7 +300,7 @@ void SwizzlePica200(uint16_t width, uint16_t height, const uint8_t *rgba, PortBa
                 }
             }
         }
-        return;
+        return true;
     }
 
     TextureFormatInfo info = {};
@@ -346,6 +358,7 @@ void SwizzlePica200(uint16_t width, uint16_t height, const uint8_t *rgba, PortBa
             }
         }
     }
+    return true;
 }
 
 class CgfxWriter {
@@ -1041,12 +1054,14 @@ bool EmitSkeleton(CgfxWriter &w, uint32_t label, PortBannerResult *outError)
     return true;
 }
 
-void EmitTxob(CgfxWriter &w, uint32_t label, const char *name, const PortBannerTexture &tex)
+bool EmitTxob(CgfxWriter &w, uint32_t label, const char *name, const PortBannerTexture &tex)
 {
     TextureFormatInfo info = {};
     GetTextureFormatInfo(tex.format, info);
     std::vector<uint8_t> swizzled;
-    SwizzlePica200(tex.width, tex.height, tex.rgba, tex.format, swizzled);
+    if (!SwizzlePica200(tex.width, tex.height, tex.rgba, tex.format, swizzled)) {
+        return false;
+    }
     const uint32_t swizzledBytes = static_cast<uint32_t>(swizzled.size());
     const uint32_t blobId = w.AddImagBlob(128u, std::move(swizzled));
 
@@ -1075,6 +1090,7 @@ void EmitTxob(CgfxWriter &w, uint32_t label, const char *name, const PortBannerT
     w.EmitU32(info.bppBits);
     w.EmitU32(0u);
     w.EmitU32(0u);
+    return true;
 }
 
 uint32_t Hash3Bytes(const uint8_t *p)
@@ -1571,7 +1587,9 @@ bool PortBannerBuildCgfx(const PortBannerScene &scene, std::vector<uint8_t> &out
         return false;
     }
     for (uint32_t i = 0; i < scene.textureCount; ++i) {
-        EmitTxob(w, txobLabels[i], texNamePtrs[i], scene.textures[i]);
+        if (!EmitTxob(w, txobLabels[i], texNamePtrs[i], scene.textures[i])) {
+            return SetResult(outError, PORT_BANNER_CGFX_ERR_INVALID_ARG);
+        }
     }
 
     return w.Finalize(outCgfx, outError);

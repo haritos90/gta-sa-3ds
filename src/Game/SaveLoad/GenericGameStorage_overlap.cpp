@@ -69,6 +69,7 @@ static_assert(PORT_MISSION_RETRY_SAVE_BYTES == SAVE_FILE_SIZE,
 static bool s_SaveFileForWriting = false;
 static uint32_t *s_pRetryWriteCrc = nullptr;
 static UInt32 s_FileBaseOffset = 0;
+bool g_bPortLoadScriptCalledFade = false;
 static const int SAVE_READ_ATTEMPTS = 4;
 static const unsigned SAVE_READ_RETRY_US = 25000;
 
@@ -595,6 +596,11 @@ bool CGenericGameStorage::GenericSave(int SlotNum) {
   if (!FinishSaveFile(bCloseSuccess, ms_ValidSaveName))
     return false;
 
+#ifdef PLATFORM_3DS
+  // Discard any prior mission retry checkpoint once the player saves manually.
+  PortMissionRetryClearSnapshot();
+#endif
+
   CPad::FixPadsAfterSave();
   return true;
 }
@@ -619,6 +625,11 @@ bool CGenericGameStorage::GenericLoad(bool &bWrongVersion) {
 #ifdef PLATFORM_3DS
   if (isMissionRetry) {
     if (!OpenMissionRetryForReading(&retryHeader)) {
+      PortMissionRetryClearSnapshot();
+      return false;
+    }
+    if (!PortMissionRetryHeaderMatchesExpected(retryHeader)) {
+      CloseFile();
       PortMissionRetryClearSnapshot();
       return false;
     }
@@ -795,6 +806,9 @@ bool CGenericGameStorage::GenericLoad(bool &bWrongVersion) {
     PortMissionRetryMarkJustRelaunched(retryHeader.missionId);
 #endif
 
+#ifdef PLATFORM_3DS
+  g_bPortLoadScriptCalledFade = false;
+#endif
   DoGameSpecificStuffAfterSucessLoad();
 
 #ifdef PLATFORM_3DS
@@ -803,7 +817,7 @@ bool CGenericGameStorage::GenericLoad(bool &bWrongVersion) {
     JustLoadedDontFadeInYet = false;
     StillToFadeOut = false;
     if ((retryHeader.flags & PORT_MISSION_RETRY_FLAG_WAS_FADED_OUT) == 0 &&
-        !CTheScripts::bScriptHasFadedOut && !TheCamera.GetFading()) {
+        !CTheScripts::bScriptHasFadedOut && !g_bPortLoadScriptCalledFade) {
       TheCamera.Fade(0.0f, CCamera::FADE_IN);
     }
     PortBottomUiFollowPlayer();

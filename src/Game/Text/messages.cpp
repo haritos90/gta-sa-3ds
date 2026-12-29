@@ -594,39 +594,56 @@ static void InsertPlayerControlKeysInStringSlow(char *pString,
   NewCharLoop = 0;
   CharLoop = 0;
   while (CharLoop < StringLength) {
-    if (pString[CharLoop] == '~' && pString[CharLoop + 1] == 'k' &&
-        pString[CharLoop + 2] == '~') {
-      CharLoop += 4;
-      Found = false;
+    if (CharLoop + 2 < StringLength && pString[CharLoop] == '~' &&
+        pString[CharLoop + 1] == 'k' && pString[CharLoop + 2] == '~') {
+      CharLoop += 3;
+      if (CharLoop >= StringLength)
+        break;
+      if (pString[CharLoop] == '~') {
+        CharLoop++;
+        if (CharLoop >= StringLength)
+          break;
+        Found = false;
 
-      for (Action = 0; Action < NUM_OF_CONTROLLER_ACTIONS && !Found; Action++) {
-        pCurrChar = ControlsManager.m_arrControllerActionName[Action];
-        NameLength = 0;
-        while (*pCurrChar != 0) {
-          NameLength++;
-          pCurrChar++;
-        }
+        for (Action = 0; Action < NUM_OF_CONTROLLER_ACTIONS && !Found; Action++) {
+          pCurrChar = ControlsManager.m_arrControllerActionName[Action];
+          NameLength = 0;
+          while (*pCurrChar != 0) {
+            NameLength++;
+            pCurrChar++;
+          }
 
-        if (NameLength > 0 &&
-            CMessages::GxtStringCompare(
-                &pString[CharLoop],
-                ControlsManager.m_arrControllerActionName[Action],
-                NameLength) &&
-            pString[CharLoop + NameLength] == '~') {
-          Found = true;
-          ControlsManager.GetGxtStringOfCommandKeys(Action, KeyString,
-                                                    MAX_MESSAGE_LENGTH);
-          CharLoop += NameLength + 1;
-          KeyLength = CMessages::GetGxtStringLength(KeyString);
+          if (NameLength > 0 && CharLoop + NameLength < StringLength &&
+              CMessages::GxtStringCompare(
+                  &pString[CharLoop],
+                  ControlsManager.m_arrControllerActionName[Action],
+                  NameLength) &&
+              pString[CharLoop + NameLength] == '~') {
+            Found = true;
+            ControlsManager.GetGxtStringOfCommandKeys(Action, KeyString,
+                                                      MAX_MESSAGE_LENGTH);
+            CharLoop += NameLength + 1;
+            KeyLength = CMessages::GetGxtStringLength(KeyString);
 
-          for (KeyLoop = 0; KeyLoop < KeyLength; KeyLoop++) {
-            TotalString[NewCharLoop++] = KeyString[KeyLoop];
-            KeyString[KeyLoop] = 0;
+            for (KeyLoop = 0; KeyLoop < KeyLength; KeyLoop++) {
+              if (NewCharLoop < MAX_MESSAGE_LENGTH - 1)
+                TotalString[NewCharLoop++] = KeyString[KeyLoop];
+              KeyString[KeyLoop] = 0;
+            }
           }
         }
+        if (!Found) {
+          // Drop unrecognized action tokens cleanly without leaving trailing tildes.
+          while (CharLoop < StringLength && pString[CharLoop] != '~')
+            CharLoop++;
+          if (CharLoop < StringLength && pString[CharLoop] == '~')
+            CharLoop++;
+        }
       }
-    } else {
+    } else if (NewCharLoop < MAX_MESSAGE_LENGTH - 1) {
       TotalString[NewCharLoop++] = pString[CharLoop++];
+    } else {
+      break;
     }
   }
 

@@ -234,10 +234,6 @@ void TestFailedInstallNamesTheReasonAndTheNextStep()
     CHECK(packageRequests == requests + 1);
 
     // The saved package is used by a new attempt, which can fail for another reason.
-    installResult = 0xD8E08027u;
-    status = RunInstallToItsEnd();
-    CHECK(status.state == PORT_UPDATE_STAGED_CIA);
-    CHECK(strcmp(status.detail, "Install failed: higher version installed") == 0);
     installResult = 0xD8A08004u;
     freeBytes = MEGABYTE + (u32)strlen(PAYLOAD) - 1;
     status = RunInstallToItsEnd();
@@ -251,6 +247,17 @@ void TestFailedInstallNamesTheReasonAndTheNextStep()
     freeBytes = 0;
     CHECK(StagedFileHolds(PAYLOAD));
     CHECK(packageRequests == requests + 1);
+
+    // Lower-version rejection unlinks the rejected package and moves to error state.
+    installReason = "package not written";
+    installResult = 0xD8E08027u;
+    status = RunInstallToItsEnd();
+    CHECK(status.state == PORT_UPDATE_ERROR);
+    CHECK(strcmp(status.detail, "Install failed: higher version installed") == 0);
+    CHECK(strcmp(status.nextStep, "Remove the newer title or wait for a release newer than v99.0.0.") == 0);
+    CHECK(access(STAGED_PATH, F_OK) != 0);
+    CHECK(packageRequests == requests + 1);
+    installResult = 0;
 }
 
 void TestSavedPackageIsInstalledAfterARestart()

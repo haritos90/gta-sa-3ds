@@ -307,6 +307,7 @@ Bool8 CAEStaticChannel::SetAudioData(void *buffer, UInt32 numBytes,
       if (m_channelID < MAX_STATIC_CACHE_CHANNELS)
         ClearStaticTag(sActiveStaticTags[m_channelID]);
 #endif
+      DecrementSoundChannelsUsed();
       return false;
     }
 

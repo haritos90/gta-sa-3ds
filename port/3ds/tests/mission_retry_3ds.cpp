@@ -245,6 +245,15 @@ void CheckAtomicFileRoundTripAndCorruption()
     }
     CHECK(!PortMissionRetryFileValid((uint32_t)payload.size(), NULL));
 
+    // Mismatched missionId inside retry.bin is rejected and deleted when arming load.
+    CHECK(WriteSnapshotFile(retryPath, SampleMeta(77u), payload, true));
+    PortMissionRetryOnCaptureSuccess(21u);
+    CHECK(PortMissionRetryAvailable());
+    CHECK(!PortMissionRetryArmLoadPending((uint32_t)payload.size()));
+    CHECK(!PortMissionRetryAvailable());
+    CHECK(!PortMissionRetryIsLoadPending());
+    CHECK(access(retryPath, F_OK) != 0);
+
     // Valid file arms load pending cleanly; callbacks while loadPending preserve state and retry.bin.
     CHECK(WriteSnapshotFile(retryPath, meta, payload, true));
     PortMissionRetryOnCaptureSuccess(21u);
@@ -252,15 +261,25 @@ void CheckAtomicFileRoundTripAndCorruption()
     CHECK(PortMissionRetryIsLoadPending());
     PortMissionRetryOnCaptureSuccess(99u);
     PortMissionRetryOnCaptureSkipped();
+    PortMissionRetryOnCaptureSkippedInVehicle();
     PortMissionRetryOnCaptureFailed();
     PortMissionRetryOnMissionPassed();
     PortMissionRetryOnMissionCleanup();
     CHECK(PortMissionRetryIsLoadPending());
+    CHECK(!PortMissionRetryIsSkippedInVehicle());
     CHECK(access(retryPath, F_OK) == 0);
     CHECK(PortMissionRetryFileValid((uint32_t)payload.size(), &loaded));
     CHECK(loaded.missionId == 21u);
     CHECK(PortMissionRetryConsumeLoadPending());
     CHECK(!PortMissionRetryIsLoadPending());
+
+    // In-vehicle skip removes any stale retry.bin and flags skippedInVehicle until cleared.
+    PortMissionRetryOnCaptureSkippedInVehicle();
+    CHECK(!PortMissionRetryAvailable());
+    CHECK(PortMissionRetryIsSkippedInVehicle());
+    CHECK(access(retryPath, F_OK) != 0);
+    PortMissionRetryOnMissionCleanup();
+    CHECK(!PortMissionRetryIsSkippedInVehicle());
 
     PortMissionRetryOnMissionPassed();
     CHECK(!PortMissionRetryAvailable());
@@ -408,17 +427,54 @@ void CheckStateMachineLifecycle()
     PortMissionRetryStateOnCaptureSuccess(&s, 13u);
     PortMissionRetryStateOnCaptureSkipped(&s);
     CHECK(!PortMissionRetryStateCanShowPauseEntry(s));
+    CHECK(!PortMissionRetryStateIsSkippedInVehicle(s));
+
+    // 7a. In-vehicle skip clears snapshot, sets skippedInVehicle, and clears on cleanup/death/pass/capture.
+    PortMissionRetryStateOnCaptureSuccess(&s, 13u);
+    PortMissionRetryStateOnCaptureSkippedInVehicle(&s);
+    CHECK(!PortMissionRetryStateCanShowPauseEntry(s));
+    CHECK(PortMissionRetryStateIsSkippedInVehicle(s));
+    CHECK(!PortMissionRetryStateRequestLoad(&s));
+    PortMissionRetryStateOnMissionCleanup(&s);
+    CHECK(!PortMissionRetryStateIsSkippedInVehicle(s));
+
+    PortMissionRetryStateOnCaptureSkippedInVehicle(&s);
+    CHECK(PortMissionRetryStateIsSkippedInVehicle(s));
+    PortMissionRetryStateOnDeatharrestUnwind(&s);
+    CHECK(!PortMissionRetryStateIsSkippedInVehicle(s));
+
+    PortMissionRetryStateOnCaptureSkippedInVehicle(&s);
+    CHECK(PortMissionRetryStateIsSkippedInVehicle(s));
+    PortMissionRetryStateOnMissionPassed(&s);
+    CHECK(!PortMissionRetryStateIsSkippedInVehicle(s));
+
+    PortMissionRetryStateOnCaptureSkippedInVehicle(&s);
+    CHECK(PortMissionRetryStateIsSkippedInVehicle(s));
+    PortMissionRetryStateOnCaptureSuccess(&s, 16u);
+    CHECK(PortMissionRetryStateCanShowPauseEntry(s));
+    CHECK(!PortMissionRetryStateIsSkippedInVehicle(s));
+    PortMissionRetryHeader matchHdr;
+    PortMissionRetryFillHeader(&matchHdr, SampleMeta(16u), PORT_MISSION_RETRY_SAVE_BYTES, 0x12345678u);
+    PortMissionRetryHeader staleHdr;
+    PortMissionRetryFillHeader(&staleHdr, SampleMeta(5u), PORT_MISSION_RETRY_SAVE_BYTES, 0x12345678u);
+    CHECK(PortMissionRetryStateHeaderMatches(s, matchHdr));
+    CHECK(!PortMissionRetryStateHeaderMatches(s, staleHdr));
+    PortMissionRetryStateSetLastMission(&s, 42u);
+    CHECK(!PortMissionRetryStateCanShowPauseEntry(s));
+    CHECK(!PortMissionRetryStateHeaderMatches(s, matchHdr));
 
     // 7b. loadPending blocks capture, skip, fail, pass, and cleanup mutations.
     PortMissionRetryStateOnCaptureSuccess(&s, 14u);
     CHECK(PortMissionRetryStateRequestLoad(&s));
     PortMissionRetryStateOnCaptureSuccess(&s, 99u);
     PortMissionRetryStateOnCaptureSkipped(&s);
+    PortMissionRetryStateOnCaptureSkippedInVehicle(&s);
     PortMissionRetryStateOnCaptureFailed(&s);
     PortMissionRetryStateOnMissionPassed(&s);
     PortMissionRetryStateOnMissionCleanup(&s);
     CHECK(s.loadPending);
     CHECK(s.hasSnapshot);
+    CHECK(!s.skippedInVehicle);
     CHECK(s.snapshotMissionId == 14u);
     CHECK(PortMissionRetryStateConsumeLoadPending(&s));
 

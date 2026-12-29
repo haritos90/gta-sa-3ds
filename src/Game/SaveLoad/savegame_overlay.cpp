@@ -1947,8 +1947,9 @@ void CTheScripts::Load() {
   CGenericGameStorage::LoadDataFromWorkBuffer(&LastMissionPassedTime,
                                               sizeof(LastMissionPassedTime));
   // $ONMISSION's offset: a global, so inside the globals just loaded
-  if (OnAMissionFlag >
-      (UInt32)NumberOfBytesForGlobalVariables - sizeof(Int32)) {
+  if ((UInt32)NumberOfBytesForGlobalVariables < sizeof(Int32) ||
+      OnAMissionFlag >
+          (UInt32)NumberOfBytesForGlobalVariables - sizeof(Int32)) {
     OnAMissionFlag = 0;
     CGenericGameStorage::SetStorageFailed(true);
     return;

@@ -577,12 +577,24 @@ void Core3Only()
     PortThreadReap(NULL);
     CHECK(ending[0].freed == 1);
 
-    // Core 3 granted and verified running on core 3.
+    // Detached Core 3 threads are rejected so verify slots are never stranded.
     Reset();
     ResetEnding();
-    Thread thread = PortThreadCreateCore3Only(PORT_THREAD_WORKER2, Entry, NULL, 0x4000, 0x30, false, &watermark);
-    CHECK(thread == &ending[0]);
-    CHECK(createCalls == 1 && createCores[0] == 3 && createPriorities[0] == 0x30 && entries == 1);
+    new3ds = true;
+    CHECK(PortThreadCreateCore3Only(PORT_THREAD_WORKER2, Entry, NULL, 0x4000, 0x30, true, &watermark) == NULL);
+    CHECK(createCalls == 0);
+    CHECK(PortThreadCore(PORT_THREAD_WORKER2) == -1);
+    CHECK(strcmp(lastEvent, "thread: worker2 not started, detached unsupported") == 0);
+
+    // Core 3 granted and verified running on core 3; completed slots remain reusable.
+    Reset();
+    ResetEnding();
+    Thread thread = NULL;
+    for (int i = 0; i < 10; i++) {
+        thread = PortThreadCreateCore3Only(PORT_THREAD_WORKER2, Entry, NULL, 0x4000, 0x30, false, &watermark);
+        CHECK(thread == &ending[0]);
+    }
+    CHECK(createCalls == 10 && createCores[0] == 3 && createPriorities[0] == 0x30 && entries == 10);
     CHECK(PortThreadCore(PORT_THREAD_WORKER2) == 3);
     CHECK(strcmp(lastEvent, "thread: worker2 on core 3 priority 0x30") == 0);
     CHECK(strcmp(screenText, "cores: mix 2 cd 1 ogg - sk 2 w2 3") == 0);

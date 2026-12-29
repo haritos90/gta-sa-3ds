@@ -1864,8 +1864,8 @@ size_t PortMemoryHeapSoftCeiling()
     } else {
         size_t span = heapSize - HEAP_COMPACT_GRANT_THRESHOLD;
         reserve = GTASA_3DS_HEAP_SOFT_RESERVE_COMPACT +
-                  (span * (GTASA_3DS_HEAP_SOFT_RESERVE - GTASA_3DS_HEAP_SOFT_RESERVE_COMPACT)) /
-                      (HEAP_FULL_GRANT_THRESHOLD - HEAP_COMPACT_GRANT_THRESHOLD);
+                  (size_t)(((uint64_t)span * (GTASA_3DS_HEAP_SOFT_RESERVE - GTASA_3DS_HEAP_SOFT_RESERVE_COMPACT)) /
+                           (HEAP_FULL_GRANT_THRESHOLD - HEAP_COMPACT_GRANT_THRESHOLD));
     }
     size_t ceiling = effectiveCeiling > reserve ? effectiveCeiling - reserve : 0;
     if (ceiling > GTASA_3DS_HEAP_SOFT_CEILING_MAX)

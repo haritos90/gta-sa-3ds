@@ -171,6 +171,10 @@ public:
   // far clip, so CCoronas::DoSunAndMoon scales its size by this to keep the
   // PS2's size on screen
   static float m_fPS2FarClipRatio;
+#ifdef PLATFORM_3DS
+  // Uncapped far clip saved before PS2 city boxes apply.
+  static float m_fPortPs2FarClipPreBox;
+#endif
   static Int32 m_NumBoxes;
   static Int32 m_FogReduction;
   static Int32 m_ExtraColour;
@@ -305,23 +309,27 @@ public:
     return m_CurrentColours.m_nPoleShadowStrength;
   }
 #ifdef PLATFORM_3DS
-  // Scale far clip and fog start by runtime draw distance, slider world scale,
-  // and stereo mode.
+  // Scale uncapped far clip before capping at PS2 city boxes.
   static float GetFarClip() {
-    return m_CurrentColours.m_fFarClip * PortDrawDistanceScale() *
-           PortSettingsGetLiveDrawDistanceWorldScale() *
-           (PortRenderStereoActive() ? 0.78f : 1.0f);
+    const float drawScale =
+        PortDrawDistanceScale() * PortSettingsGetLiveDrawDistanceWorldScale();
+    const float stereoScale = PortRenderStereoActive() ? 0.78f : 1.0f;
+    float farClip = m_CurrentColours.m_fFarClip * drawScale;
+    if (m_fPortPs2FarClipPreBox > m_CurrentColours.m_fFarClip) {
+      const float scaledUncapped = m_fPortPs2FarClipPreBox * drawScale;
+      farClip = scaledUncapped < m_CurrentColours.m_fFarClip
+                    ? scaledUncapped
+                    : m_CurrentColours.m_fFarClip;
+    }
+    return farClip * stereoScale;
   }
   static float GetFogStart() {
-    bool stereo = PortRenderStereoActive();
     float fogStart = m_CurrentColours.m_fFogStart * PortDrawDistanceScale() *
                      PortSettingsGetLiveDrawDistanceWorldScale() *
-                     (stereo ? 0.78f : 1.0f);
-    if (stereo) {
-      float farClip = GetFarClip();
-      if (fogStart >= farClip)
-        fogStart = farClip * 0.9f;
-    }
+                     (PortRenderStereoActive() ? 0.78f : 1.0f);
+    float farClip = GetFarClip();
+    if (fogStart >= farClip)
+      fogStart = farClip * 0.9f;
     return fogStart;
   }
 #else

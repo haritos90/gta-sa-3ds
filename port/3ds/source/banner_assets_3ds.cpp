@@ -2593,8 +2593,8 @@ static bool ParseGeometry(const uint8_t *data,
               krem -= 16u;
               // Undo PS2 bone split remapping when split tables are present.
               if (krem >= 12u) {
-                uint32_t numRle = ReadU32LE(kp + 4u);
-                uint32_t numMeshesSplit = ReadU32LE(kp + 8u);
+                uint32_t numMeshesSplit = ReadU32LE(kp + 4u);
+                uint32_t numRle = ReadU32LE(kp + 8u);
                 if (numMeshesSplit > 0 && krem >= 12u + nb) {
                   const uint8_t *remap = kp + 12u;
                   (void)numRle;

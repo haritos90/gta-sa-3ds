@@ -720,7 +720,7 @@ int PortUpdateNetInstallCia(const char *ciaPath, PortUpdateProgressFn onProgress
             Result res = FSFILE_Write(ciaHandle, &written, offset, buf + done, (u32)(got - done), 0);
             if (R_FAILED(res) || written == 0) {
                 ReportInstallFailure("write", res, offset);
-                *resultOut = (uint32_t)res;
+                *resultOut = R_FAILED(res) ? (uint32_t)res : (uint32_t)-1;
                 SetError(errorOut, errorSize, "package not written");
                 ok = 0;
                 break;
@@ -747,7 +747,6 @@ int PortUpdateNetInstallCia(const char *ciaPath, PortUpdateProgressFn onProgress
     Result finishRes = AM_FinishCiaInstall(ciaHandle);
     if (R_FAILED(finishRes)) {
         ReportInstallFailure("finish", finishRes, offset);
-        AM_CancelCIAInstall(ciaHandle);
         if (haveOwnTitleId)
             AM_DeletePendingTitle(MEDIATYPE_SD, ownTitleId);
         amExit();

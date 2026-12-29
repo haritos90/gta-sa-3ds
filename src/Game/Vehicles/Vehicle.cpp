@@ -866,15 +866,12 @@ void CVehicle::SetupRender() {
         vehicleClass != VEHICLE_TYPE_TRAIN &&
         vehicleClass != VEHICLE_TYPE_HELI &&
         pModelInfo->HasValidVloRenderCache()) {
+      float distSq = 0.0f;
       float lod0Dist = 0.0f;
-      if (PortVehicleBatchViewQuery((RpClump *)m_pRwObject, NULL, NULL,
+      if (PortVehicleBatchViewQuery((RpClump *)m_pRwObject, NULL, &distSq,
                                     &lod0Dist, NULL, NULL) &&
-          lod0Dist > 0.0f) {
-        const float distSq =
-            (GetPosition() - TheCamera.GetPosition()).MagnitudeSqr();
-        if (distSq >= lod0Dist) {
-          bVloOnly = true;
-        }
+          lod0Dist > 0.0f && distSq >= lod0Dist) {
+        bVloOnly = true;
       }
     }
   }

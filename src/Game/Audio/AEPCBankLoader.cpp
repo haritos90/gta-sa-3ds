@@ -883,7 +883,8 @@ void CAEBankLoader::UpdateVirtualChannels(tVirtualChannelSettings *pSettings,
           const short Bank = slot.Bank;
           if (Bank != -1) {
             const short NumSounds = slot.NumSounds;
-            if (curSound < NumSounds || NumSounds < 0) {
+            if (curSound < SFX_BANK_MAX_SOUNDS &&
+                (curSound < NumSounds || NumSounds < 0)) {
               const tSound &sound = slot.Sounds[curSound];
               int SoundBytes;
               if (curSound == NumSounds - 1)
@@ -891,7 +892,9 @@ void CAEBankLoader::UpdateVirtualChannels(tVirtualChannelSettings *pSettings,
                     m_pBankLookupData[Bank].NumBytes - sound.BankOffset;
               else
                 SoundBytes =
-                    slot.Sounds[curSound + 1].BankOffset - sound.BankOffset;
+                    slot.Sounds[(curSound + 1) % SFX_BANK_MAX_SOUNDS]
+                        .BankOffset -
+                    sound.BankOffset;
               const Int16 SoundLength =
                   (Int16)CAEAudioUtility::ConvertFromBytesToMS(
                       SoundBytes, sound.Frequency, 1);

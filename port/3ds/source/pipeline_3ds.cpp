@@ -1935,7 +1935,8 @@ void PortPipeDrawMeshBatch(RwResEntry *repEntry, const RwInt32 *meshes, const bo
                 }
                 countedRef = RenderPanelBatchMesh(instance, panelBatch, idx, activeMask, flags, callbackDraw.render,
                                                   callbackDraw.lit, callbackDraw.vertices, countedRef,
-                                                  AtomicDrawClass(callbackDraw.render)) ||
+                                                  AtomicDrawClass(callbackDraw.render),
+                                                  zeroColor != NULL && zeroColor[k]) ||
                              countedRef;
                 continue;
             }

@@ -495,7 +495,13 @@ PortBottomRenderFingerprint BuildRenderFingerprint(PortBottomUiView view, CPlaye
                             ((uint32_t)(GetWorldShadows() & 3) << 1) |
                             (PortFrontendConsoleModel() == PORT_CONSOLE_OLD_3DS ? (1u << 3) : 0u) |
                             (GetStereo3D() ? (1u << 4) : 0u) |
-                            (FrontEndMenuManager.m_PrefsShowLegend ? (1u << 5) : 0u);
+                            (FrontEndMenuManager.m_PrefsShowLegend ? (1u << 5) : 0u) |
+                            (PortMissionRetryAvailable() ? (1u << 6) : 0u) |
+                            (PortMissionRetryIsSkippedInVehicle() ? (1u << 7) : 0u) |
+                            ((CCutsceneMgr::IsCutsceneRunning() || CCutsceneMgr::IsCutsceneProcessing() ||
+                              TheCamera.m_WideScreenOn)
+                                 ? (1u << 8)
+                                 : 0u);
 
         if (fp.menuScreen == SCR_3DS_CHEATS) {
             const PortCheatKbState &kb = PortCheatsKeyboardState();
@@ -722,6 +728,28 @@ void ConfigureFont(float scaleX, float scaleY, uint8 style, uint8 orientation, b
     CFont::SetColor(color);
 }
 
+size_t ClampUtf8Boundary(const char *s, size_t len)
+{
+    if (len == 0)
+        return 0;
+    size_t back = 0;
+    while (back < 3 && back < len && ((unsigned char)s[len - 1 - back] & 0xC0u) == 0x80u)
+        back++;
+    if (back >= len)
+        return len;
+    const unsigned char lead = (unsigned char)s[len - 1 - back];
+    size_t expected = 0;
+    if (lead >= 0xC2u && lead <= 0xDFu)
+        expected = 2;
+    else if (lead >= 0xE0u && lead <= 0xEFu)
+        expected = 3;
+    else if (lead >= 0xF0u && lead <= 0xF4u)
+        expected = 4;
+    if (expected > 0 && back + 1 < expected)
+        return len - 1 - back;
+    return len;
+}
+
 void PrintGxtFit(float x, float y, float scaleX, float scaleY, uint8 style, uint8 orientation, bool proportional,
                  int8 edge, const CRGBA &color, const char *gxtText, float maxWidth)
 {
@@ -734,6 +762,8 @@ void PrintGxtFit(float x, float y, float scaleX, float scaleY, uint8 style, uint
         buf[i] = gxtText[i];
         i++;
     }
+    if (gxtText[i] != '\0')
+        i = (int)ClampUtf8Boundary(buf, (size_t)i);
     buf[i] = '\0';
     if (maxWidth > 0.0f) {
         // Scale uniformly to fit maxWidth so numbers and captions are never truncated.
@@ -758,6 +788,8 @@ void PrintAsciiFit(float x, float y, float scaleX, float scaleY, uint8 style, ui
         clipped[i] = asciiText[i];
         i++;
     }
+    if (asciiText[i] != '\0')
+        i = (int)ClampUtf8Boundary(clipped, (size_t)i);
     clipped[i] = '\0';
     AsciiToGxtChar(clipped, gxtBuf);
     PrintGxtFit(x, y, scaleX, scaleY, style, orientation, proportional, edge, color, gxtBuf, maxWidth);
@@ -777,12 +809,8 @@ void PrintPickerAscii(int x, int y, float scaleX, float scaleY, uint8 orientatio
         clipped[len] = asciiText[len];
         len++;
     }
-    clipped[len] = '\0';
-    // Step back if copying hit the buffer edge inside a multibyte UTF-8 sequence.
-    while (len > 0 && ((unsigned char)clipped[len - 1] & 0xC0u) == 0x80u && asciiText[len] != '\0')
-        len--;
-    if (len > 0 && ((unsigned char)clipped[len - 1] & 0x80u) != 0 && asciiText[len] != '\0')
-        len--;
+    if (asciiText[len] != '\0')
+        len = (int)ClampUtf8Boundary(clipped, (size_t)len);
     clipped[len] = '\0';
     AsciiToGxtChar(clipped, gxtBuf);
 
@@ -797,15 +825,17 @@ void PrintPickerAscii(int x, int y, float scaleX, float scaleY, uint8 orientatio
             CFont::SetScale(sx, sy);
             measured = CFont::GetStringWidth(gxtBuf, true, false);
         }
-        while (measured > (float)maxWidth && len > 1) {
+        while (measured > (float)maxWidth && len > 0) {
             len--;
-            while (len > 1 && ((unsigned char)clipped[len] & 0xC0u) == 0x80u)
+            while (len > 0 && ((unsigned char)clipped[len] & 0xC0u) == 0x80u)
                 len--;
             clipped[len] = '\0';
             AsciiToGxtChar(clipped, gxtBuf);
             measured = CFont::GetStringWidth(gxtBuf, true, false);
         }
     }
+    if (len == 0)
+        return;
     CFont::PrintString((float)x, (float)y, gxtBuf);
 }
 
@@ -1288,6 +1318,8 @@ float MeasureGxtWidth(const char *gxtText, float scaleX, float scaleY, uint8 sty
         buf[i] = gxtText[i];
         i++;
     }
+    if (gxtText[i] != '\0')
+        i = (int)ClampUtf8Boundary(buf, (size_t)i);
     buf[i] = '\0';
     ConfigureFont(scaleX, scaleY, style, FO_LEFT, true, 1, COL_TEXT_PRIMARY);
     return CFont::GetStringWidth(buf, true, false);
@@ -1304,6 +1336,8 @@ float MeasureAsciiWidth(const char *asciiText, float scaleX, float scaleY, uint8
         clipped[i] = asciiText[i];
         i++;
     }
+    if (asciiText[i] != '\0')
+        i = (int)ClampUtf8Boundary(clipped, (size_t)i);
     clipped[i] = '\0';
     AsciiToGxtChar(clipped, gxtBuf);
     return MeasureGxtWidth(gxtBuf, scaleX, scaleY, style);
@@ -2236,7 +2270,9 @@ float DrawWrappedAscii(float x, float y, float maxWidth, float maxY, float scale
                     p = wordStart;
                     break;
                 }
-                wordLen = (int)sizeof(testBuf) - 2;
+                wordLen = (int)ClampUtf8Boundary(wordStart, sizeof(testBuf) - 2);
+                if (wordLen <= 0)
+                    break;
                 p = wordStart + wordLen;
             }
 
@@ -2663,21 +2699,42 @@ const char *LocalizedGothicAnd()
 
 uint32_t LowercaseHeaderCodepoint(uint32_t cp)
 {
+    if (cp == 'I' && PortLocGetActiveLanguage() == PORT_LOC_TR)
+        return 0x0131u;
     if ((cp >= 0x00C0u && cp <= 0x00D6u) || (cp >= 0x00D8u && cp <= 0x00DEu))
         return cp + 0x20u;
     if (cp >= 0x0410u && cp <= 0x042Fu)
         return cp + 0x20u;
-    if (cp == 0x0401u)
+    switch (cp) {
+    case 0x0104u:
+    case 0x0106u:
+    case 0x0118u:
+    case 0x011Eu:
+    case 0x0141u:
+    case 0x0143u:
+    case 0x0152u:
+    case 0x015Au:
+    case 0x015Eu:
+    case 0x0179u:
+    case 0x017Bu:
+        return cp + 1u;
+    case 0x0130u:
+        return 'i';
+    case 0x0178u:
+        return 0x00FFu;
+    case 0x0401u:
         return 0x0451u;
-    if (cp == 0x0404u)
+    case 0x0404u:
         return 0x0454u;
-    if (cp == 0x0406u)
+    case 0x0406u:
         return 0x0456u;
-    if (cp == 0x0407u)
+    case 0x0407u:
         return 0x0457u;
-    if (cp == 0x0490u)
+    case 0x0490u:
         return 0x0491u;
-    return cp;
+    default:
+        return cp;
+    }
 }
 
 // Format Gothic headers in Title Case and expand ampersands missing from the font.
@@ -2698,7 +2755,9 @@ void FormatGothicHeader(const char *src, char *dst, size_t dstSize)
             const int step = PortPixelFontDecodeUtf8(src + i, &cp);
             if (step > 1 && out + (size_t)step < dstSize) {
                 uint32_t emitCp = startOfWord ? cp : LowercaseHeaderCodepoint(cp);
-                if (emitCp >= 0x80u && emitCp <= 0x07FFu && out + 2 < dstSize) {
+                if (emitCp < 0x80u) {
+                    dst[out++] = (char)emitCp;
+                } else if (emitCp <= 0x07FFu && out + 2 < dstSize) {
                     dst[out++] = (char)(0xC0u | (emitCp >> 6));
                     dst[out++] = (char)(0x80u | (emitCp & 0x3Fu));
                 } else {
@@ -2739,10 +2798,23 @@ void FormatGothicHeader(const char *src, char *dst, size_t dstSize)
             startOfWord = true;
             continue;
         }
-        if (ch >= 'A' && ch <= 'Z')
-            dst[out++] = startOfWord ? (char)ch : (char)(ch - 'A' + 'a');
-        else
+        if (ch >= 'A' && ch <= 'Z') {
+            if (!startOfWord) {
+                const uint32_t emitCp = LowercaseHeaderCodepoint(ch);
+                if (emitCp < 0x80u) {
+                    dst[out++] = (char)emitCp;
+                } else if (emitCp <= 0x07FFu && out + 2 < dstSize) {
+                    dst[out++] = (char)(0xC0u | (emitCp >> 6));
+                    dst[out++] = (char)(0x80u | (emitCp & 0x3Fu));
+                } else {
+                    break;
+                }
+            } else {
+                dst[out++] = (char)ch;
+            }
+        } else {
             dst[out++] = (char)ch;
+        }
         startOfWord = false;
     }
     dst[out] = '\0';
@@ -2767,6 +2839,16 @@ void DrawMenuDescriptionView(const PortBottomLayout &layout)
         desc.warning = PortLocGet("desc.warn.stereo_old_3ds");
     if (itemId == PORT_MENU_ITEM_VFX_TOP_2D_MODE && GetStereo3D())
         desc.warning = PortLocGet("desc.warn.top2d_stereo_locked");
+    if (itemId == PORT_MENU_ITEM_PAUSE_RETRY_MISSION) {
+        if (!PortMissionRetryAvailable()) {
+            desc.body = PortLocGet("desc.pause.retry_on_foot");
+            desc.warning = PortLocGet("desc.warn.retry_on_foot");
+        } else if (CCutsceneMgr::IsCutsceneRunning() || CCutsceneMgr::IsCutsceneProcessing() ||
+                   TheCamera.m_WideScreenOn) {
+            desc.body = PortLocGet("desc.pause.retry_cutscene");
+            desc.warning = PortLocGet("desc.warn.retry_cutscene");
+        }
+    }
     const int activeScreen = (int)FrontEndMenuManager.PortCurrentScreen();
     if ((!desc.warning || desc.warning[0] == '\0') && PortFrontendSettingsNeedRestart() &&
         (activeScreen == SCR_DISPLAY_ADVANCED || activeScreen == SCR_3DS_EFFECTS || activeScreen == SCR_3DS_WORLD ||

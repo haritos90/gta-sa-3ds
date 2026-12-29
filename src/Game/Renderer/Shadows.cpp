@@ -1531,7 +1531,8 @@ void CShadows::PortKickShadowJob() {
         continue;
       }
     }
-    if (buf->numGroups >= PORT_SHADOW_MAX_GROUPS) {
+    if (buf->numGroups >= PORT_SHADOW_MAX_GROUPS ||
+        shadowCount >= buf->maxShadows) {
       for (int32 i = ShadowNum;
            i < ShadowsStoredToBeRendered && i < PORT_SHADOW_MAX_STORED; i++) {
         if (!visited[i])
@@ -1544,6 +1545,7 @@ void CShadows::PortKickShadowJob() {
     group.texturePtr = asShadowsStored[ShadowNum].pTex;
     group.firstShadow = shadowCount;
     group.numShadows = 0;
+    group.firstStoredIndex = (uint8_t)ShadowNum;
     group.lastStoredIndex = (uint8_t)ShadowNum;
 
     for (int32 RenderShadowNum = ShadowNum;
@@ -1752,7 +1754,8 @@ void CShadows::RenderStoredShadows() {
     for (int32 ShadowNum = 0; ShadowNum < ShadowsStoredToBeRendered;
          ShadowNum++) {
       if (!asShadowsStored[ShadowNum].bRendered &&
-          groupIdx < shadowJob->numGroups) {
+          groupIdx < shadowJob->numGroups &&
+          ShadowNum == shadowJob->groups[groupIdx].firstStoredIndex) {
         const PortShadowGroup &group = shadowJob->groups[groupIdx++];
         SetRenderModeForShadowType(group.shadowType);
         RwRenderStateSet(rwRENDERSTATETEXTURERASTER,
@@ -1973,6 +1976,9 @@ void CShadows::RenderStoredShadows() {
                               asShadowsStored[ShadowNum].SideX +
                           asShadowsStored[ShadowNum].SideY *
                               asShadowsStored[ShadowNum].SideY;
+          SetRenderModeForShadowType(asShadowsStored[ShadowNum].Type);
+          RwRenderStateSet(rwRENDERSTATETEXTURERASTER,
+                           RwTextureGetRaster(asShadowsStored[ShadowNum].pTex));
           RenderBuffer::ClearRenderBuffer();
           for (Int32 X = MinX; X <= MaxX; X += 2) {
             for (Int32 Y = MinY; Y <= MaxY; Y += 2) {
@@ -2178,11 +2184,11 @@ void CShadows::RenderStoredShadows() {
 
     if (asShadowsStored[ShadowNum].OnWater) {
       float WaterZ, BigWaves, SmallWaves;
-      // the shadow position is set by every path here
-      // NOLINTNEXTLINE(clang-analyzer-core.CallAndMessage)
-      if (CWaterLevel::GetWaterLevelNoWaves(ShadowPos.x, ShadowPos.y,
-                                            ShadowPos.z, &WaterZ, &BigWaves,
-                                            &SmallWaves) &&
+      if (CWaterLevel::GetWaterLevelNoWaves(
+              asShadowsStored[ShadowNum].Coors.x,
+              asShadowsStored[ShadowNum].Coors.y,
+              asShadowsStored[ShadowNum].Coors.z, &WaterZ, &BigWaves,
+              &SmallWaves) &&
           WaterZ < asShadowsStored[ShadowNum].Coors.z) {
         MaxDeltaX = CMaths::Abs(asShadowsStored[ShadowNum].ForwardX) +
                     CMaths::Abs(asShadowsStored[ShadowNum].SideX);
@@ -2215,6 +2221,9 @@ void CShadows::RenderStoredShadows() {
                 asShadowsStored[ShadowNum].SideX +
             asShadowsStored[ShadowNum].SideY * asShadowsStored[ShadowNum].SideY;
 
+        SetRenderModeForShadowType(asShadowsStored[ShadowNum].Type);
+        RwRenderStateSet(rwRENDERSTATETEXTURERASTER,
+                         RwTextureGetRaster(asShadowsStored[ShadowNum].pTex));
         RenderBuffer::ClearRenderBuffer();
 
         for (Int32 X = MinX; X <= MaxX; X += 2) {

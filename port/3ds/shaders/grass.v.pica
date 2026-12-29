@@ -9,18 +9,55 @@
 ; - bend: normal w byte times bend.xy
 ; - same outputs and output map as worldMain
 
-; Assembled with im2d.v.pica and world.v.pica into one binary
-; - same-named uniforms share registers
+; Assembled into test_shaders.shbin with world_apart.v.pica and world_short.v.pica:
+; - padding matches shaders.shbin slots and shares world_apart names
 .fvec projection[4]
+; Packed linear stereo shift: (stereoX, stereoY, 0, 0).
+.fvec stereoParams
+; Padding slot matching im2dDepthParams in shaders.shbin.
+.fvec apartPadIm2d
 .fvec modelview[3]
+; Object to world rotation, for normals
+.fvec normalMatrix[3]
+; Padding slots matching wheelRows[30] in shaders.shbin.
+.fvec apartPadWheel[30]
+; Object-to-camera inverse-transpose rows for normal transformation.
+.fvec cameraNormalMatrix[3]
+; World direction toward each light
+.fvec lightDirection[8]
+.fvec lightColor[8]
+; Camera-space local light position/inverse radius, direction/cone, and colour/cone.
+.fvec localPosition[3]
+.fvec localDirection[3]
+.fvec localColor[3]
+; Summed ambient lights
+.fvec ambient
+; x surface ambient, y surface diffuse
+.fvec surface
+; Material colour, or white when not modulating
 .fvec materialColor
 ; x day/night balance, y fog scale, z fog offset
 .fvec shading
+; Environment-map texture coordinate transform matrix rows.
+.fvec envU
+.fvec envV
+.fvec envW
+; Camera-space direction toward the specular light
+.fvec specularDirection
+; Camera-space half vector, viewer at infinity
+.fvec specularHalf
+; rgb light times material specular, w power
+.fvec specularColor
+; Packed 16-bit UV scale (xy) and offset (zw) transform.
+.fvec uvTransform
+; CPU-premultiplied projection * modelview rows for static world geometry.
+.fvec mvp[4]
 ; xy: world offset per weight unit, zw zero
 .fvec bend
-; Packed linear stereo shift: (stereoX, stereoY, 0, 0).
-.fvec stereoParams
 
+.bool stereoInfinity
+.bool lit
+.bool dayNight
 .bool fog
 
 .constf grassConstants(0.0, 1.0, 0.00392156862745098, 0.0)

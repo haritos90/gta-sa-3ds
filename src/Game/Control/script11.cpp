@@ -23,6 +23,9 @@
 #include "entryexits.h"
 #include "gamelogic.h"
 #include "gangwars.h"
+#ifdef PLATFORM_3DS
+#include "mission_retry_3ds.h"
+#endif
 #include "onsctime.h"
 #include "record.h"
 #include "script.h"
@@ -453,6 +456,17 @@ CStreamedScripts::StartNewStreamedScript(int32 StreamedScriptIndex) {
         StreamedScriptIndex,
         GetNumUsersOfStreamedScript(StreamedScriptIndex) + 1);
     CStreaming::SetMissionDoesntRequireScript(StreamedScriptIndex);
+#ifdef PLATFORM_3DS
+    const char *scriptName =
+        GetStreamedScriptFilename((UInt16)StreamedScriptIndex);
+    if (scriptName &&
+        (scriptName[0] == 'g' || scriptName[0] == 'G') &&
+        (scriptName[1] == 'f' || scriptName[1] == 'F') &&
+        scriptName[2] == '_' && PortMissionRetryAvailable() &&
+        !PortMissionRetryIsMissionActive() && !PortMissionRetryIsReplaying()) {
+      PortMissionRetryClearSnapshot();
+    }
+#endif
   }
   return pNewOne;
 }

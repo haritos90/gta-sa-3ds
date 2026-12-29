@@ -2395,6 +2395,9 @@ void CMenuManager::PrintMap() {
 #endif
 
     if (status) {
+#ifdef PLATFORM_3DS
+      bool drewAreaName = false;
+#endif
       if (CTheZones::ZonesRevealed >= MAP_ZONES_REVEALED_FOR_ALL_BLIPS ||
           (CTheZones::GetCurrentZoneLockedOrUnlocked(MAP_AREA_X, MAP_AREA_Y) &&
            !CPad::GetPad(CurrentPadInUse)->GetLeftMouseButtonOn())) {
@@ -2409,11 +2412,12 @@ void CMenuManager::PrintMap() {
         float areaSy = 0.0f;
         PortUiDirectFontScale(false, 16.0f, 1.0f, &areaSx, &areaSy);
         CFont::SetScale(areaSx, areaSy);
-        if (AreaName) {
+        if (AreaName && AreaName[0] != '\0') {
           const float areaWidth = CFont::GetStringWidth(AreaName, true, false);
           PortUiFitScaleUniform((float)(max_e - max_w) - 20.0f, areaWidth,
                                 &areaSx, &areaSy);
           CFont::SetScale(areaSx, areaSy);
+          drewAreaName = true;
         }
         CFont::SetColor(CRGBA(225, 225, 225, 255));
         CFont::SetEdge(2);
@@ -2433,15 +2437,18 @@ void CMenuManager::PrintMap() {
       if (m_PrefsShowLegend) {
         Int32 halfy = (CRadar::MapLegendCounter - 1) / 2;
 #ifdef PLATFORM_3DS
+        const Int32 legendMaxBottom = drewAreaName ? (max_s - 24) : (max_s - 4);
+        const float maxBottomVirt =
+            drewAreaName ? ((float)legendMaxBottom / StretchY(1.0f)) : 426.0f;
         float legendTop = 100.0f;
         const float legendHeight = (float)(halfy + 3) * 19.0f;
-        if (legendTop + legendHeight > 426.0f)
-          legendTop = 426.0f - legendHeight;
+        if (legendTop + legendHeight > maxBottomVirt)
+          legendTop = maxBottomVirt - legendHeight;
         if (legendTop < 28.0f)
           legendTop = 28.0f;
         Int32 y_bottom = (Int32)StretchY(legendTop + legendHeight);
-        if (y_bottom > max_s - 4)
-          y_bottom = max_s - 4;
+        if (y_bottom > legendMaxBottom)
+          y_bottom = legendMaxBottom;
         DrawWindow(CRect(StretchX(95.0f), StretchY(legendTop), StretchX(555.0f),
                          (float)y_bottom),
                    "FE_MLG", 0, CRGBA(0, 0, 0, 190), SWIRLS_BOTH, true);
@@ -2457,23 +2464,26 @@ void CMenuManager::PrintMap() {
         // Fix from SilentPatch (MIT, by Silent): the legend's wraps scale to
         // the resolution, as the legend's window (StretchX) does; PC's were
         // pixels
+#ifdef PLATFORM_3DS
+        CFont::SetWrapx(StretchX(550.0f));
+#else
         CFont::SetWrapx(RsGlobal.screenWidth - StretchX(40.0f));
+#endif
         CFont::SetRightJustifyWrap(StretchX(84.0f));
         CFont::SetDropShadowPosition(1);
         CFont::SetDropColor(CRGBA(0, 0, 0, 255));
         CFont::SetOrientation(FO_LEFT);
         CFont::SetFontStyle(FO_FONT_STYLE_SPACEAGE);
-#ifdef PLATFORM_3DS
-        float legSx = 0.0f;
-        float legSy = 0.0f;
-        PortUiDirectFontScale(false, 8.5f, 0.95f, &legSx, &legSy);
-        CFont::SetScale(legSx, legSy);
-#else
+#ifndef PLATFORM_3DS
         CFont::SetScale(StretchX(0.3f), StretchY(0.55f));
 #endif
         CFont::SetColor(CRGBA(172, 203, 241, 255));
 
 #ifdef PLATFORM_3DS
+        const float legGlyphH = 8.5f;
+        float legSx = 0.0f;
+        float legSy = 0.0f;
+        PortUiDirectFontScale(false, legGlyphH, 0.95f, &legSx, &legSy);
         const Int32 legendStartY = (Int32)StretchY(legendTop + 27.0f);
         const Int32 rowsPerCol = halfy + 1;
         const float iconH = StretchY(16.0f);
@@ -2483,9 +2493,18 @@ void CMenuManager::PrintMap() {
             availH > iconH) {
           rowPitch = (availH - iconH) / (float)(rowsPerCol - 1);
         }
+        if (rowPitch < legGlyphH && legGlyphH > 0.0f) {
+          float ratio = rowPitch / legGlyphH;
+          if (ratio < 0.5f)
+            ratio = 0.5f;
+          legSx *= ratio;
+          legSy *= ratio;
+        }
+        CFont::SetScale(legSx, legSy);
         float y_position = (float)legendStartY;
         Int32 x_position = StretchX(130.0f);
         for (i = 0; i < CRadar::MapLegendCounter; i++) {
+          CFont::SetWrapx((i <= halfy) ? StretchX(332.0f) : StretchX(550.0f));
           if (y_position + iconH <= (float)(y_bottom - 1))
             CRadar::DrawLegend(x_position, (Int32)(y_position + 0.5f),
                                CRadar::MapLegendList[i]);
@@ -2495,6 +2514,7 @@ void CMenuManager::PrintMap() {
           } else
             y_position += rowPitch;
         }
+        CFont::SetWrapx(StretchX(550.0f));
 #else
         Int32 y_position = StretchY(127.0f);
         Int32 x_position = StretchX(160.0f);

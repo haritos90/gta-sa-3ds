@@ -222,7 +222,7 @@ static void SkyParseVIF(SkyBatches *batches, const RwUInt8 *code,
 
     if ((cmd & 0x60) == 0x60) {
       RwUInt32 size = SkyUnpackSize(cmd, num ? num : 256);
-      if (code + size > end)
+      if ((size_t)size > (size_t)(end - code))
         return;
       SkyAddUnpack(batches, word, code);
       code += size;
@@ -238,20 +238,36 @@ static void SkyParseVIF(SkyBatches *batches, const RwUInt8 *code,
     case 0x17: /* MSCNT */
       SkyBatchEnd(batches);
       break;
-    case 0x20: /* STMASK */
-      code += 4;
+    case 0x20: /* STMASK */ {
+      size_t skip = 4;
+      if (skip > (size_t)(end - code))
+        return;
+      code += skip;
       break;
+    }
     case 0x30: /* STROW */
-    case 0x31: /* STCOL */
-      code += 16;
+    case 0x31: /* STCOL */ {
+      size_t skip = 16;
+      if (skip > (size_t)(end - code))
+        return;
+      code += skip;
       break;
-    case 0x4A: /* MPG */
-      code += (num ? num : 256) * 8;
+    }
+    case 0x4A: /* MPG */ {
+      size_t skip = (size_t)(num ? num : 256) * 8;
+      if (skip > (size_t)(end - code))
+        return;
+      code += skip;
       break;
+    }
     case 0x50: /* DIRECT */
-    case 0x51: /* DIRECTHL */
-      code += (imm ? imm : 65536) * 16;
+    case 0x51: /* DIRECTHL */ {
+      size_t skip = (size_t)(imm ? imm : 65536) * 16;
+      if (skip > (size_t)(end - code))
+        return;
+      code += skip;
       break;
+    }
     default:
       break;
     }
@@ -282,16 +298,24 @@ static RwBool SkyParseMesh(SkyBatches *batches, const RwUInt8 *data,
       break;
     case skyDMAIdRef:
     case skyDMAIdRefs: {
-      RwUInt32 address = tag[1] * 16;
+      RwUInt32 qwcBytes = qwc * 16;
+      RwUInt32 address;
       RwUInt32 cmd = (tag[3] >> 24) & 0x7F;
 
-      if (address + qwc * 16 > size)
+      if (tag[1] > size / 16)
+        return FALSE;
+      address = tag[1] * 16;
+      if (qwcBytes > size - address)
         return FALSE;
       /* the first word is a STCYCL or a NOP, the second the unpack */
-      if ((cmd & 0x60) == 0x60)
+      if ((cmd & 0x60) == 0x60) {
+        RwUInt32 num = (tag[3] >> 16) & 0xFF;
+        if (SkyUnpackSize(cmd, num ? num : 256) > qwcBytes)
+          return FALSE;
         SkyAddUnpack(batches, tag[3], data + address);
-      else
-        SkyParseVIF(batches, data + address, data + address + qwc * 16);
+      } else {
+        SkyParseVIF(batches, data + address, data + address + qwcBytes);
+      }
       offset += 16;
       break;
     }

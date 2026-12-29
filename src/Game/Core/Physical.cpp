@@ -5322,8 +5322,8 @@ bool CPhysical::CheckCollision() {
           const float dx = pos.x - gc.anchorPos.x;
           const float dy = pos.y - gc.anchorPos.y;
           const float dz = pos.z - gc.anchorPos.z;
-          if (dx * dx + dy * dy < gc.safeRadiusSqr && CMaths::Abs(dz) < 0.18f &&
-              CTimer::GetTimeStep() <= 2.0f) {
+          if (dx * dx + dy * dy + dz * dz < gc.safeRadiusSqr &&
+              CMaths::Abs(dz) < 0.18f && CTimer::GetTimeStep() <= 2.0f) {
             CColPoint legColPt;
             float legRatio = 1.0f;
             const float legEndZ = -1.0f - 0.15f * CTimer::GetTimeStep();

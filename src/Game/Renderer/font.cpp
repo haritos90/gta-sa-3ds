@@ -1212,8 +1212,8 @@ void CFont::ProcessStringToDisplay(float x, float y, char *pCharacters) {
 Int16 CFont::ProcessCurrentString(bool8 PrintTheString, float x, float y,
                                   char *NewStringChars) {
   char *pNewStringChars = NewStringChars;
-  char NewTempChars[256]; // a line's rest after a colour token is put back at
-                          // its start
+  char NewTempChars[GXT_STRING_LENGTH + 8]; // a line's rest after a colour token
+                                            // is put back at its start
   bool8 FirstWord;
   Int16 NumberSpaces = 0;
   float LastWordEndx;
@@ -1248,10 +1248,13 @@ Int16 CFont::ProcessCurrentString(bool8 PrintTheString, float x, float y,
 
     float WordWidth = GetStringWidth(pNewStringChars, false, false);
 
+    char *pTokenStart = pNewStringChars;
+    char *pAfterToken = pNewStringChars;
     if (*pNewStringChars == '~') {
       CRGBA colour;
       pNewStringChars =
           ParseToken(pNewStringChars, colour, true, &PreviousColourTokenUsed);
+      pAfterToken = pNewStringChars;
     }
 
     if (!Details.Centre) {
@@ -1266,13 +1269,12 @@ Int16 CFont::ProcessCurrentString(bool8 PrintTheString, float x, float y,
       float PixelsToAdd = 0.0f;
       char *LastCharOfLine;
 
-      // a token is 3 characters, `~x~`: the button's, or the `~n~` that ended
-      // the line
+      // Restore the token start without assuming a fixed three-byte span.
       if (PS2Symbol)
-        pNewStringChars -= 3;
+        pNewStringChars = pTokenStart;
 
       if (NewLine)
-        LastCharOfLine = pNewStringChars - 3;
+        LastCharOfLine = pTokenStart;
       else
         LastCharOfLine = pNewStringChars;
 
@@ -1295,14 +1297,16 @@ Int16 CFont::ProcessCurrentString(bool8 PrintTheString, float x, float y,
                      PixelsToAdd);
 
       if (PreviousColourTokenUsed) {
-        sprintf(gString, "~%c~", PreviousColourTokenUsed);
-
-        AsciiToGxtChar(gString, NewTempChars);
-
-        if (NewLine)
-          LastCharOfLine += 3;
-
-        GxtCharStrcat(NewTempChars, LastCharOfLine);
+        const char *remainder = NewLine ? pAfterToken : LastCharOfLine;
+        size_t remLen = GxtCharStrlen(remainder);
+        const size_t maxRem = sizeof(NewTempChars) - 4;
+        if (remLen > maxRem)
+          remLen = maxRem;
+        memmove(NewTempChars + 3, remainder, remLen);
+        NewTempChars[0] = '~';
+        NewTempChars[1] = PreviousColourTokenUsed;
+        NewTempChars[2] = '~';
+        NewTempChars[3 + remLen] = '\0';
         pNewStringChars = NewTempChars;
 
         PreviousColourTokenUsed = 0;
@@ -1475,10 +1479,13 @@ static float GetStringWidthWithTokens(const char *pInCharacters,
             } else {
               const intro_text_line &text = CTheScripts::IntroTextLines
                   [CTheScripts::NumberOfIntroTextLinesThisFrame];
-              Width += PortPixelFontUnicodeAdvanceLogical(
-                  utf8Cp, text.ScriptTextXScale, text.ScriptTextYScale,
+              const float hudMultX = HUD_MULT_X;
+              const float adv = PortPixelFontUnicodeAdvanceLogical(
+                  utf8Cp, text.ScriptTextXScale * hudMultX,
+                  text.ScriptTextYScale * HUD_MULT_Y * 0.5f,
                   text.ScriptTextProportional != 0, text.ScriptTextEdge, false,
                   visualScaleX);
+              Width += hudMultX > 0.0f ? adv / hudMultX : adv;
             }
           }
           pCharacters += utf8Len;
@@ -1539,10 +1546,13 @@ float CFont::GetStringWidth(char *pInCharacters, bool8 bIncludeSpaces,
           } else {
             const intro_text_line &text = CTheScripts::IntroTextLines
                 [CTheScripts::NumberOfIntroTextLinesThisFrame];
-            Width += PortPixelFontUnicodeAdvanceLogical(
-                utf8Cp, text.ScriptTextXScale, text.ScriptTextYScale,
+            const float hudMultX = HUD_MULT_X;
+            const float adv = PortPixelFontUnicodeAdvanceLogical(
+                utf8Cp, text.ScriptTextXScale * hudMultX,
+                text.ScriptTextYScale * HUD_MULT_Y * 0.5f,
                 text.ScriptTextProportional != 0, text.ScriptTextEdge, false,
                 visualScaleX);
+            Width += hudMultX > 0.0f ? adv / hudMultX : adv;
           }
         }
         Count += utf8Len;
@@ -1779,27 +1789,26 @@ char *CFont::ParseToken(char *pCharacters, CRGBA &color, bool8 shadow,
 }
 
 void CFont::FilterOutTokensFromString(char *String) {
-  char buf[256]; // the string's copy, with its tokens
-  GxtCharStrcpy(buf, String);
+  if (!String)
+    return;
+  const char *pRead = String;
+  char *pWrite = String;
 
-  char *pCharacters = buf;
-
-  int32 i = 0;
-
-  while (*pCharacters != '\0') {
-    if (*pCharacters == '~') {
-      pCharacters++;
-      while (*pCharacters != '~' && *pCharacters != '\0')
-        pCharacters++;
-      if (*pCharacters == '\0')
+  while (*pRead != '\0') {
+    if (*pRead == '~') {
+      pRead++;
+      while (*pRead != '~' && *pRead != '\0')
+        pRead++;
+      if (*pRead == '\0')
         break;
-    } else
-      String[i++] = *pCharacters;
+    } else {
+      *pWrite++ = *pRead;
+    }
 
-    pCharacters++;
+    pRead++;
   }
 
-  String[i] = 0;
+  *pWrite = '\0';
 }
 
 // The text's character codes to the sub-font's glyphs: the single codes and the

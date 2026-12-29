@@ -489,4 +489,7 @@ void CBouncingPanel::ProcessPanel(CVehicle *pVehicle, RwFrame *pNode,
   }
 
   matrix.UpdateRW();
+#ifdef PLATFORM_3DS
+  RwFrameUpdateObjects(pNode);
+#endif
 }

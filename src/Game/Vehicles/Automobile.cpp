@@ -6329,6 +6329,7 @@ void CAutomobile::Render() {
         vecTempWheelOffset *= -1.0f;
         RwMatrixTranslate(RwFrameGetMatrix(m_aCarNodes[CAR_WHEEL_LR]),
                           &vecTempWheelOffset, rwCOMBINEPOSTCONCAT);
+        RwFrameUpdateObjects(m_aCarNodes[CAR_WHEEL_LR]);
       } else {
         vecTempWheelOffset -=
             CVector(RwFrameGetMatrix(m_aCarNodes[CAR_WHEEL_RR])->pos);
@@ -6339,6 +6340,7 @@ void CAutomobile::Render() {
         vecTempWheelOffset *= -1.0f;
         RwMatrixTranslate(RwFrameGetMatrix(m_aCarNodes[CAR_WHEEL_RR]),
                           &vecTempWheelOffset, rwCOMBINEPOSTCONCAT);
+        RwFrameUpdateObjects(m_aCarNodes[CAR_WHEEL_RR]);
       }
     }
   }
@@ -8628,6 +8630,8 @@ void CAutomobile::PopBoot() {
   case DT_DOOR_INTACT:
   case DT_DOOR_BASHED: {
     Door[BOOT].m_fAngle = Door[BOOT].m_fOpenAngle;
+    if (!m_aCarNodes[CAR_BOOT])
+      return;
 
     CMatrix matrix(RwFrameGetMatrix(m_aCarNodes[CAR_BOOT]), false);
     CVector posn = matrix.GetTranslate();
@@ -8661,6 +8665,8 @@ void CAutomobile::PopBootUsingPhysics() {
 
 void CAutomobile::CloseBoot() {
   Door[BOOT].m_fAngle = Door[BOOT].m_fClosedAngle;
+  if (!m_aCarNodes[CAR_BOOT])
+    return;
 
   CMatrix matrix(RwFrameGetMatrix(m_aCarNodes[CAR_BOOT]), false);
   CVector posn = matrix.GetTranslate();

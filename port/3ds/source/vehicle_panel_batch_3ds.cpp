@@ -1800,10 +1800,23 @@ void BeginPanelBatch(RpClump *clump, RwUInt32 intactPanelMask)
 
 namespace PortPipeInternal {
 
+static inline void ApplyZeroColorOverride(PortWorldMesh &mesh, const RpMaterial *material, bool modulate,
+                                          bool zeroColor, bool unlitBuilding, bool unlitNotPrelit)
+{
+    if (!zeroColor || unlitBuilding || unlitNotPrelit)
+        return;
+    RwRGBA matColor = material->color;
+    matColor.red = 0;
+    matColor.green = 0;
+    matColor.blue = 0;
+    const bool white = *(const RwUInt32 *)&matColor == *(const RwUInt32 *)&WHITE;
+    mesh.color = (modulate && !white) ? matColor : WHITE;
+}
+
 // Submit one panel-batch bucket using lasting IBO slices or transient index gathering.
 bool RenderPanelBatchMesh(const GeometryInstance *instance, const PanelBatch *batch, RwUInt16 i, RwUInt32 activeMask,
                           RwUInt32 flags, PortAtomicRender render, bool lit, const PortWorldVertex *vertices,
-                          bool counted, PortDrawClass drawClass)
+                          bool counted, PortDrawClass drawClass, bool zeroColor)
 {
     if (!batch || i >= batch->numBuckets)
         return false;
@@ -1824,8 +1837,13 @@ bool RenderPanelBatchMesh(const GeometryInstance *instance, const PanelBatch *ba
     InitMeshCommon(mesh, instance, lit, vertices, drawClass);
 
     if (activeBucketMask == bucket.panelMask) {
-        return SubmitMeshItem(mesh, instance, source, prelit, textured, modulate, unlitBuilding, unlitNotPrelit, render,
-                              counted, false, false);
+        const u32 indexPhys =
+            instance->indicesPhysAddr ? instance->indicesPhysAddr + source.firstIndex * sizeof(RwUInt16) : 0;
+        if (!PrepareMeshRange(mesh, instance, source, instance->indices + source.firstIndex, indexPhys,
+                              source.numIndices, true, textured, modulate, unlitBuilding, unlitNotPrelit, counted))
+            return false;
+        ApplyZeroColorOverride(mesh, source.material, modulate, zeroColor, unlitBuilding, unlitNotPrelit);
+        return PortRenderDrawMesh(mesh);
     }
 
     RwUInt32 activeRuns = 0;
@@ -1849,15 +1867,18 @@ bool RenderPanelBatchMesh(const GeometryInstance *instance, const PanelBatch *ba
     if (activeRuns == 1 || (lastEnd - firstIndex) == totalIndices) {
         const u32 slicePhys =
             instance->indicesPhysAddr ? instance->indicesPhysAddr + firstIndex * sizeof(RwUInt16) : 0;
-        return SubmitMeshRange(mesh, instance, source, instance->indices + firstIndex, slicePhys, totalIndices, true,
-                               prelit, textured, modulate, unlitBuilding, unlitNotPrelit, render, counted, false,
-                               false);
+        if (!PrepareMeshRange(mesh, instance, source, instance->indices + firstIndex, slicePhys, totalIndices, true,
+                              textured, modulate, unlitBuilding, unlitNotPrelit, counted))
+            return false;
+        ApplyZeroColorOverride(mesh, source.material, modulate, zeroColor, unlitBuilding, unlitNotPrelit);
+        return PortRenderDrawMesh(mesh);
     }
 
     if (!PrepareMeshRange(mesh, instance, source, instance->indices + firstIndex,
                           instance->indicesPhysAddr ? instance->indicesPhysAddr + firstIndex * sizeof(RwUInt16) : 0,
                           totalIndices, true, textured, modulate, unlitBuilding, unlitNotPrelit, counted))
         return false;
+    ApplyZeroColorOverride(mesh, source.material, modulate, zeroColor, unlitBuilding, unlitNotPrelit);
 
     PortWorldBatchDraw slices[32];
     int sliceCount = 0;

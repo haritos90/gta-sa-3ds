@@ -41,6 +41,7 @@
 #include "Audio/RadioStations.h"
 #include "Control/cheat.h"
 #include "Control/replay.h"
+#include "Control/script.h"
 #include "Core/Camera.h"
 #include "Core/Debug.h"
 #include "Core/FileMgr.h"
@@ -779,6 +780,8 @@ bool8 GetStereo3D()
 
 void SetStereo3D(bool8 on)
 {
+    if (PortFrontendConsoleModel() == PORT_CONSOLE_OLD_3DS)
+        on = false;
     gChosenStereo3D = on ? 1 : 0;
     WriteRegistryString("Stereo3D", on ? "1" : "0");
     PortRenderSetStereoEnabled(on != 0);
@@ -1120,6 +1123,8 @@ void PortFrontendApplyGraphicsPreset(CMenuManager *menu, PortSettingsPreset pres
     CMenuManager *target = menu ? menu : &FrontEndMenuManager;
     PortSettingsProfile profile = PortFrontendCurrentSettingsProfile(target);
     PortSettingsApplyGraphicsPreset(preset, &profile.graphics);
+    if (preset == PORT_PRESET_PS2)
+        SetTop2DMode(PORT_TOP_2D_NORMAL);
     SetStereo3D(false);
     ApplyProfileToRuntimeAndCaches(target, profile, false);
     PortSettingsWriteToIni(profile, &UserSettings(), NULL);
@@ -2477,7 +2482,11 @@ bool PortFrontendDrawHelperText(CMenuManager *menu, char *passedHelper)
         }
 
         if (menu->DefaultsFadeCounter < 1)
+        {
             menu->ResetHelperText();
+            if (!UserSettingsSaveFailed())
+                return true;
+        }
 
         fadeValue = menu->DefaultsFadeCounter;
         if (fadeValue > 255)
@@ -2619,11 +2628,19 @@ bool PortFrontendDrawHelperText(CMenuManager *menu, char *passedHelper)
             case MENUOPT_3DS_BANNER_APPLY:
             case MENUOPT_3DS_GFX_CANCEL:
             case MENUOPT_CHEATS_OPEN:
-            case MENUOPT_3DS_RETRY_MISSION:
             case MENUOPT_JUMP:
             case MENUOPT_JUMP_MOUSEJOYPAD:
             case MENUOPT_BACK:
                 hint = PortLocGet("hint.select_back");
+                break;
+            case MENUOPT_3DS_RETRY_MISSION:
+                if (!PortMissionRetryAvailable())
+                    hint = PortLocGet("hint.retry_on_foot");
+                else if (CCutsceneMgr::IsCutsceneRunning() || CCutsceneMgr::IsCutsceneProcessing() ||
+                         TheCamera.m_WideScreenOn)
+                    hint = PortLocGet("hint.retry_cutscene");
+                else
+                    hint = PortLocGet("hint.select_back");
                 break;
             default:
                 hint = PortLocGet("hint.toggle_lr_back");
@@ -2954,7 +2971,10 @@ bool PortFrontendGetEntryLabel(const CMenuManager *menu, Int32 optionIndex, char
             const bool dimStereoRow =
                 PortFrontendConsoleModel() == PORT_CONSOLE_OLD_3DS && strcmp(name, "3DS_S3D") == 0;
             const bool dimTop2DRow = GetStereo3D() && strcmp(name, "3DS_T2D") == 0;
-            if (dimShadowRow || dimStereoRow || dimTop2DRow)
+            const bool dimRetryRow = strcmp(name, "3DS_RTM") == 0 &&
+                                     (!PortMissionRetryAvailable() || CCutsceneMgr::IsCutsceneRunning() ||
+                                      CCutsceneMgr::IsCutsceneProcessing() || TheCamera.m_WideScreenOn);
+            if (dimShadowRow || dimStereoRow || dimTop2DRow || dimRetryRow)
             {
                 const bool isSelected = optionIndex == menu->CurrentOption && menu->InOptionsMenu;
                 CFont::SetColor(isSelected ? CRGBA(108, 128, 148, 255) : CRGBA(54, 66, 80, 255));
@@ -3793,6 +3813,8 @@ void PortCheatsHandleTouchCancel()
 
 bool PortMissionRetryRequest()
 {
+    if (CCutsceneMgr::IsCutsceneRunning() || CCutsceneMgr::IsCutsceneProcessing() || TheCamera.m_WideScreenOn)
+        return false;
     if (!PortMissionRetryArmLoadPending(PORT_MISSION_RETRY_SAVE_BYTES))
         return false;
     const bool wasMenuActive = FrontEndMenuManager.m_bMenuActive != 0;
@@ -3810,8 +3832,11 @@ bool PortMissionRetryRequest()
 void CMenuManager::SyncPauseMenuCheatsEntry()
 {
     sMenuScreen &pause = aScreens[SCR_PAUSEMENU];
-    const bool allowRetry = !m_MainMenu && PortMissionRetryAvailable() && CReplay::Mode != REPLAY_MODE_PLAYBACK &&
-                            FindPlayerPed() != NULL;
+    const bool retryDisabledInVehicle =
+        PortMissionRetryIsSkippedInVehicle() &&
+        (CTheScripts::IsPlayerOnAMission() || CTheScripts::bAlreadyRunningAMissionScript);
+    const bool allowRetry = !m_MainMenu && (PortMissionRetryAvailable() || retryDisabledInVehicle) &&
+                            CReplay::Mode != REPLAY_MODE_PLAYBACK && FindPlayerPed() != NULL;
     const bool allowCheats = !m_MainMenu && !CCutsceneMgr::IsCutsceneRunning() &&
                              !CCutsceneMgr::IsCutsceneProcessing() && CReplay::Mode != REPLAY_MODE_PLAYBACK &&
                              CWorld::Players[0].PlayerState == CPlayerInfo::PLAYERSTATE_PLAYING &&

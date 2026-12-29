@@ -257,6 +257,7 @@ void C_PcSave::PopulateSlotInfo() {
       return;
     }
     bool sawSidecar = false;
+    bool needsRescan = false;
     do {
       if (FindData.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
         continue;
@@ -279,6 +280,7 @@ void C_PcSave::PopulateSlotInfo() {
         // Recover stranded .bak files if an earlier save failed between
         // renames.
         recoveredUserFiles = true;
+        needsRescan = true;
         PortPersistRecoverUserFiles();
         slotExists = SlotFileMayExist(FileToOpen, &slotStat, &statOk);
       }
@@ -322,6 +324,7 @@ void C_PcSave::PopulateSlotInfo() {
       FileHandle = CFileMgr::OpenFile(FileToOpen, "rb");
       if (!FileHandle && !recoveredUserFiles) {
         recoveredUserFiles = true;
+        needsRescan = true;
         PortPersistRecoverUserFiles();
         FileHandle = CFileMgr::OpenFile(FileToOpen, "rb");
         if (FileHandle && !statOk) {
@@ -383,9 +386,11 @@ void C_PcSave::PopulateSlotInfo() {
     } while (FindNextFileA(Find, &FindData));
     FindClose(Find);
 
-    if (sawSidecar && !recoveredUserFiles) {
-      recoveredUserFiles = true;
-      PortPersistRecoverUserFiles();
+    if ((sawSidecar && !recoveredUserFiles) || needsRescan) {
+      if (!recoveredUserFiles) {
+        recoveredUserFiles = true;
+        PortPersistRecoverUserFiles();
+      }
       CGenericGameStorage::ClearSaveList();
       s_slotUnread = false;
       continue;

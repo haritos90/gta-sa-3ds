@@ -187,7 +187,12 @@ void BeginLoad(const char *pFilename, size_t simpleVariablesSize) {
   s_native file = CFileMgr::OpenFile(pFilename, "rb");
   if (file <= 0)
     return;
-  std::vector<uint8_t> data((size_t)CFileMgr::GetTotalSize(file));
+  const int32 fileSize = CFileMgr::GetTotalSize(file);
+  if (fileSize <= 0) {
+    CFileMgr::CloseFile(file);
+    return;
+  }
+  std::vector<uint8_t> data((size_t)fileSize);
   bool read = !data.empty() &&
               CFileMgr::Read(file, (char *)data.data(), (int32)data.size()) ==
                   (int32)data.size();

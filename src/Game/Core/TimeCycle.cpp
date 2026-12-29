@@ -100,6 +100,9 @@ float CTimeCycle::m_fShadowDisplacementX[TIMECYCLE_NUM_STORED_VALUES];
 float CTimeCycle::m_fShadowDisplacementY[TIMECYCLE_NUM_STORED_VALUES];
 Int32 CTimeCycle::m_FogReduction;
 float CTimeCycle::m_fPS2FarClipRatio = 1.0f;
+#ifdef PLATFORM_3DS
+float CTimeCycle::m_fPortPs2FarClipPreBox;
+#endif
 Int32 CTimeCycle::m_ExtraColour;
 Int32 CTimeCycle::m_ExtraColourWeatherType;
 float CTimeCycle::m_ExtraColourInter;
@@ -1044,9 +1047,14 @@ void CTimeCycle::CalcColoursForPoint(CVector Coors, CColourSet *pResult) {
                          BoxStrengthFarClip[Box]);
   }
 #ifdef PLATFORM_3DS
+  const float farClipBeforePs2 = pResult->m_fFarClip;
   if (PortPs2FarClipActive()) {
     PortPs2ApplyFarClipBoxes(Coors.x, Coors.y, Coors.z, PortPs2LoadedBoxMask(),
                              &pResult->m_fFarClip, &pResult->m_fLODMultiplier);
+  }
+  if (pResult == &m_CurrentColours) {
+    m_fPortPs2FarClipPreBox =
+        pResult->m_fFarClip < farClipBeforePs2 ? farClipBeforePs2 : 0.0f;
   }
 #else
   if (pResult == &m_CurrentColours) {
@@ -1069,6 +1077,12 @@ void CTimeCycle::CalcColoursForPoint(CVector Coors, CColourSet *pResult) {
   if (m_ExtraColourInter > 0.0f) {
     const float Inter = 1.0f - m_ExtraColourInter;
     CColourSet Temp(m_ExtraColour, m_ExtraColourWeatherType);
+#ifdef PLATFORM_3DS
+    if (pResult == &m_CurrentColours && m_fPortPs2FarClipPreBox > 0.0f) {
+      m_fPortPs2FarClipPreBox = InterpValFloat(
+          m_fPortPs2FarClipPreBox, Inter, Temp.m_fFarClip, m_ExtraColourInter);
+    }
+#endif
     pResult->Interpolate(
         pResult, &Temp, Inter, m_ExtraColourInter,
         !(m_nSkyTopRed[m_ExtraColour][m_ExtraColourWeatherType] ||
@@ -1154,13 +1168,25 @@ void CTimeCycle::CalcColoursForPoint(CVector Coors, CColourSet *pResult) {
 
   const float CamZ = TheCamera.GetPosition().z;
   if (!(CamZ < 200.0f)) {
-    if (CamZ > 500.0f)
+    if (CamZ > 500.0f) {
       pResult->m_fFarClip = CMaths::Min(pResult->m_fFarClip, 1000.0f);
-    else if (pResult->m_fFarClip > 1000.0f) {
+#ifdef PLATFORM_3DS
+      if (pResult == &m_CurrentColours && m_fPortPs2FarClipPreBox > 0.0f)
+        m_fPortPs2FarClipPreBox = CMaths::Min(m_fPortPs2FarClipPreBox, 1000.0f);
+#endif
+    } else if (pResult->m_fFarClip > 1000.0f) {
       const float Interp = (CamZ - 200.0f) / 300.0f;
       pResult->m_fFarClip =
           Interp * 1000.0f + (1.0f - Interp) * pResult->m_fFarClip;
     }
+#ifdef PLATFORM_3DS
+    if (pResult == &m_CurrentColours && CamZ <= 500.0f &&
+        m_fPortPs2FarClipPreBox > 1000.0f) {
+      const float Interp = (CamZ - 200.0f) / 300.0f;
+      m_fPortPs2FarClipPreBox =
+          Interp * 1000.0f + (1.0f - Interp) * m_fPortPs2FarClipPreBox;
+    }
+#endif
   }
 
   static uint8 GreyValuesDuringDay[NUM_TIMECYCLE_HOURS] = {30, 30, 30, 50,

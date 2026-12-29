@@ -685,13 +685,16 @@ void RunInstall()
             else if (result != 0 && MissingSdSpace(packageBytes) > 0)
                 reason = PortLocGet("upd.err.sd_full");
             PortDiagEvent("updater patched cia install failed", reason);
-            if (!lowerVersion)
+            if (lowerVersion)
+                unlink(finalPath);
+            else
                 PortDiagEvent("updater cia staged", finalPath);
             LockState();
             SetInstallFailed(reason, result, rel.version);
             if (lowerVersion) {
+                currentStatus.state = PORT_UPDATE_ERROR;
                 snprintf(currentStatus.nextStep, sizeof(currentStatus.nextStep),
-                         "Remove the newer title or wait for a release newer than v%s.", rel.version);
+                         PortLocGet("upd.next.lower_version"), rel.version);
             }
             UnlockState();
             return;
@@ -725,13 +728,16 @@ void RunInstall()
     else if (result != 0 && MissingSdSpace(packageBytes) > 0)
         reason = PortLocGet("upd.err.sd_full");
     PortDiagEvent("updater cia install failed", reason);
-    if (!lowerVersion)
+    if (lowerVersion)
+        unlink(finalPath);
+    else
         PortDiagEvent("updater cia staged", finalPath);
     LockState();
     SetInstallFailed(reason, result, rel.version);
     if (lowerVersion) {
+        currentStatus.state = PORT_UPDATE_ERROR;
         snprintf(currentStatus.nextStep, sizeof(currentStatus.nextStep),
-                 "Remove the newer title or wait for a release newer than v%s.", rel.version);
+                 PortLocGet("upd.next.lower_version"), rel.version);
     }
     UnlockState();
 }
@@ -993,7 +999,7 @@ extern "C" void PortUpdateShutdown()
     ReleaseInstallAptLock();
 }
 
-// Cancel any active updater worker with a bounded wait so suspend never stalls.
+// Cancel active updater work; wait for an in-flight package install to finish.
 void PortUpdateSuspend()
 {
     if (!stateInitialized)
@@ -1001,7 +1007,7 @@ void PortUpdateSuspend()
     if (!workerThread && !__atomic_load_n(&workerRunning, __ATOMIC_ACQUIRE))
         return;
     __atomic_store_n(&cancelFromSuspend, 1, __ATOMIC_RELEASE);
-    CancelWorker(false);
+    CancelWorker(true);
 }
 
 extern "C" void PortUpdateGetStatus(PortUpdateStatus *out)

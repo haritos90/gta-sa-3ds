@@ -466,6 +466,15 @@ PortGeoCacheBuild ValidateCachedEntry(const uint8_t *buffer, uint32_t nativeByte
     uint64_t expectedBlockBytes = expectedVertBytes + (uint64_t)info.indexCount * sizeof(RwUInt16);
     if (expectedBlockBytes != out->view.blockBytes)
         return PORT_GEOCACHE_DAMAGED;
+    if (info.vertexCount < GeoCache::MAX_VERTICES) {
+        const uint8_t *indexBytes = out->view.block + expectedVertBytes;
+        for (uint32_t i = 0; i < info.indexCount; i++) {
+            uint16_t idx = 0;
+            memcpy(&idx, indexBytes + (size_t)i * sizeof(uint16_t), sizeof(idx));
+            if (idx >= info.vertexCount)
+                return PORT_GEOCACHE_DAMAGED;
+        }
+    }
 
     GeoCache::Group *heapGroups = NULL;
     GeoCache::Group *groups = NULL;

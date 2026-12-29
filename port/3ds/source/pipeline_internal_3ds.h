@@ -340,7 +340,7 @@ void DestroyPanelBatch(PanelBatch *batch);
 bool ActivePanelBatchMeshMask(RwUInt16 meshIndex, const PanelBatch **outBatch, RwUInt32 *outMask);
 bool RenderPanelBatchMesh(const GeometryInstance *instance, const PanelBatch *batch, RwUInt16 i, RwUInt32 activeMask,
                           RwUInt32 flags, PortAtomicRender render, bool lit, const PortWorldVertex *vertices,
-                          bool counted, PortDrawClass drawClass);
+                          bool counted, PortDrawClass drawClass, bool zeroColor = false);
 int PanelBatchAtomicModelTriangles(const RpAtomic *atomic, int defaultTriangles);
 
 // Geometry cache capture hook defined in geocache_build_3ds.cpp.

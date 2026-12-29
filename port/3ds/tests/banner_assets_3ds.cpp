@@ -1213,6 +1213,146 @@ static void TestPs2FallbackAndVagDecoder() {
   RemoveTree(root);
 }
 
+static std::vector<uint8_t> BuildPs2SkinnedPedDff() {
+  std::vector<FrameSpec> f;
+  std::vector<int32_t> hids;
+  hids.push_back(0);
+  hids.push_back(1);
+  hids.push_back(22);
+  hids.push_back(24);
+  f.push_back({"root", -1, 0.0f, 0.0f, 0.0f, 0, hids});
+  f.push_back({"pelvis", 0, 0.0f, 0.0f, 0.9f, 1, {}});
+  f.push_back({"r_upperarm", 1, 0.25f, 0.0f, 0.45f, 22, {}});
+  f.push_back({"r_hand", 2, 0.30f, 0.0f, -0.20f, 24, {}});
+
+  std::vector<uint8_t> gs;
+  PutU32(&gs, 0x01010037u);  // rpGEOMETRYNATIVE | POS | TEX1 | NORMALS
+  PutU32(&gs, 2u);
+  PutU32(&gs, 4u);
+  PutU32(&gs, 1u);
+  PutF32(&gs, 0.0f); PutF32(&gs, 0.0f); PutF32(&gs, 0.0f); PutF32(&gs, 2.0f);
+  PutU32(&gs, 0u); PutU32(&gs, 0u);
+
+  std::vector<uint8_t> mlS;
+  PutI32(&mlS, 1);
+  PutI32(&mlS, -1);
+  std::vector<uint8_t> ml = WrapChunk(0x0001u, mlS);
+  AppendVec(&ml, BuildMaterialChunk({255, 255, 255, 255, "sweet", 0u}));
+
+  // Build VIF payload with positions, UVs, and per-vertex skin weights.
+  std::vector<uint8_t> vif;
+  PutU32(&vif, (0x04u << 24) | 4u);
+  PutU32(&vif, (0x6Du << 24) | (4u << 16) | 0u);  // V4_16 positions at slot 0
+  const int16_t pts[4][4] = {
+      {0, 0, 0, 0}, {1, 0, 0, 0}, {0, 0, 1, 0}, {1, 0, 1, 0}};
+  for (int i = 0; i < 4; ++i) {
+    for (int c = 0; c < 4; ++c) PutI16(&vif, pts[i][c]);
+  }
+  PutU32(&vif, (0x65u << 24) | (4u << 16) | 1u);  // V2_16 UVs at slot 1
+  for (int i = 0; i < 4; ++i) {
+    PutI16(&vif, (i & 1) ? 4096 : 0);
+    PutI16(&vif, (i & 2) ? 4096 : 0);
+  }
+  PutU32(&vif, (0x6Cu << 24) | (4u << 16) | 4u);  // V4_32 weights at slot 4
+  const uint32_t weightBits = 0x3F800000u;  // 1.0f with low 10 bits clear
+  for (int i = 0; i < 4; ++i) {
+    uint32_t remappedBone = (i == 3) ? 2u : 0u;
+    PutU32(&vif, weightBits | ((remappedBone + 1u) << 2));
+    PutU32(&vif, 0u);
+    PutU32(&vif, 0u);
+    PutU32(&vif, 0u);
+  }
+  PutU32(&vif, 0x14u << 24);  // MSCAL
+  while (vif.size() % 16u != 0) vif.push_back(0u);
+  uint32_t qwc = static_cast<uint32_t>(vif.size() / 16u);
+
+  std::vector<uint8_t> dma;
+  PutU32(&dma, (7u << 28) | qwc);
+  PutU32(&dma, 0u);
+  PutU32(&dma, 0u);
+  PutU32(&dma, 0u);
+  AppendVec(&dma, vif);
+
+  std::vector<uint8_t> natS;
+  PutU32(&natS, 4u);  // rwPLATFORM_SKY2
+  PutU32(&natS, static_cast<uint32_t>(dma.size()));
+  PutU32(&natS, 0u);
+  AppendVec(&natS, dma);
+
+  std::vector<uint8_t> bm;
+  PutU32(&bm, 1u);  // tristrip
+  PutU32(&bm, 1u);
+  PutU32(&bm, 4u);
+  PutU32(&bm, 4u);
+  PutU32(&bm, 0u);
+
+  // Split table maps bone 3 to remapped index 2 with numRLE set to 0.
+  std::vector<uint8_t> skin;
+  PutU32(&skin, 4u);  // rwPLATFORM_SKY2
+  PutU32(&skin, 4u);  // nb=4, nub=0
+  for (uint32_t b = 0; b < 4u; ++b) {
+    float mat[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+    if (b == 3u) mat[14] = 12.0f;
+    for (int k = 0; k < 16; ++k) PutF32(&skin, mat[k]);
+  }
+  for (int i = 0; i < 16; ++i) skin.push_back(0u);
+  PutU32(&skin, 4u);  // boneLimit
+  PutU32(&skin, 1u);  // numMeshes
+  PutU32(&skin, 0u);  // numRLE
+  skin.push_back(0u);
+  skin.push_back(1u);
+  skin.push_back(3u);
+  skin.push_back(2u);
+
+  std::vector<uint8_t> ext = WrapChunk(0x050Eu, bm);
+  AppendVec(&ext, WrapChunk(0x0510u, WrapChunk(0x0001u, natS)));
+  AppendVec(&ext, WrapChunk(0x0116u, WrapChunk(0x0001u, skin)));
+
+  std::vector<uint8_t> body = WrapChunk(0x0001u, gs);
+  AppendVec(&body, WrapChunk(0x0008u, ml));
+  AppendVec(&body, WrapChunk(0x0003u, ext));
+  std::vector<std::vector<uint8_t> > g(1, WrapChunk(0x000Fu, body));
+  std::vector<std::pair<int32_t, int32_t> > a(1, std::make_pair(1, 0));
+  return BuildClump(f, g, a);
+}
+
+static void TestPs2SkinSplitRemap() {
+  std::string root = CreateTempRoot("ps2skin");
+  EXPECT_TRUE(!root.empty(), "created PS2 skin temp dir");
+  MakeDir(root + "/models");
+
+  std::vector<std::pair<std::string, std::vector<uint8_t> > > imgFiles;
+  std::vector<uint8_t> sweetTxd = WrapTxd(std::vector<std::vector<uint8_t> >(
+      1, BuildPs2Pal8Texture("sweet", 32, 32, 60, 120, 60, 128)));
+  imgFiles.push_back(std::make_pair("sweet.dff", BuildPs2SkinnedPedDff()));
+  imgFiles.push_back(std::make_pair("sweet.txd", sweetTxd));
+  WriteFile(root + "/models/gta3.img", BuildImgVer2(imgFiles));
+
+  PortBannerExtractedScene sc;
+  EXPECT_TRUE(PortBannerExtractScene(root.c_str(),
+                                     PORT_BANNER_PRESET_GROVE_STREET, &sc) ==
+                  PORT_BANNER_EXTRACT_OK,
+              "PS2 skinned ped extraction succeeds");
+
+  bool sawSweetMesh = false;
+  float maxExtent = 0.0f;
+  for (size_t mi = 0; mi < sc.meshes.size(); ++mi) {
+    int32_t matIdx = sc.meshes[mi].materialIndex;
+    int32_t texIdx = sc.materials[matIdx].textureIndex;
+    if (texIdx < 0 || sc.textures[texIdx].name != "sweet:sweet") continue;
+    sawSweetMesh = true;
+    for (int k = 0; k < 3; ++k) {
+      if (sc.meshes[mi].bboxSize[k] > maxExtent) {
+        maxExtent = sc.meshes[mi].bboxSize[k];
+      }
+    }
+  }
+  EXPECT_TRUE(sawSweetMesh, "PS2 skinned ped emits sweet mesh");
+  EXPECT_TRUE(maxExtent > 12.0f,
+              "PS2 RpSkin split remap un-remaps vertex 3 to bone 3");
+  RemoveTree(root);
+}
+
 }  // namespace
 
 int main() {
@@ -1220,6 +1360,7 @@ int main() {
   TestPcFullPipelineAndPresets();
   TestModOversizeFallback();
   TestPs2FallbackAndVagDecoder();
+  TestPs2SkinSplitRemap();
   if (gFailures > 0) {
     fprintf(stderr, "banner_assets_3ds_test: %d failure(s)\n", gFailures);
     return 1;

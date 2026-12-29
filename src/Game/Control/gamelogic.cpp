@@ -828,6 +828,9 @@ void CGameLogic::RestorePlayerStuffDuringResurrection(CPlayerPed *pPlayerPed,
   pPlayerPed->m_nFlags.bRemoveFromWorld = false;
   pPlayerPed->ClearWeaponTarget();
   pPlayerPed->SetInitialState(false);
+#ifdef PLATFORM_3DS
+  CCheat::ClearCheat(CCheat::ADRENALINE_CHEAT);
+#endif
   pPlayerPed->m_acquaintances =
       CPedType::GetPedTypeAcquaintances(pPlayerPed->GetPedType());
 

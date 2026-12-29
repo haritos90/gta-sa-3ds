@@ -6,6 +6,10 @@
 // startup (84faa0-84fb40, #383)
 #include "../Core/Camera.h"
 #include "../Vehicles/handlingMgr.h"
+#ifdef PLATFORM_3DS
+#include "../Core/Renderer.h"
+#include "../Core/World.h"
+#endif
 
 CDummyObject::CDummyObject() {}
 
@@ -39,8 +43,14 @@ CObject *CDummyObject::CreateObject() {
   m_nFlags.bIsVisible = false;
   m_nFlags.bUsesCollision = false;
 
-  pObject->SetLod(GetLod());
+  CEntity *pOldLod = GetLod();
+  pObject->SetLod(pOldLod);
   SetLod(nullptr);
+#ifdef PLATFORM_3DS
+  if (pOldLod != nullptr)
+    CRenderer::PortInvalidateDummySector(SECTOR_FROM_COORD(GetPosition().x),
+                                         SECTOR_FROM_COORD(GetPosition().y));
+#endif
 
   return pObject;
 }
@@ -64,6 +74,13 @@ void CDummyObject::UpdateFromObject(CObject *pObject) {
     m_nFlags.bUsesCollision = pObject->m_nFlags.bUsesCollision;
   }
 
-  SetLod(pObject->GetLod());
+  CEntity *pOldLod = GetLod();
+  CEntity *pNewLod = pObject->GetLod();
+  SetLod(pNewLod);
   pObject->SetLod(nullptr);
+#ifdef PLATFORM_3DS
+  if (pOldLod != pNewLod)
+    CRenderer::PortInvalidateDummySector(SECTOR_FROM_COORD(GetPosition().x),
+                                         SECTOR_FROM_COORD(GetPosition().y));
+#endif
 }

@@ -1968,8 +1968,7 @@ done:
    {
       if (!ensure_etc1_lookup_table())
          return;
-      if (g_etc1_scope_count == 0)
-         g_etc1_manual_hold = true;
+      g_etc1_manual_hold = true;
    }
 
    void pack_etc1_block_shutdown()

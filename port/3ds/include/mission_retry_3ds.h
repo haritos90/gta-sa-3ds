@@ -82,7 +82,10 @@ struct PortMissionRetryState {
     bool missionFailedDuringRun;
     bool loadPending;
     bool replaying;
+    bool skippedInVehicle;
+    bool hasLastMission;
     uint32_t snapshotMissionId;
+    uint32_t lastMissionId;
     PortMissionRetryPromptState promptState;
     uint32_t promptShownAtMs;
 };
@@ -105,7 +108,9 @@ bool PortMissionRetryValidateFile(const char *path, uint32_t expectedSaveBytes, 
 void PortMissionRetryStateInit(PortMissionRetryState *state);
 void PortMissionRetryStateOnCaptureSuccess(PortMissionRetryState *state, uint32_t missionId);
 void PortMissionRetryStateOnCaptureSkipped(PortMissionRetryState *state);
+void PortMissionRetryStateOnCaptureSkippedInVehicle(PortMissionRetryState *state);
 void PortMissionRetryStateOnCaptureFailed(PortMissionRetryState *state);
+void PortMissionRetryStateSetLastMission(PortMissionRetryState *state, uint32_t missionId);
 void PortMissionRetryStateOnRelaunchLoaded(PortMissionRetryState *state, uint32_t missionId);
 bool PortMissionRetryStateConsumeReplayLaunch(PortMissionRetryState *state, uint32_t missionId);
 void PortMissionRetryStateOnFailCommand(PortMissionRetryState *state);
@@ -119,6 +124,8 @@ bool PortMissionRetryStateRequestLoad(PortMissionRetryState *state);
 bool PortMissionRetryStateConsumeLoadPending(PortMissionRetryState *state);
 bool PortMissionRetryStateTickPrompt(PortMissionRetryState *state, const PortMissionRetryTickInput &input);
 bool PortMissionRetryStateCanShowPauseEntry(const PortMissionRetryState &state);
+bool PortMissionRetryStateIsSkippedInVehicle(const PortMissionRetryState &state);
+bool PortMissionRetryStateHeaderMatches(const PortMissionRetryState &state, const PortMissionRetryHeader &header);
 bool PortMissionRetryStateIsPromptVisible(const PortMissionRetryState &state);
 uint32_t PortMissionRetryStatePromptRemainingMs(const PortMissionRetryState &state, uint32_t nowMs);
 int PortMissionRetryStatePromptSecondsLeft(const PortMissionRetryState &state, uint32_t nowMs);
@@ -134,6 +141,9 @@ bool PortMissionRetryFileValid(uint32_t expectedSaveBytes, PortMissionRetryHeade
 void PortMissionRetryRemoveFiles();
 
 bool PortMissionRetryAvailable();
+bool PortMissionRetryIsSkippedInVehicle();
+bool PortMissionRetryIsMissionActive();
+bool PortMissionRetryHeaderMatchesExpected(const PortMissionRetryHeader &header);
 bool PortMissionRetryIsLoadPending();
 bool PortMissionRetryConsumeLoadPending();
 bool PortMissionRetryIsReplaying();
@@ -144,7 +154,9 @@ int PortMissionRetryPromptSecondsLeft(uint32_t nowMs);
 
 void PortMissionRetryOnCaptureSuccess(uint32_t missionId);
 void PortMissionRetryOnCaptureSkipped();
+void PortMissionRetryOnCaptureSkippedInVehicle();
 void PortMissionRetryOnCaptureFailed();
+void PortMissionRetryRecordLastMission(uint32_t missionId);
 void PortMissionRetryMarkJustRelaunched(uint32_t missionId);
 bool PortMissionRetryConsumeReplayLaunch(uint32_t missionId);
 void PortMissionRetryOnFailCommand();

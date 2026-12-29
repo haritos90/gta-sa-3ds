@@ -266,6 +266,28 @@ void ResetCommonFont(float wrapLeft, float wrapRight, float centreSize, int8 edg
     CFont::SetCentreSize(centreSize);
 }
 
+size_t ClampUtf8Boundary(const char *s, size_t len)
+{
+    if (len == 0)
+        return 0;
+    size_t back = 0;
+    while (back < 3 && back < len && ((unsigned char)s[len - 1 - back] & 0xC0u) == 0x80u)
+        back++;
+    if (back >= len)
+        return len;
+    const unsigned char lead = (unsigned char)s[len - 1 - back];
+    size_t expected = 0;
+    if (lead >= 0xC2u && lead <= 0xDFu)
+        expected = 2;
+    else if (lead >= 0xE0u && lead <= 0xEFu)
+        expected = 3;
+    else if (lead >= 0xF0u && lead <= 0xF4u)
+        expected = 4;
+    if (expected > 0 && back + 1 < expected)
+        return len - 1 - back;
+    return len;
+}
+
 // Wrap a single paragraph into measured pixel-width lines before drawing.
 int WrapNoticeLines(const char *src, float maxWidth, char outLines[][160], int maxLines)
 {
@@ -293,7 +315,9 @@ int WrapNoticeLines(const char *src, float maxWidth, char outLines[][160], int m
                     p = wordStart;
                     break;
                 }
-                wordLen = sizeof(test) - 1;
+                wordLen = ClampUtf8Boundary(wordStart, sizeof(test) - 1);
+                if (!wordLen)
+                    break;
                 p = wordStart + wordLen;
             }
 
