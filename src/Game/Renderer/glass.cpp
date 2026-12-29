@@ -941,6 +941,9 @@ void CGlass::Render() {
   RwRenderStateSet(rwRENDERSTATESRCBLEND, (void *)rwBLENDSRCALPHA);
   RwRenderStateSet(rwRENDERSTATEDESTBLEND, (void *)rwBLENDINVSRCALPHA);
   RwRenderStateSet(rwRENDERSTATEFOGENABLE, (void *)FALSE);
+#ifdef PLATFORM_3DS
+  RwRenderStateSet(rwRENDERSTATEVERTEXALPHAENABLE, (void *)FALSE);
+#endif
 }
 
 void CGlass::BreakGlassPhysically(CVector Coors, float Radius) {

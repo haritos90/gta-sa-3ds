@@ -525,6 +525,9 @@ void CClouds::Render() {
 #endif
     }
   }
+#ifdef PLATFORM_3DS
+  RwRenderStateSet(rwRENDERSTATEVERTEXALPHAENABLE, (void *)FALSE);
+#endif
 }
 
 void CClouds::SetUpOneSkyPoly(CVector Coors1, CVector Coors2, CVector Coors3,

@@ -996,6 +996,9 @@ void CBulletTraces::Render() {
   RwRenderStateSet(rwRENDERSTATESRCBLEND, (void *)rwBLENDSRCALPHA);
   RwRenderStateSet(rwRENDERSTATEDESTBLEND, (void *)rwBLENDINVSRCALPHA);
   RwRenderStateSet(rwRENDERSTATECULLMODE, (void *)rwCULLMODECULLBACK);
+#ifdef PLATFORM_3DS
+  RwRenderStateSet(rwRENDERSTATEVERTEXALPHAENABLE, (void *)FALSE);
+#endif
 }
 
 void CBulletTraces::Update() {
@@ -1395,6 +1398,9 @@ void CBrightLights::Render() {
   RenderOutGeometryBuffer();
 
   RwRenderStateSet(rwRENDERSTATEVERTEXALPHAENABLE, (void *)FALSE);
+#ifdef PLATFORM_3DS
+  RwRenderStateSet(rwRENDERSTATECULLMODE, (void *)rwCULLMODECULLBACK);
+#endif
   NumBrightLights = 0;
 }
 
@@ -1548,6 +1554,9 @@ void CShinyTexts::Render() {
   RwRenderStateSet(rwRENDERSTATEZWRITEENABLE, (void *)TRUE);
   RwRenderStateSet(rwRENDERSTATESRCBLEND, (void *)rwBLENDSRCALPHA);
   RwRenderStateSet(rwRENDERSTATEDESTBLEND, (void *)rwBLENDINVSRCALPHA);
+#ifdef PLATFORM_3DS
+  RwRenderStateSet(rwRENDERSTATECULLMODE, (void *)rwCULLMODECULLBACK);
+#endif
 }
 
 void CShinyTexts::RenderOutGeometryBuffer() {
@@ -1917,6 +1926,11 @@ void C3dMarkers::Update() {
 
 void C3dMarkers::Render() {
   NumActiveMarkers = 0;
+#ifdef PLATFORM_3DS
+  // Ensure 3D markers and subsequent checkpoints use standard alpha blending.
+  RwRenderStateSet(rwRENDERSTATESRCBLEND, (void *)rwBLENDSRCALPHA);
+  RwRenderStateSet(rwRENDERSTATEDESTBLEND, (void *)rwBLENDINVSRCALPHA);
+#endif
 
   bool hasUserMarkers = false;
   for (Int32 i = 0; i < MAX_NUM_USER_3DMARKERS; i++) {
@@ -2357,6 +2371,10 @@ void CCheckpoint::Render() {
       RwRenderStateSet(rwRENDERSTATEVERTEXALPHAENABLE, (void *)TRUE);
       RwRenderStateSet(rwRENDERSTATETEXTUREADDRESS,
                        (void *)rwTEXTUREADDRESSWRAP);
+#ifdef PLATFORM_3DS
+      RwRenderStateSet(rwRENDERSTATESRCBLEND, (void *)rwBLENDSRCALPHA);
+      RwRenderStateSet(rwRENDERSTATEDESTBLEND, (void *)rwBLENDINVSRCALPHA);
+#endif
 
       RwV3d ScreenCoors;
       float ScaleX, ScaleY;

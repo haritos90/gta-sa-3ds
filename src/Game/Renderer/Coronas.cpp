@@ -1276,6 +1276,14 @@ void CCoronas::Render() {
 #endif
 
   CSprite::FlushSpriteBuffer();
+#ifdef PLATFORM_3DS
+  // Restore alpha blending so additive coronas never leak into later effects.
+  RwRenderStateSet(rwRENDERSTATESRCBLEND, (void *)rwBLENDSRCALPHA);
+  RwRenderStateSet(rwRENDERSTATEDESTBLEND, (void *)rwBLENDINVSRCALPHA);
+  RwRenderStateSet(rwRENDERSTATEVERTEXALPHAENABLE, (void *)FALSE);
+  RwRenderStateSet(rwRENDERSTATEZWRITEENABLE, (void *)TRUE);
+  RwRenderStateSet(rwRENDERSTATEZTESTENABLE, (void *)TRUE);
+#endif
 }
 
 void CCoronas::RenderReflections() {

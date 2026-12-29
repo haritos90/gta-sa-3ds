@@ -792,6 +792,9 @@ void RenderScene() {
                 PORT_FX_CLASS(PORT_FX_WEATHER, CWeather::RenderRainStreaks()));
     PORT_RENDER(PORT_RENDER_CORONAS, CCoronas::RenderSunReflection());
   }
+#ifdef PLATFORM_3DS
+  RwRenderStateSet(rwRENDERSTATECULLMODE, (void *)rwCULLMODECULLBACK);
+#endif
 
   if (bUnderWater) {
     RwRenderStateSet(rwRENDERSTATECULLMODE, (void *)rwCULLMODECULLNONE);

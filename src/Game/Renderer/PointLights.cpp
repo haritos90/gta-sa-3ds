@@ -903,8 +903,16 @@ void CPointLights::RenderFogEffect() {
     }
   }
 
-  if (bRenderStateSet)
+  if (bRenderStateSet) {
     CSprite::FlushSpriteBuffer();
+#ifdef PLATFORM_3DS
+    RwRenderStateSet(rwRENDERSTATESRCBLEND, (void *)rwBLENDSRCALPHA);
+    RwRenderStateSet(rwRENDERSTATEDESTBLEND, (void *)rwBLENDINVSRCALPHA);
+    RwRenderStateSet(rwRENDERSTATEVERTEXALPHAENABLE, (void *)FALSE);
+    RwRenderStateSet(rwRENDERSTATEZWRITEENABLE, (void *)TRUE);
+    RwRenderStateSet(rwRENDERSTATEZTESTENABLE, (void *)TRUE);
+#endif
+  }
 }
 
 bool CPointLights::ProcessVerticalLineUsingCache(CVector Coors,

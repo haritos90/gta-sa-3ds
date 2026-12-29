@@ -290,6 +290,9 @@ void CRope::Render() {
           RwIm3DEnd();
         }
       }
+#ifdef PLATFORM_3DS
+      RwRenderStateSet(rwRENDERSTATEVERTEXALPHAENABLE, (void *)FALSE);
+#endif
     }
   }
 }

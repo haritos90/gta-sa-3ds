@@ -512,6 +512,9 @@ void CBirds::Render() {
     RwRenderStateSet(rwRENDERSTATETEXTURERASTER, pRaster);
 
     CBrightLights::RenderOutGeometryBuffer();
+#ifdef PLATFORM_3DS
+    RwRenderStateSet(rwRENDERSTATEVERTEXALPHAENABLE, (void *)FALSE);
+#endif
   }
 }
 

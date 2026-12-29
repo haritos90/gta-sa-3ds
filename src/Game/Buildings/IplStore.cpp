@@ -314,7 +314,7 @@ static void PortInvalidateLodTransitionSectors(CEntity *pLod,
     rect.right = WORLD_HALF_SIZE - 1.0f;
   if (rect.bottom < -WORLD_HALF_SIZE)
     rect.bottom = -WORLD_HALF_SIZE;
-  if (rect.top > WORLD_HALF_SIZE)
+  if (rect.top >= WORLD_HALF_SIZE)
     rect.top = WORLD_HALF_SIZE - 1.0f;
 
   if (pLod->m_nFlags.bIsBIGBuilding) {
@@ -326,7 +326,7 @@ static void PortInvalidateLodTransitionSectors(CEntity *pLod,
       for (int32 x = nLeft; x <= nRight; x++)
         CRenderer::PortInvalidateLodSector(x, y);
   }
-  if (!pLod->m_nFlags.bIsBIGBuilding || oldChildren == 1) {
+  if (!pLod->m_nFlags.bIsBIGBuilding) {
     const int32 nLeft = SECTOR_FROM_COORD(rect.left);
     const int32 nBottom = SECTOR_FROM_COORD(rect.bottom);
     const int32 nRight = SECTOR_FROM_COORD(rect.right);

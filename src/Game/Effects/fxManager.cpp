@@ -227,6 +227,11 @@ void FxManager_c::Render(RwCamera *camPtr, bool8 doHeatHaze) {
     RwRenderStateSet(rwRENDERSTATEALPHATESTFUNCTIONREF, (void *)0);
     RwRenderStateSet(rwRENDERSTATEZWRITEENABLE, (void *)TRUE);
     RwRenderStateSet(rwRENDERSTATEZTESTENABLE, (void *)TRUE);
+#ifdef PLATFORM_3DS
+    RwRenderStateSet(rwRENDERSTATESRCBLEND, (void *)rwBLENDSRCALPHA);
+    RwRenderStateSet(rwRENDERSTATEDESTBLEND, (void *)rwBLENDINVSRCALPHA);
+    RwRenderStateSet(rwRENDERSTATEVERTEXALPHAENABLE, (void *)FALSE);
+#endif
     return;
   }
 
@@ -253,6 +258,12 @@ void FxManager_c::Render(RwCamera *camPtr, bool8 doHeatHaze) {
 
   RwRenderStateSet(rwRENDERSTATEZWRITEENABLE, (void *)TRUE);
   RwRenderStateSet(rwRENDERSTATEZTESTENABLE, (void *)TRUE);
+#ifdef PLATFORM_3DS
+  // Restore standard alpha blending after additive particle emitters finish.
+  RwRenderStateSet(rwRENDERSTATESRCBLEND, (void *)rwBLENDSRCALPHA);
+  RwRenderStateSet(rwRENDERSTATEDESTBLEND, (void *)rwBLENDINVSRCALPHA);
+  RwRenderStateSet(rwRENDERSTATEVERTEXALPHAENABLE, (void *)FALSE);
+#endif
 }
 
 void FxManager_c::UnloadFxProject() {

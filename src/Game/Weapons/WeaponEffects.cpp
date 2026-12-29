@@ -236,11 +236,21 @@ void CWeaponEffects::Render() {
         }
         RwRenderStateSet(rwRENDERSTATEZWRITEENABLE, (void *)true);
         RwRenderStateSet(rwRENDERSTATEZTESTENABLE, (void *)true);
+#ifdef PLATFORM_3DS
+        RwRenderStateSet(rwRENDERSTATEVERTEXALPHAENABLE, (void *)FALSE);
+        RwRenderStateSet(rwRENDERSTATESRCBLEND, (void *)rwBLENDSRCALPHA);
+        RwRenderStateSet(rwRENDERSTATEDESTBLEND, (void *)rwBLENDINVSRCALPHA);
+        RwRenderStateSet(rwRENDERSTATECULLMODE, (void *)rwCULLMODECULLBACK);
+#endif
       } else {
         RwRenderStateSet(rwRENDERSTATEZWRITEENABLE, (void *)false);
         RwRenderStateSet(rwRENDERSTATEZTESTENABLE, (void *)false);
         RwRenderStateSet(rwRENDERSTATEVERTEXALPHAENABLE, (void *)true);
         RwRenderStateSet(rwRENDERSTATETEXTURERASTER, nullptr);
+#ifdef PLATFORM_3DS
+        RwRenderStateSet(rwRENDERSTATESRCBLEND, (void *)rwBLENDSRCALPHA);
+        RwRenderStateSet(rwRENDERSTATEDESTBLEND, (void *)rwBLENDINVSRCALPHA);
+#endif
         CSprite::CalcScreenCoors(gCrossHair[C].m_vecTargetPos, &ScreenCoords,
                                  &ScaleX, &ScaleY, false, false);
         if (ScreenCoords.x > RsGlobal.screenWidth || ScreenCoords.x < 0.0f ||
@@ -411,6 +421,11 @@ void CWeaponEffects::Render() {
         RwRenderStateSet(rwRENDERSTATEVERTEXALPHAENABLE, (void *)false);
         RwRenderStateSet(rwRENDERSTATEZWRITEENABLE, (void *)true);
         RwRenderStateSet(rwRENDERSTATEZTESTENABLE, (void *)true);
+#ifdef PLATFORM_3DS
+        RwRenderStateSet(rwRENDERSTATESRCBLEND, (void *)rwBLENDSRCALPHA);
+        RwRenderStateSet(rwRENDERSTATEDESTBLEND, (void *)rwBLENDINVSRCALPHA);
+        RwRenderStateSet(rwRENDERSTATECULLMODE, (void *)rwCULLMODECULLBACK);
+#endif
       }
     }
   }
@@ -487,6 +502,12 @@ void CWeaponEffects::Render() {
     }
     RwRenderStateSet(rwRENDERSTATEZWRITEENABLE, (void *)true);
     RwRenderStateSet(rwRENDERSTATEZTESTENABLE, (void *)true);
+#ifdef PLATFORM_3DS
+    RwRenderStateSet(rwRENDERSTATEVERTEXALPHAENABLE, (void *)FALSE);
+    RwRenderStateSet(rwRENDERSTATESRCBLEND, (void *)rwBLENDSRCALPHA);
+    RwRenderStateSet(rwRENDERSTATEDESTBLEND, (void *)rwBLENDINVSRCALPHA);
+    RwRenderStateSet(rwRENDERSTATECULLMODE, (void *)rwCULLMODECULLBACK);
+#endif
   }
   for (Int32 C = 0; C < NUM_CROSSHAIRS; C++)
     CWorld::Players[C].CrossHair.Render(C);

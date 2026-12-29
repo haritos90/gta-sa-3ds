@@ -685,6 +685,8 @@ void CPlantMgr::Render() {
     RwRenderStateSet(rwRENDERSTATEALPHATESTFUNCTION,
                      (void *)rwALPHATESTFUNCTIONGREATEREQUAL);
     RwRenderStateSet(rwRENDERSTATEALPHATESTFUNCTIONREF, (void *)0);
+    RwRenderStateSet(rwRENDERSTATEVERTEXALPHAENABLE, (void *)FALSE);
+    RwRenderStateSet(rwRENDERSTATECULLMODE, (void *)rwCULLMODECULLBACK);
     return;
   }
 #endif
@@ -829,7 +831,10 @@ void CPlantMgr::Render() {
   RwRenderStateSet(rwRENDERSTATEALPHATESTFUNCTION,
                    (void *)rwALPHATESTFUNCTIONGREATEREQUAL);
   RwRenderStateSet(rwRENDERSTATEALPHATESTFUNCTIONREF, (void *)nullptr);
-#ifndef PLATFORM_3DS
+#ifdef PLATFORM_3DS
+  RwRenderStateSet(rwRENDERSTATEVERTEXALPHAENABLE, (void *)FALSE);
+  RwRenderStateSet(rwRENDERSTATECULLMODE, (void *)rwCULLMODECULLBACK);
+#else
   if (bPS2Visuals) {
     RwRenderStateSet(rwRENDERSTATECULLMODE, (void *)(uintptr_t)cullMode);
     RwD3D9SetRenderState(D3DRS_ZFUNC, D3DCMP_LESSEQUAL);
