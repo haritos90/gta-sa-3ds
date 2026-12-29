@@ -547,6 +547,10 @@ int PortUpdateNetHttpsRequest(const char *host, uint16_t port, const char *path,
         if (rc == 0 || rc == MBEDTLS_ERR_SSL_PEER_CLOSE_NOTIFY)
             break;
         if (rc < 0) {
+            if (shouldCancel && shouldCancel(user)) {
+                SetError(errorOut, errorSize, "CANCELLED");
+                goto cleanup;
+            }
             unsigned absRc = (unsigned)(-rc);
             char diag[128];
             snprintf(diag, sizeof(diag), "host=%s read rc=-0x%04X errno=%d revents=0x%X",

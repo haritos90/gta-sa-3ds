@@ -1110,15 +1110,22 @@ static void *floor1_inverse1(vorbis_block *vb,vorbis_look_floor *in){
 
 /* Scan backward to find highest non-zero spectral bin to truncate floor rendering. */
 static int floor1_nonzero_limit(const float *out, int n){
-  const ogg_uint32_t *u=(const ogg_uint32_t *)out;
   int limit=n;
   while(limit>=4){
-    ogg_uint32_t m=(u[limit-1] | u[limit-2] | u[limit-3] | u[limit-4]) & 0x7fffffffu;
-    if(m)break;
+    ogg_uint32_t u0,u1,u2,u3;
+    memcpy(&u0,out+limit-1,sizeof(u0));
+    memcpy(&u1,out+limit-2,sizeof(u1));
+    memcpy(&u2,out+limit-3,sizeof(u2));
+    memcpy(&u3,out+limit-4,sizeof(u3));
+    if(((u0 | u1 | u2 | u3) & 0x7fffffffu)!=0u)break;
     limit-=4;
   }
-  while(limit>0 && (u[limit-1] & 0x7fffffffu)==0u)
+  while(limit>0){
+    ogg_uint32_t u;
+    memcpy(&u,out+limit-1,sizeof(u));
+    if((u & 0x7fffffffu)!=0u)break;
     limit--;
+  }
   return limit;
 }
 

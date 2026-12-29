@@ -1033,6 +1033,14 @@ void CAEStreamingChannel::Service() {
       if (PrepareStream(tempStream, 0, false) == 0) {
         if (!wasPaused)
           Play(0, 0, 1.0f);
+#ifdef PLATFORM_3DS
+        else {
+          LockState();
+          if (m_trackStatus == STREAM_STATUS_STARTING)
+            m_trackStatus = STREAM_STATUS_PAUSED;
+          UnlockState();
+        }
+#endif
       } else {
         delete tempStream;
         LockState();
@@ -1055,11 +1063,13 @@ void CAEStreamingChannel::Service() {
       m_lastWrittenSlot = playSlot;
       LeaveCriticalSection(&PlayTimeLock);
     } else {
+      if (m_trackStatus != STREAM_STATUS_PAUSED) {
 #if defined(PLATFORM_3DS) && defined(GTASA_3DS_RUN_REPORTS)
-      if (m_trackStatus != STREAM_STATUS_STARVED)
-        PortAudioStatsStreamStarved();
+        if (m_trackStatus != STREAM_STATUS_STARVED)
+          PortAudioStatsStreamStarved();
 #endif
-      m_trackStatus = STREAM_STATUS_STARVED;
+        m_trackStatus = STREAM_STATUS_STARVED;
+      }
       UnlockState();
       return;
     }

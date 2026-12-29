@@ -3407,8 +3407,17 @@ void CMenuManager::CheckSliderMovement(int8 LeftRight) {
 
 void CMenuManager::SwitchToNewScreen(int8 newCurrentScreen) {
 #ifdef PLATFORM_3DS
-  // The settings changed on a page are written once, when the page is left.
-  UserSettingsSave();
+  // Save edits when leaving a page, except across Graphics submenus before Cancel Changes.
+  const int8 prevScreenForSave = CurrentScreen;
+  int8 targetScreenForSave = newCurrentScreen;
+  if (newCurrentScreen == SCREEN_GO_BACK)
+    targetScreenForSave = aScreens[CurrentScreen].m_nParentScreen;
+  else if (!newCurrentScreen)
+    targetScreenForSave =
+        aScreens[CurrentScreen].m_aEntries[CurrentOption].m_nTargetMenu;
+  if (PortFrontendShouldSaveOnScreenSwitch(prevScreenForSave,
+                                           targetScreenForSave))
+    UserSettingsSave();
 #endif
   PreviousScreen = CurrentScreen;
   DisplayWarningScreenForUnboundControls = REDEFINE_ERROR_UNBOUND_OK;

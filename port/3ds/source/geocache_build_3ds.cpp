@@ -7,6 +7,7 @@
 #include <rpmatfx.h>
 #include <rpuvanim.h>
 
+#include <limits.h>
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
@@ -427,6 +428,48 @@ struct ValidatedEntry {
     RwInt32 totalTriangles;
 };
 
+bool ValidCachedEffectFloats(const GeoCache::EffectRecord &rec)
+{
+    for (int i = 0; i < 3; i++) {
+        if (!isfinite(rec.pos[i]))
+            return false;
+    }
+    switch (rec.type) {
+    case GeoCache::EFFECT_LIGHT:
+        return isfinite(rec.attr.light.lodDistance) && isfinite(rec.attr.light.size) &&
+               isfinite(rec.attr.light.coronaSize) && isfinite(rec.attr.light.shadowSize);
+    case GeoCache::EFFECT_PEDQUEUE:
+        for (int i = 0; i < 3; i++) {
+            if (!isfinite(rec.attr.pedQueue.queueDir[i]) || !isfinite(rec.attr.pedQueue.useDir[i]) ||
+                !isfinite(rec.attr.pedQueue.forwardDir[i]))
+                return false;
+        }
+        return true;
+    case GeoCache::EFFECT_INTERIOR:
+        return isfinite(rec.attr.interior.rot);
+    case GeoCache::EFFECT_ENTRYEXIT:
+        return isfinite(rec.attr.entryExit.prot) && isfinite(rec.attr.entryExit.wx) &&
+               isfinite(rec.attr.entryExit.wy) && isfinite(rec.attr.entryExit.spawnx) &&
+               isfinite(rec.attr.entryExit.spawny) && isfinite(rec.attr.entryExit.spawnz) &&
+               isfinite(rec.attr.entryExit.spawnrot);
+    case GeoCache::EFFECT_ROADSIGN:
+        return isfinite(rec.attr.roadsign.width) && isfinite(rec.attr.roadsign.height) &&
+               isfinite(rec.attr.roadsign.rotX) && isfinite(rec.attr.roadsign.rotY) &&
+               isfinite(rec.attr.roadsign.rotZ);
+    case GeoCache::EFFECT_COVERPOINT:
+        return isfinite(rec.attr.coverPoint.dirX) && isfinite(rec.attr.coverPoint.dirY);
+    case GeoCache::EFFECT_ESCALATOR:
+        for (int i = 0; i < 3; i++) {
+            if (!isfinite(rec.attr.escalator.coors1[i]) || !isfinite(rec.attr.escalator.coors2[i]) ||
+                !isfinite(rec.attr.escalator.coors3[i]))
+                return false;
+        }
+        return true;
+    default:
+        return true;
+    }
+}
+
 // Shared validation used before queuing a captured entry and before reconstructing an atomic.
 PortGeoCacheBuild ValidateCachedEntry(const uint8_t *buffer, uint32_t nativeBytes, ValidatedEntry *out,
                                       GeoCache::Group *stackGroups, uint32_t stackCapacity,
@@ -452,6 +495,8 @@ PortGeoCacheBuild ValidateCachedEntry(const uint8_t *buffer, uint32_t nativeByte
         if (!isfinite(info.sphere[i]))
             return PORT_GEOCACHE_DAMAGED;
     }
+    if (info.sphere[3] < 0.0f)
+        return PORT_GEOCACHE_DAMAGED;
     if (info.vertexCount == 0 || info.vertexCount > GeoCache::MAX_VERTICES || info.indexCount == 0 ||
         out->view.groupCount == 0 || out->view.groupCount > GeoCache::MAX_GROUPS)
         return PORT_GEOCACHE_DAMAGED;
@@ -502,14 +547,15 @@ PortGeoCacheBuild ValidateCachedEntry(const uint8_t *buffer, uint32_t nativeByte
         }
     }
 
-    RwInt32 totalTriangles = 0;
+    int64_t totalTriangles = 0;
     RwUInt32 headerMeshFlags = 0;
     for (uint32_t g = 0; g < out->view.groupCount; g++) {
         GeoCache::Group localGroup;
         GeoCache::Group *grp = groups ? &groups[g] : &localGroup;
         GeoCache::ReadGroup(out->view, g, grp);
         if (grp->indexCount == 0 || (uint64_t)grp->firstIndex + grp->indexCount > info.indexCount ||
-            MissingAssetsIsStandIn(grp->texture)) {
+            MissingAssetsIsStandIn(grp->texture) || !isfinite(grp->ambient) || !isfinite(grp->specular) ||
+            !isfinite(grp->diffuse)) {
             free(heapGroups);
             return PORT_GEOCACHE_DAMAGED;
         }
@@ -526,9 +572,13 @@ PortGeoCacheBuild ValidateCachedEntry(const uint8_t *buffer, uint32_t nativeByte
             return PORT_GEOCACHE_DAMAGED;
         }
         if (gpuPrim == GPU_TRIANGLES)
-            totalTriangles += (RwInt32)(grp->indexCount / 3);
+            totalTriangles += (int64_t)(grp->indexCount / 3);
         else if (grp->indexCount >= 3)
-            totalTriangles += (RwInt32)(grp->indexCount - 2);
+            totalTriangles += (int64_t)(grp->indexCount - 2);
+        if (totalTriangles > INT32_MAX) {
+            free(heapGroups);
+            return PORT_GEOCACHE_DAMAGED;
+        }
     }
 
     if (out->view.effectCount > 0 && g2dEffectPluginOffset <= 0) {
@@ -537,7 +587,8 @@ PortGeoCacheBuild ValidateCachedEntry(const uint8_t *buffer, uint32_t nativeByte
     }
     for (uint32_t e = 0; e < out->view.effectCount; e++) {
         GeoCache::EffectRecord rec;
-        if (GeoCache::ReadEffect(out->view, e, &rec) != GeoCache::REASON_OK || !ValidCachedEffectType(rec.type)) {
+        if (GeoCache::ReadEffect(out->view, e, &rec) != GeoCache::REASON_OK || !ValidCachedEffectType(rec.type) ||
+            !ValidCachedEffectFloats(rec)) {
             free(heapGroups);
             return PORT_GEOCACHE_DAMAGED;
         }
@@ -546,7 +597,7 @@ PortGeoCacheBuild ValidateCachedEntry(const uint8_t *buffer, uint32_t nativeByte
     out->vertexLayout = vertexLayout;
     out->vertBytes = expectedVertBytes;
     out->headerMeshFlags = headerMeshFlags;
-    out->totalTriangles = totalTriangles;
+    out->totalTriangles = (RwInt32)totalTriangles;
     if (outGroups)
         *outGroups = groups;
     if (outHeapGroups)

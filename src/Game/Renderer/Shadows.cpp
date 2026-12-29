@@ -1145,8 +1145,9 @@ void CShadows::StoreRealTimeShadow(CPhysical *pPhysical,
   const float maxDist =
       pPhysical->GetIsTypeVehicle()
           ? PORT_SHADOW_ATLAS_VEH_MAX_DIST
-          : (bIsPlayerEntity ? MAX_DISTANCE_PED_SHADOWS
-                             : PORT_SHADOW_ATLAS_PED_MAX_DIST);
+          : (bIsPlayerEntity
+                 ? MAX(MAX_DISTANCE_PED_SHADOWS, PORT_SHADOW_ATLAS_PED_MAX_DIST)
+                 : PORT_SHADOW_ATLAS_PED_MAX_DIST);
   const float maxDistSqr = maxDist * maxDist;
   const float visRadius =
       pRealTimeShadow->m_ClumpWorldBoundingSphere.radius + 2.0f;

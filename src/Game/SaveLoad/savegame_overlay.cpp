@@ -1472,11 +1472,84 @@ void CSaveGarage::CopyGarageOutOfSaveGarage(CGarage *pGarage) {
   pGarage->OriginalType = OriginalType;
 }
 
+#ifdef PLATFORM_3DS
+static bool IsHideOutGarageClosedOnSave(UInt8 type) {
+  switch (type) {
+  case CGarage::GARAGE_HIDEOUT_ONE:
+  case CGarage::GARAGE_HIDEOUT_TWO:
+  case CGarage::GARAGE_HIDEOUT_THREE:
+  case CGarage::GARAGE_HIDEOUT_FOUR:
+  case CGarage::GARAGE_HIDEOUT_FIVE:
+  case CGarage::GARAGE_HIDEOUT_SIX:
+  case CGarage::GARAGE_HIDEOUT_SEVEN:
+  case CGarage::GARAGE_HIDEOUT_EIGHT:
+  case CGarage::GARAGE_HIDEOUT_NINE:
+  case CGarage::GARAGE_HIDEOUT_TEN:
+  case CGarage::GARAGE_HIDEOUT_ELEVEN:
+  case CGarage::GARAGE_HIDEOUT_TWELVE:
+  case CGarage::GARAGE_HIDEOUT_THIRTEEN:
+  case CGarage::GARAGE_HIDEOUT_FOURTEEN:
+  case CGarage::GARAGE_HIDEOUT_FIFTEEN:
+  case CGarage::GARAGE_HIDEOUT_SIXTEEN:
+  case CGarage::GARAGE_HIDEOUT_EIGHTEEN:
+    return true;
+  default:
+    return false;
+  }
+}
+
+// Mirror StoreAndRemoveCarsForThisHideOut without modifying live garages or vehicles.
+static void SnapshotStoredCarForOpenHideOut(CGarage &garage, Int32 targetSlot,
+                                            CStoredCar *pOut) {
+  memset(pOut, 0, sizeof(*pOut));
+  Int32 found = 0;
+  CVehiclePool &pool = CPools::GetVehiclePool();
+  int32 i = pool.GetSize();
+  while (i--) {
+    CVehicle *pVehicle = pool.GetSlot(i);
+    if (!pVehicle || !garage.IsPointInsideGarage(pVehicle->GetPosition()))
+      continue;
+    if (pVehicle->GetVehicleCreatedBy() == MISSION_VEHICLE)
+      continue;
+    if (garage.EntityHasASphereWayOutsideGarage(
+            pVehicle, GARAGE_STORE_CAR_SPHERE_MARGIN))
+      continue;
+    if (found == targetSlot) {
+      pOut->StoreCar(pVehicle);
+      return;
+    }
+    found++;
+  }
+}
+#endif
+
 bool CGarages::Save() {
   Int32 C, G, Garage;
   CSaveGarage SaveGarage;
 
+#ifdef PLATFORM_3DS
+  const bool savingMissionRetry = CGenericGameStorage::IsSavingMissionRetry();
+  Int8 openHideoutForSafehouse[NUM_SAFEHOUSES];
+  if (savingMissionRetry) {
+    memset(openHideoutForSafehouse, -1, sizeof(openHideoutForSafehouse));
+    const UInt32 garageCount =
+        NumGarages < (UInt32)MAX_NUM_GARAGES ? NumGarages
+                                             : (UInt32)MAX_NUM_GARAGES;
+    for (UInt32 index = 0; index < garageCount; index++) {
+      if (IsHideOutGarageClosedOnSave(aGarages[index].Type) &&
+          aGarages[index].GetState() != CGarage::GSTATE_CLOSED) {
+        const Int32 shIndex =
+            FindSafeHouseIndexForGarageType(aGarages[index].Type);
+        if (shIndex >= 0 && shIndex < NUM_SAFEHOUSES)
+          openHideoutForSafehouse[shIndex] = (Int8)index;
+      }
+    }
+  } else {
+    CloseHideOutGaragesBeforeSave();
+  }
+#else
   CloseHideOutGaragesBeforeSave();
+#endif
 
   CGenericGameStorage::SaveDataToWorkBuffer(&NumGarages, sizeof(NumGarages));
   CGenericGameStorage::SaveDataToWorkBuffer(&BombsAreFree,
@@ -1498,8 +1571,21 @@ bool CGarages::Save() {
 
   for (C = 0; C < MAX_STORED_CARS_IN_SAFEHOUSE; C++) {
     for (G = 0; G < NUM_SAFEHOUSES; G++) {
+#ifdef PLATFORM_3DS
+      if (savingMissionRetry && openHideoutForSafehouse[G] >= 0) {
+        CStoredCar scratchCar;
+        SnapshotStoredCarForOpenHideOut(
+            aGarages[openHideoutForSafehouse[G]], C, &scratchCar);
+        CGenericGameStorage::SaveDataToWorkBuffer(&scratchCar,
+                                                  sizeof(CStoredCar));
+      } else {
+        CGenericGameStorage::SaveDataToWorkBuffer(&aCarsInSafeHouse[G][C],
+                                                  sizeof(CStoredCar));
+      }
+#else
       CGenericGameStorage::SaveDataToWorkBuffer(&aCarsInSafeHouse[G][C],
                                                 sizeof(CStoredCar));
+#endif
     }
   }
 
@@ -1508,6 +1594,14 @@ bool CGarages::Save() {
         (void *)&SaveGarage, 0,
         sizeof(SaveGarage)); // not PC's: no stack contents in the file (#5752)
     SaveGarage.CopyGarageIntoSaveGarage(&aGarages[Garage]);
+#ifdef PLATFORM_3DS
+    if (savingMissionRetry &&
+        IsHideOutGarageClosedOnSave(aGarages[Garage].Type) &&
+        aGarages[Garage].GetState() != CGarage::GSTATE_CLOSED) {
+      SaveGarage.State = CGarage::GSTATE_CLOSED;
+      SaveGarage.Openness = 0.0f;
+    }
+#endif
     CGenericGameStorage::SaveDataToWorkBuffer(&SaveGarage, sizeof(SaveGarage));
   }
 

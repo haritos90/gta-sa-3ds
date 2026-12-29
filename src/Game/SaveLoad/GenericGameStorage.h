@@ -132,6 +132,7 @@ public:
   static bool GenericLoad(bool &bWrongVersion);
 #ifdef PLATFORM_3DS
   static bool SaveMissionRetrySnapshot(const PortMissionRetryMeta &meta);
+  static bool IsSavingMissionRetry();
 #endif
   // PC's takes only the slot (CMenuManager::ProcessFileActions pushes one
   // argument)

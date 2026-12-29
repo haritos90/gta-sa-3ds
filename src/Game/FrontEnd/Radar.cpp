@@ -1170,16 +1170,21 @@ void CRadar::DrawLegend(Int32 x_position, Int32 y_position,
     const float maxW = s_legendMaxRightX - textX;
     const bool fitScale =
         s_legendScaleX > 0.0f && s_legendScaleY > 0.0f && maxW > 1.0f;
+    const float savedWrapX = CFont::GetDetails().WrapEnd;
     if (fitScale) {
       float fitSx = s_legendScaleX;
       float fitSy = s_legendScaleY;
-      PortUiFitScaleUniform(maxW, CFont::GetStringWidth(pText, true, false),
+      const float fitW = maxW > 2.0f ? maxW - 1.0f : maxW;
+      PortUiFitScaleUniform(fitW, CFont::GetStringWidth(pText, true, false),
                             &fitSx, &fitSy);
       CFont::SetScale(fitSx, fitSy);
+      CFont::SetWrapx((float)RsGlobal.screenWidth);
     }
     CFont::PrintString(textX, textY, pText);
-    if (fitScale)
+    if (fitScale) {
+      CFont::SetWrapx(savedWrapX);
       CFont::SetScale(s_legendScaleX, s_legendScaleY);
+    }
 #else
     CFont::PrintString(textX, textY, pText);
 #endif

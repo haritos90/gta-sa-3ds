@@ -31,6 +31,7 @@ bool PortBannerBuildSceneCbmdCancelable(
 #include "updater_net_3ds.h"
 
 char *getDvdGamePath();
+extern "C" void PortUpdateRecordAppliedBannerPreset(int preset);
 #endif
 
 #ifdef fopen
@@ -860,8 +861,10 @@ bool BuildBannerPayloadWithProgress(const char *gameRootDir, int preset,
         wt.rgba.swap(scaled);
     }
 
-    if (!cbmdBuilt || CancelRequested(shouldCancel, cancelUser))
+    if (!cbmdBuilt || CancelRequested(shouldCancel, cancelUser)) {
+        outCbmd->clear();
         return false;
+    }
 
     PortBannerResult smdhErr = PORT_BANNER_CGFX_OK;
     if (!PortBannerBuildSmdh(sTitle, lTitle, pub, iconRgba.data(), iconW, iconH, *outSmdh, &smdhErr)) {
@@ -1054,7 +1057,9 @@ PortBannerStatus PortBannerApplySelfRepack(uint64_t titleId, const char *gameRoo
     if (!PortBannerSysHasLumaPxi())
         return PORT_BANNER_ERR_NO_LUMA;
 
-    const int cleanPreset = PortBannerClampPreset(preset);
+    int cleanPreset = PortBannerClampPreset(preset);
+    if (cleanPreset != PORT_BANNER_PRESET_DEFAULT)
+        cleanPreset = PORT_BANNER_PRESET_GROVE_STREET;
     if (progressCb)
         progressCb(0u, 100u, progressCtx);
 
@@ -1111,7 +1116,9 @@ PortBannerStatus PortBannerPatchAndInstallUpdaterCia(const char *ciaPath, uint64
     if (outResult)
         *outResult = 0u;
 #ifdef __3DS__
-    const int cleanPreset = PortBannerClampPreset(preset);
+    int cleanPreset = PortBannerClampPreset(preset);
+    if (cleanPreset != PORT_BANNER_PRESET_DEFAULT)
+        cleanPreset = PORT_BANNER_PRESET_GROVE_STREET;
     uint16_t installedVer = 0u;
     bool haveInstalledVer = PortBannerSysQueryTmdVersion(titleId, &installedVer);
 
@@ -1235,6 +1242,7 @@ extern "C" PortUpdateBannerResult PortBannerDefaultUpdaterHook(
                       targetVersion ? targetVersion : "");
         state.appliedHash = payloadHash;
         PortBannerSaveState(PortGameUserDirectory(), state);
+        PortUpdateRecordAppliedBannerPreset(preset);
         return PORT_UPDATE_BANNER_INSTALLED;
     }
 

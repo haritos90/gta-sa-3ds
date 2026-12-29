@@ -49,9 +49,10 @@ uint64_t SectorsFor(uint64_t bytes)
     return (bytes + TexCache::SECTOR_BYTES - 1) / TexCache::SECTOR_BYTES;
 }
 
-uint32_t Align(uint32_t value, uint32_t alignment)
+uint64_t Align(uint64_t value, uint32_t alignment)
 {
-    return (value + alignment - 1) / alignment * alignment;
+    uint64_t rem = value % alignment;
+    return rem ? value + (alignment - rem) : value;
 }
 
 char Lower(char value)
@@ -733,11 +734,16 @@ int BuildEntry(const EntryInfo &info, const Group *groups, uint32_t groupCount, 
             groups[i].primitive > PRIMITIVE_TRIANGLE_FAN)
             return REASON_ENTRY_FORMAT;
     }
-    uint32_t effectOffset = ENTRY_HEADER_BYTES + groupCount * GROUP_BYTES;
-    uint32_t blockOffset = Align(effectOffset + effectBytes, BLOCK_ALIGNMENT);
-    uint32_t vertexBytes = info.vertexCount * info.vertexStride;
-    uint32_t blockBytes = vertexBytes + info.indexCount * 2;
-    uint8_t *data = entry->Grow(blockOffset + blockBytes);
+    uint64_t effectOffset = (uint64_t)ENTRY_HEADER_BYTES + (uint64_t)groupCount * GROUP_BYTES;
+    uint64_t effectEnd = effectOffset + effectBytes;
+    uint64_t blockOffset = Align(effectEnd, BLOCK_ALIGNMENT);
+    uint64_t vertexBytes = (uint64_t)info.vertexCount * info.vertexStride;
+    uint64_t blockBytes = vertexBytes + (uint64_t)info.indexCount * 2;
+    uint64_t totalBytes = blockOffset + blockBytes;
+    if (effectEnd < effectOffset || blockOffset < effectEnd || blockBytes < vertexBytes ||
+        totalBytes < blockOffset || totalBytes > 0xFFFFFFFFu)
+        return REASON_ENTRY_FORMAT;
+    uint8_t *data = entry->Grow((size_t)totalBytes);
     if (!data)
         return REASON_MEMORY;
     memset(data, 0, blockOffset);
@@ -825,10 +831,13 @@ int ParseEntry(const uint8_t *data, uint32_t bytes, EntryView *view)
     if (info.vertexCount > MAX_VERTICES || groupCount > MAX_GROUPS || info.vertexStride < 12 ||
         info.vertexStride > 64 || info.indexCount > bytes / 2)
         return REASON_ENTRY_FORMAT;
-    if (effectOffset != ENTRY_HEADER_BYTES + groupCount * GROUP_BYTES || effectBytes > bytes ||
-        blockOffset != Align(effectOffset + effectBytes, BLOCK_ALIGNMENT) ||
-        blockBytes != info.vertexCount * info.vertexStride + info.indexCount * 2 ||
-        (uint64_t)blockOffset + blockBytes != bytes)
+    uint64_t expectedEffectOffset = (uint64_t)ENTRY_HEADER_BYTES + (uint64_t)groupCount * GROUP_BYTES;
+    uint64_t effectEnd = (uint64_t)effectOffset + effectBytes;
+    uint64_t expectedBlockOffset = Align(effectEnd, BLOCK_ALIGNMENT);
+    uint64_t expectedBlock = (uint64_t)info.vertexCount * info.vertexStride + (uint64_t)info.indexCount * 2;
+    if (effectOffset != expectedEffectOffset || effectBytes > bytes ||
+        expectedBlockOffset < effectEnd || blockOffset != expectedBlockOffset ||
+        blockBytes != expectedBlock || (uint64_t)blockOffset + blockBytes != bytes)
         return REASON_ENTRY_FORMAT;
     for (uint32_t g = 0; g < groupCount; g++) {
         const uint8_t *group = data + ENTRY_HEADER_BYTES + g * GROUP_BYTES;

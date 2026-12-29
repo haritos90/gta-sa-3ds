@@ -190,6 +190,8 @@ static bool PortPedHasUncullableVehicleTask(const CPed *pPed) {
     return false;
   return pIntel->FindTaskActiveByType(CTaskTypes::TASK_COMPLEX_LEAVE_CAR) ||
          pIntel->FindTaskActiveByType(
+             CTaskTypes::TASK_COMPLEX_LEAVE_CAR_AND_DIE) ||
+         pIntel->FindTaskActiveByType(
              CTaskTypes::TASK_COMPLEX_DRAG_PED_FROM_CAR) ||
          pIntel->FindTaskActiveByType(
              CTaskTypes::TASK_COMPLEX_CAR_SLOW_BE_DRAGGED_OUT_AND_STAND_UP) ||
@@ -4206,7 +4208,8 @@ void CPed::PreRenderAfterTest() {
   // Translate cached bone matrices in-place on pose-skipped frames when root
   // rotation is unchanged.
   bool bTranslatedBones = false;
-  if (bPoseSkipped && m_pRwObject && RwObjectGetType(m_pRwObject) == rpCLUMP) {
+  if (bPoseSkipped && !m_nPedFlags.bUpdateMatricesRequired && m_pRwObject &&
+      RwObjectGetType(m_pRwObject) == rpCLUMP) {
     RpClump *pClump = (RpClump *)m_pRwObject;
     RpHAnimHierarchy *pHier = GetAnimHierarchyFromSkinClump(pClump);
     RwFrame *pRoot = RpClumpGetFrame(pClump);
@@ -4770,6 +4773,10 @@ void CPed::Render() {
   if (m_nPedFlags.bInVehicle && m_pMyVehicle &&
       !GetPedIntelligence()->FindTaskActiveByType(
           CTaskTypes::TASK_COMPLEX_LEAVE_CAR) &&
+#ifdef PLATFORM_3DS
+      !GetPedIntelligence()->FindTaskActiveByType(
+          CTaskTypes::TASK_COMPLEX_LEAVE_CAR_AND_DIE) &&
+#endif
       !GetPedIntelligence()->FindTaskActiveByType(
           CTaskTypes::TASK_COMPLEX_CAR_SLOW_BE_DRAGGED_OUT_AND_STAND_UP)) {
     if (!m_nPedFlags.bRenderPedInCar)

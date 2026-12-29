@@ -141,6 +141,8 @@ char *videoModes[] = {modeName};
 int nullWindow;
 const char *exitReason;
 bool resumedFromSuspend;
+bool suppressCheatEdgesOnResume;
+bool retryChordTriggered;
 Port3dsInputState nativeInput;
 // Raw post-harness physical button mask and suppression mask for pad cheat detection.
 uint32_t rawCheatPadButtons;
@@ -972,8 +974,10 @@ void MessageLoop()
         PortRequestExit("Home");
         return;
     }
-    if (PortSuspendOnResumeFrame())
+    if (PortSuspendOnResumeFrame()) {
         resumedFromSuspend = true;
+        suppressCheatEdgesOnResume = true;
+    }
     hidScanInput();
     ScanNativeInput();
 
@@ -1025,15 +1029,15 @@ void MessageLoop()
         retryTick.screenClear = TheCamera.GetScreenFadeStatus() == CLEAR_SCREEN;
         retryTick.inMenu = inMenu;
         retryTick.onMission = CTheScripts::IsPlayerOnAMission() != 0;
-        retryTick.inCutscene = CCutsceneMgr::IsCutsceneProcessing() != 0;
+        retryTick.inCutscene = CCutsceneMgr::IsCutsceneRunning() || CCutsceneMgr::IsCutsceneProcessing();
         retryTick.widescreenOn = TheCamera.m_WideScreenOn != 0;
         if (PortMissionRetryTickPrompt(retryTick))
             PortBottomUiMarkDirty();
-        if (PortMissionRetryIsPromptVisible() && !inMenu && !PortBottomUiIsDiagActive() &&
-            !PortBottomUiIsPoolViewActive()) {
+        if (PortBottomUiIsRetryBannerActive()) {
             // Confirm quick-retry with L+R+Select so it never collides with movement or Trip Skip.
             const u32 retryChord = KEY_L | KEY_R | KEY_SELECT;
             if ((touchKeysHeld & retryChord) == retryChord && (touchKeysDown & retryChord) != 0) {
+                retryChordTriggered = true;
                 if (!PortMissionRetryRequest())
                     AudioEngine.ReportFrontendAudioEvent(AUDIO_EVENT_FRONTEND_ERROR, 0.0f, 1.0f);
             }
@@ -1110,20 +1114,14 @@ int CapturePad(unsigned int padID)
     PortTestHarnessApplyInput(&input, &skipPress);
     rawCheatPadButtons = (uint32_t)input.buttons;
     uint32_t suppressed = 0u;
-    if (PortBottomUiIsDiagActive() || PortBottomUiIsPoolViewActive()) {
+    // Suppress cheat edges on resume, retry chords, overlays, or SELECT modifier holds.
+    if (suppressCheatEdgesOnResume || retryChordTriggered ||
+        PortBottomUiIsDiagActive() || PortBottomUiIsPoolViewActive() ||
+        (rawCheatPadButtons & PORT3DS_BUTTON_SELECT) != 0u) {
         suppressed = ~0u;
-    } else {
-        const uint32_t retryChord =
-            (uint32_t)(PORT3DS_BUTTON_L | PORT3DS_BUTTON_R | PORT3DS_BUTTON_SELECT);
-        if ((PortMissionRetryIsPromptVisible() || PortMissionRetryIsLoadPending()) &&
-            !FrontEndMenuManager.m_bMenuActive &&
-            (rawCheatPadButtons & retryChord) == retryChord) {
-            suppressed = ~0u;
-        } else if (rawCheatPadButtons & PORT3DS_BUTTON_SELECT) {
-            suppressed = (uint32_t)(PORT3DS_BUTTON_DPAD_UP | PORT3DS_BUTTON_DPAD_DOWN |
-                                    PORT3DS_BUTTON_DPAD_LEFT | PORT3DS_BUTTON_DPAD_RIGHT);
-        }
     }
+    suppressCheatEdgesOnResume = false;
+    retryChordTriggered = false;
     suppressedCheatPadButtons = suppressed;
     PortBottomUiMergeTouchSticks(&input.circleX, &input.circleY, &input.cStickX, &input.cStickY);
     // Menus and input scripts always use the default layout, so neither depends on stored bindings.
@@ -1489,10 +1487,12 @@ int main(int argc, char **argv)
             PortUpdatePoll();
             if (resumedFromSuspend) {
                 resumedFromSuspend = false;
+                suppressCheatEdgesOnResume = true;
                 frameStartNs = PortNanoseconds();
                 PortCountersFrameStart();
             }
             if (!IsForeground()) {
+                suppressCheatEdgesOnResume = true;
                 PortResetInputChordState();
                 PortBottomUiTouchCancel();
                 Sleep(100);

@@ -290,7 +290,8 @@ void JPegCompressScreen(RwCamera *pCamera, jpeg_destination_mgr &dest_mgr) {
     scanline++;
   }
 
-  jpeg_finish_compress(&cinfo);
+  if (cinfo.next_scanline == cinfo.image_height)
+    jpeg_finish_compress(&cinfo);
   jpeg_destroy_compress(&cinfo);
 
   if (pImage)
@@ -511,12 +512,14 @@ void JPegCompressScreenToFile(RwCamera *pCamera, const char *pFilename) {
   // Catch libjpeg allocation and fatal errors instead of exiting the game.
   if (setjmp(jerr.env) != 0) {
     char detail[JMSG_LENGTH_MAX];
+    char eventDetail[JMSG_LENGTH_MAX + 24];
     detail[0] = '\0';
     if (cinfo.err && cinfo.err->format_message)
       (*cinfo.err->format_message)((j_common_ptr)&cinfo, detail);
-    else
-      snprintf(detail, sizeof(detail), "code %d", jerr.pub.msg_code);
-    PortDiagEvent("photo save jpeg error", detail);
+    detail[sizeof(detail) - 1] = '\0';
+    snprintf(eventDetail, sizeof(eventDetail), "code=%d %s", jerr.pub.msg_code,
+             detail);
+    PortDiagEvent("photo save jpeg error", eventDetail);
     jpeg_destroy_compress(&cinfo);
     free(g_jpegBuffer);
     g_jpegBuffer = nullptr;
@@ -554,6 +557,7 @@ void JPegCompressScreenToFile(RwCamera *pCamera, const char *pFilename) {
   bool completed =
       !g_jpegWriteFailed && cinfo.next_scanline == cinfo.image_height;
   if (completed)
+    if (cinfo.next_scanline == cinfo.image_height)
     jpeg_finish_compress(&cinfo);
   jpeg_destroy_compress(&cinfo);
   free(g_jpegBuffer);

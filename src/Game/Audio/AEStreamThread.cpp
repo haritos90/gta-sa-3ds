@@ -602,8 +602,12 @@ void CAEStreamThread::Service() {
         StoreStreamActive(&m_bInvalidTrack, false);
     } else {
       m_pStreamingChannel->SetNextStream(queuedNext);
-      m_pStreamingChannel->PrepareStream(activeTrack, TrackFlags, true);
-      StoreStreamActive(&m_bInvalidTrack, false);
+      if (m_pStreamingChannel->PrepareStream(activeTrack, TrackFlags, true) <
+          0) {
+        delete activeTrack;
+        StoreStreamActive(&m_bInvalidTrack, true);
+      } else
+        StoreStreamActive(&m_bInvalidTrack, false);
     }
     activeTrack = NULL;
     queuedNext = NULL;

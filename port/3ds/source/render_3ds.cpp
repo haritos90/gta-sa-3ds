@@ -508,8 +508,11 @@ void SetFloatUniforms(RenderContext &c, int id, const C3D_FVec *values, int coun
     memcpy(c.floatUniforms + id, values, count * sizeof(C3D_FVec));
     const u32 words = (u32)count * 4u;
     const u32 packets = (words + PORT_GPU_MAX_WRITE_WORDS - 1u) / PORT_GPU_MAX_WRITE_WORDS;
-    if (!DirectRoom(c, 4u + words + packets * 2u))
+    if (!DirectRoom(c, 4u + words + packets * 2u)) {
+        if (c.main)
+            C3D_FVUnifWritePtr(GPU_VERTEX_SHADER, id, count);
         return;
+    }
     Emit(c, GPUREG_VSH_FLOATUNIFORM_CONFIG, 0xF, 0x80000000u | (u32)id);
     EmitWrites(c, GPUREG_VSH_FLOATUNIFORM_DATA, false, (const u32 *)values, words);
 }
@@ -3203,6 +3206,7 @@ void ExitDirect(RenderContext &c)
         c.native.fixedValid = false;
         c.native.pedCombinerValid = false;
         c.native.bufferValid = false;
+        c.native.vertexLayout = -3;
         c.native.scissorValid = false;
         c.direct.stageValid = 0;
         c.direct.bufferValid = false;
@@ -3564,7 +3568,8 @@ void UpdateIm2DProjection(RenderContext &c)
         if (same && c.projectionProgram == PROGRAM_IM2D)
             return;
         SetMatrixUniform(c, projectionUniform, &im2dProjection, 4);
-        c.projectionProgram = PROGRAM_IM2D;
+        if (!c.direct.lost)
+            c.projectionProgram = PROGRAM_IM2D;
         if (c.main)
             PortCountersUniforms(4);
         return;
@@ -3587,7 +3592,8 @@ void UpdateIm2DProjection(RenderContext &c)
         if (same && c.projectionProgram == PROGRAM_IM2D)
             return;
         SetMatrixUniform(c, projectionUniform, &im2dProjection, 4);
-        c.projectionProgram = PROGRAM_IM2D;
+        if (!c.direct.lost)
+            c.projectionProgram = PROGRAM_IM2D;
         if (c.main)
             PortCountersUniforms(4);
         return;
@@ -3610,7 +3616,8 @@ void UpdateIm2DProjection(RenderContext &c)
     if (same && c.projectionProgram == PROGRAM_IM2D)
         return;
     SetMatrixUniform(c, projectionUniform, &im2dProjection, 4);
-    c.projectionProgram = PROGRAM_IM2D;
+    if (!c.direct.lost)
+        c.projectionProgram = PROGRAM_IM2D;
     if (c.main)
         PortCountersUniforms(4);
 }
@@ -3770,8 +3777,10 @@ void UseProgram(RenderContext &c, ShaderProgram program)
     }
     if (program == c.activeProgram) {
         if (program != PROGRAM_IM2D && c.projectionProgram != PROGRAM_WORLD) {
+            if (c.direct.active && c.direct.lost)
+                ExitDirect(c);
             SetMatrixUniform(c, projectionUniform, &c.view.projection[0], 4);
-            if (!c.direct.lost)
+            if (!c.direct.active || !c.direct.lost)
                 c.projectionProgram = PROGRAM_WORLD;
             if (c.main)
                 PortCountersUniforms(4);
@@ -5322,6 +5331,8 @@ void PortRenderSetWheelSet(const RwMatrix *const *ltms, int count)
     if (count < 1 || count > PORT_MAX_WHEEL_SET || !PortRenderWheelSetsReady())
         return;
     FarBreak(FAR_BREAK_PLAIN);
+    if (mainContext.main && frameActive)
+        ReserveWorldCommands(mainContext);
     C3D_FVec rows[PORT_MAX_WHEEL_SET * 6];
     for (int k = 0; k < count; k++) {
         const RwMatrix *ltm = ltms[k];
@@ -5660,7 +5671,7 @@ bool PortRenderDrawMesh(const PortWorldMesh &mesh)
                    mainContext.lightsLit && mainContext.currentLightsValid && !mainContext.renderPassSet &&
                    !RENDER_DEBUG;
     if (grass || pedFrag || mainContext.activeProgram != PROGRAM_WORLD || !mainContext.direct.active ||
-        mainContext.pedLightBound || mainContext.view.offscreenTarget || bottomPassActive ||
+        mainContext.direct.lost || mainContext.pedLightBound || mainContext.view.offscreenTarget || bottomPassActive ||
         !mainContext.native.scissorValid || mainContext.native.scissorMode != SCISSOR_OFF ||
         !mainContext.direct.frame || mainContext.view.eyes != 1) {
 #ifdef GTASA_3DS_TEST_HARNESS
@@ -5671,7 +5682,8 @@ bool PortRenderDrawMesh(const PortWorldMesh &mesh)
         if (!pedFrag)
             UnbindPedLightEnv(mainContext);
         // Direct command writes support mono world draws on topTarget without ped fragment lighting
-        if (!pedFrag && !mainContext.view.offscreenTarget && mainContext.direct.frame && mainContext.view.eyes == 1)
+        if (!pedFrag && !mainContext.direct.lost && !mainContext.view.offscreenTarget && mainContext.direct.frame &&
+            mainContext.view.eyes == 1)
             EnterDirect(mainContext);
         else
             ExitDirect(mainContext);

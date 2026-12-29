@@ -668,6 +668,23 @@ static unsigned PortPs2LoadedBoxMask() {
   }
   return mask;
 }
+
+static bool PortPs2IsMatchingBox(const CTimeCycleBox &box, unsigned ps2Mask) {
+  if (ps2Mask == 0u || box.m_farClip == 0)
+    return false;
+  int count = 0;
+  const PortPs2TimeCycleBox *boxes = PortPs2FarClipBoxes(&count);
+  for (int k = 0; k < count; k++) {
+    if ((ps2Mask & (1u << k)) != 0u && box.m_farClip == boxes[k].farClip &&
+        PortPs2BoxMatches(boxes[k], box.m_bBox.m_vecMin.x,
+                          box.m_bBox.m_vecMin.y, box.m_bBox.m_vecMin.z,
+                          box.m_bBox.m_vecMax.x, box.m_bBox.m_vecMax.y,
+                          box.m_bBox.m_vecMax.z, box.m_range)) {
+      return true;
+    }
+  }
+  return false;
+}
 #endif
 
 // cl only emits the inline copy of CClock::GetGameClockSeconds (55f460) for
@@ -694,6 +711,8 @@ void CTimeCycle::CalcColoursForPoint(CVector Coors, CColourSet *pResult) {
   BoxStrengthFarClip[1] = 0.0f;
   currentTCB = nullptr;
   BoxStrength = 0.0f;
+  const bool bPs2FarClipActive = PortPs2FarClipActive();
+  const unsigned ps2Mask = bPs2FarClipActive ? PortPs2LoadedBoxMask() : 0u;
 
   for (Int32 i = 0; i < m_NumBoxes; i++) {
     CTimeCycleBox *const pTestTCBox = &m_aBoxes[i];
@@ -733,12 +752,15 @@ void CTimeCycle::CalcColoursForPoint(CVector Coors, CColourSet *pResult) {
         currentTCB = pTestTCBox;
         BoxStrength = Strength;
       }
-      if (pTestTCBox->m_lodMult != 32.0f &&
+      // Defer loaded PS2 boxes until after farClipBeforePs2 is recorded.
+      const bool bSkipPs2Box = bPs2FarClipActive && ps2Mask != 0u &&
+                               PortPs2IsMatchingBox(*pTestTCBox, ps2Mask);
+      if (!bSkipPs2Box && pTestTCBox->m_lodMult != 32.0f &&
           (inside || Strength > BoxStrengthLOD)) {
         currentTCBLOD = pTestTCBox;
         BoxStrengthLOD = Strength;
       }
-      if (pTestTCBox->m_farClip != 0) {
+      if (!bSkipPs2Box && pTestTCBox->m_farClip != 0) {
         if (inside || Strength > BoxStrengthFarClip[0]) {
           currentTCBFarClip[1] = currentTCBFarClip[0];
           BoxStrengthFarClip[1] = BoxStrengthFarClip[0];
@@ -1053,8 +1075,8 @@ void CTimeCycle::CalcColoursForPoint(CVector Coors, CColourSet *pResult) {
   }
 #ifdef PLATFORM_3DS
   const float farClipBeforePs2 = pResult->m_fFarClip;
-  if (PortPs2FarClipActive()) {
-    PortPs2ApplyFarClipBoxes(Coors.x, Coors.y, Coors.z, PortPs2LoadedBoxMask(),
+  if (bPs2FarClipActive) {
+    PortPs2ApplyFarClipBoxes(Coors.x, Coors.y, Coors.z, 0u,
                              &pResult->m_fFarClip, &pResult->m_fLODMultiplier);
   }
   if (pResult == &m_CurrentColours) {

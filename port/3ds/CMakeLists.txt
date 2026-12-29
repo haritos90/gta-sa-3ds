@@ -387,9 +387,11 @@ add_library(gtasa_texcache OBJECT
   ${CMAKE_CURRENT_SOURCE_DIR}/texcache/etc1_fast.cpp
   ${CMAKE_CURRENT_SOURCE_DIR}/texcache/geocache.cpp
   ${ROOT}/thirdparty/rg_etc1/rg_etc1.cpp)
+target_compile_definitions(gtasa_texcache PRIVATE __3DS__)
 target_compile_options(gtasa_texcache PRIVATE -std=gnu++98 -fno-exceptions -fno-rtti -fno-math-errno
   -fno-trapping-math -ffp-contract=off -fno-short-enums -ffunction-sections -fdata-sections)
 target_include_directories(gtasa_texcache PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/texcache ${ROOT}/thirdparty/rg_etc1)
+target_include_directories(gtasa_texcache SYSTEM PRIVATE $ENV{DEVKITPRO}/libctru/include)
 
 set(PLATFORM_OPTIONAL_SOURCES)
 if(GTASA_3DS_COUNTERS)

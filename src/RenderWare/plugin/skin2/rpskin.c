@@ -187,6 +187,8 @@ static RpSkin *SkinCreate(RwUInt32 numVertices, RwUInt32 numBones,
 
   skin = (RpSkin *)RwFreeListAlloc(_rpSkinGlobals.freeList,
                                    rwID_SKINPLUGIN | rwMEMHINTDUR_EVENT);
+  if (!skin)
+    return NULL;
   memset(skin, 0, sizeof(RpSkin));
 
   if (!maxWeights)
@@ -483,18 +485,21 @@ static RwStream *SkinGeometryWrite(RwStream *stream, RwInt32 binaryLength,
    meshes, is dropped */
 static RwStream *SkinGeometryReadPS2(RwStream *stream, RwInt32 binaryLength,
                                      RpGeometry *geometry) {
-  RwUInt32 size, version, platform, skinInfo;
+  RwUInt32 size, version, platform = 0, skinInfo = 0;
   RwUInt32 numBones, numUsedBones, maxWeights, numVertices;
   RwUInt32 platformData[4];
   RwMatrixWeights *weights;
   RwUInt32 *indices;
   RpSkin *skin;
 
+  memset(platformData, 0, sizeof(platformData));
   if (!RwStreamFindChunk(stream, rwID_STRUCT, &size, &version) ||
       size < 2 * sizeof(RwUInt32) ||
-      !RwStreamReadInt32(stream, (RwInt32 *)&platform, sizeof(platform)) ||
-      !RwStreamReadInt32(stream, (RwInt32 *)&skinInfo, sizeof(skinInfo)))
+      RwStreamRead(stream, &platform, sizeof(platform)) != sizeof(platform) ||
+      RwStreamRead(stream, &skinInfo, sizeof(skinInfo)) != sizeof(skinInfo))
     return NULL;
+  RwMemNative32(&platform, sizeof(platform));
+  RwMemNative32(&skinInfo, sizeof(skinInfo));
 
   if (platform != rwPLATFORM_SKY2 ||
       !_rpSkyGeometryTakeSkinWeights(geometry, &weights, &indices))
@@ -516,11 +521,20 @@ static RwStream *SkinGeometryReadPS2(RwStream *stream, RwInt32 binaryLength,
 
   if (RwStreamRead(stream, skin->boneData.usedBoneList, numUsedBones) !=
           numUsedBones ||
-      !RwStreamReadReal(stream, (RwReal *)skin->boneData.invBoneToSkinMat,
-                        sizeof(RwMatrix) * numBones) ||
-      !RwStreamReadInt32(stream, (RwInt32 *)platformData,
-                         sizeof(platformData)) ||
-      !_rpSkinSplitDataStreamRead(stream, skin)) {
+      RwStreamRead(stream, skin->boneData.invBoneToSkinMat,
+                   sizeof(RwMatrix) * numBones) !=
+          sizeof(RwMatrix) * numBones ||
+      RwStreamRead(stream, platformData, sizeof(platformData)) !=
+          sizeof(platformData)) {
+    RwFree(indices);
+    RpSkinDestroy(skin);
+    return NULL;
+  }
+  RwMemNative32(skin->boneData.invBoneToSkinMat, sizeof(RwMatrix) * numBones);
+  RwMemFloat32ToReal(skin->boneData.invBoneToSkinMat,
+                     sizeof(RwMatrix) * numBones);
+  RwMemNative32(platformData, sizeof(platformData));
+  if (!_rpSkinSplitDataStreamRead(stream, skin)) {
     RwFree(indices);
     RpSkinDestroy(skin);
     return NULL;
@@ -559,16 +573,16 @@ static RwStream *SkinGeometryRead(RwStream *stream, RwInt32 binaryLength,
     return SkinGeometryReadPS2(stream, binaryLength, geometry);
 
   if (!(RpGeometryGetFlags(geometry) & rpGEOMETRYNATIVE)) {
-    RwUInt32 skinInfo;
+    RwUInt32 skinInfo = 0;
     RwUInt32 maxWeights;
     RwUInt32 numBones;
     RwUInt32 numUsedBones;
     RwUInt32 numVertices;
     RpSkin *skin;
-    RwStream *success;
 
-    if (!RwStreamReadInt32(stream, (RwInt32 *)&skinInfo, sizeof(RwUInt32)))
+    if (RwStreamRead(stream, &skinInfo, sizeof(RwUInt32)) != sizeof(RwUInt32))
       return NULL;
+    RwMemNative32(&skinInfo, sizeof(RwUInt32));
 
     /* skinInfo packs the bone, used bone and weight counts a byte each */
     numBones = skinInfo & 0xFF;
@@ -591,36 +605,51 @@ static RwStream *SkinGeometryRead(RwStream *stream, RwInt32 binaryLength,
         return NULL;
 
       if (RwStreamRead(stream, skin->boneData.usedBoneList, numUsedBones) !=
-          numUsedBones)
+          numUsedBones) {
+        RpSkinDestroy(skin);
         return NULL;
+      }
     }
 
     {
       RwUInt32 size;
 
       size = sizeof(RwUInt32) * numVertices;
-      success = RwStreamReadInt32(
-          stream, (RwInt32 *)skin->vertexMaps.matrixIndices, size);
-      if (!success)
+      if (RwStreamRead(stream, skin->vertexMaps.matrixIndices, size) != size) {
+        RpSkinDestroy(skin);
         return NULL;
+      }
+      RwMemNative32(skin->vertexMaps.matrixIndices, size);
     }
 
-    if (!RwStreamReadReal(stream, (RwReal *)skin->vertexMaps.matrixWeights,
-                          sizeof(RwMatrixWeights) * numVertices))
-      return NULL;
+    {
+      RwUInt32 weightBytes = sizeof(RwMatrixWeights) * numVertices;
+      if (RwStreamRead(stream, skin->vertexMaps.matrixWeights, weightBytes) !=
+          weightBytes) {
+        RpSkinDestroy(skin);
+        return NULL;
+      }
+      RwMemNative32(skin->vertexMaps.matrixWeights, weightBytes);
+      RwMemFloat32ToReal(skin->vertexMaps.matrixWeights, weightBytes);
+    }
 
     if (!maxWeights) {
       RwUInt32 i;
 
       for (i = 0; i < skin->boneData.numBones; i++) {
-        if (!RwStreamSkip(stream, sizeof(RwInt32)))
+        if (!RwStreamSkip(stream, sizeof(RwInt32))) {
+          RpSkinDestroy(skin);
           return NULL;
+        }
 
-        success = RwStreamReadReal(
-            stream, (RwReal *)&skin->boneData.invBoneToSkinMat[i],
-            sizeof(RwMatrix));
-        if (!success)
+        if (RwStreamRead(stream, &skin->boneData.invBoneToSkinMat[i],
+                         sizeof(RwMatrix)) != sizeof(RwMatrix)) {
+          RpSkinDestroy(skin);
           return NULL;
+        }
+        RwMemNative32(&skin->boneData.invBoneToSkinMat[i], sizeof(RwMatrix));
+        RwMemFloat32ToReal(&skin->boneData.invBoneToSkinMat[i],
+                           sizeof(RwMatrix));
       }
 
       SkinFindMaxWeights(skin, skin->vertexMaps.matrixWeights, numVertices);
@@ -629,14 +658,21 @@ static RwStream *SkinGeometryRead(RwStream *stream, RwInt32 binaryLength,
                            skin->boneData.usedBoneList,
                            &skin->boneData.numUsedBones, numVertices);
     } else {
+      RwUInt32 matBytes = sizeof(RwMatrix) * skin->boneData.numBones;
       skin->vertexMaps.maxWeights = maxWeights;
 
-      if (!RwStreamReadReal(stream, (RwReal *)skin->boneData.invBoneToSkinMat,
-                            sizeof(RwMatrix) * skin->boneData.numBones))
+      if (RwStreamRead(stream, skin->boneData.invBoneToSkinMat, matBytes) !=
+          matBytes) {
+        RpSkinDestroy(skin);
         return NULL;
+      }
+      RwMemNative32(skin->boneData.invBoneToSkinMat, matBytes);
+      RwMemFloat32ToReal(skin->boneData.invBoneToSkinMat, matBytes);
 
-      if (!_rpSkinSplitDataStreamRead(stream, skin))
+      if (!_rpSkinSplitDataStreamRead(stream, skin)) {
+        RpSkinDestroy(skin);
         return NULL;
+      }
     }
 
     RpSkinGeometrySetSkin(geometry, skin);
@@ -663,38 +699,59 @@ static RwStream *SkinAtomicRead(RwStream *stream, RwInt32 binaryLength,
   /* older files keep the skin in the atomic's extension: read it into the
    * geometry when that has none */
   if (skin == NULL) {
-    RwUInt32 numBones;
+    RwUInt32 numBones = 0;
     RwUInt32 numVertices;
     RwUInt32 iBone;
+    RwUInt32 indexBytes;
+    RwUInt32 weightBytes;
 
-    if (!RwStreamReadInt32(stream, (RwInt32 *)&numBones, sizeof(RwInt32)))
+    if (RwStreamRead(stream, &numBones, sizeof(RwInt32)) != sizeof(RwInt32))
       return NULL;
+    RwMemNative32(&numBones, sizeof(RwInt32));
 
     numVertices = RpGeometryGetNumVertices(geometry);
 
     skin = SkinCreate(numVertices, numBones, numBones, rpSKINMAXWEIGHTS, NULL,
                       NULL, NULL);
-
-    if (!RwStreamSkip(stream, sizeof(RwInt32)))
+    if (!skin)
       return NULL;
 
-    if (!RwStreamReadInt32(stream, (RwInt32 *)skin->vertexMaps.matrixIndices,
-                           sizeof(RwUInt32) * numVertices))
+    if (!RwStreamSkip(stream, sizeof(RwInt32))) {
+      RpSkinDestroy(skin);
       return NULL;
+    }
 
-    if (!RwStreamReadReal(stream, (RwReal *)skin->vertexMaps.matrixWeights,
-                          sizeof(RwMatrixWeights) * numVertices))
+    indexBytes = sizeof(RwUInt32) * numVertices;
+    if (RwStreamRead(stream, skin->vertexMaps.matrixIndices, indexBytes) !=
+        indexBytes) {
+      RpSkinDestroy(skin);
       return NULL;
+    }
+    RwMemNative32(skin->vertexMaps.matrixIndices, indexBytes);
+
+    weightBytes = sizeof(RwMatrixWeights) * numVertices;
+    if (RwStreamRead(stream, skin->vertexMaps.matrixWeights, weightBytes) !=
+        weightBytes) {
+      RpSkinDestroy(skin);
+      return NULL;
+    }
+    RwMemNative32(skin->vertexMaps.matrixWeights, weightBytes);
+    RwMemFloat32ToReal(skin->vertexMaps.matrixWeights, weightBytes);
 
     for (iBone = 0; iBone < skin->boneData.numBones; iBone++) {
-      if (!RwStreamSkip(stream, sizeof(RwInt32) * 3))
+      if (!RwStreamSkip(stream, sizeof(RwInt32) * 3)) {
+        RpSkinDestroy(skin);
         return NULL;
+      }
 
-      success = RwStreamReadReal(
-          stream, (RwReal *)&skin->boneData.invBoneToSkinMat[iBone],
-          sizeof(RwMatrix));
-      if (!success)
+      if (RwStreamRead(stream, &skin->boneData.invBoneToSkinMat[iBone],
+                       sizeof(RwMatrix)) != sizeof(RwMatrix)) {
+        RpSkinDestroy(skin);
         return NULL;
+      }
+      RwMemNative32(&skin->boneData.invBoneToSkinMat[iBone], sizeof(RwMatrix));
+      RwMemFloat32ToReal(&skin->boneData.invBoneToSkinMat[iBone],
+                         sizeof(RwMatrix));
     }
 
     SkinFindMaxWeights(skin, skin->vertexMaps.matrixWeights, numVertices);

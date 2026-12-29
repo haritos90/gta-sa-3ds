@@ -146,7 +146,7 @@ long int CAEStaticChannel::GetLength() { return 0; }
 void CAEStaticChannel::Play(Int16, Int8, float) {}
 void CAEStaticChannel::SynchPlayback() {}
 void CAEStaticChannel::Stop() {}
-Bool8 CAEStaticChannel::SetAudioData(void *, UInt32, UInt16, Int16, Int16, UInt16) { return false; }
+Bool8 CAEStaticChannel::SetAudioData(void *, UInt32, UInt16, Int16, int, UInt16) { return false; }
 
 CAEStreamingChannel::CAEStreamingChannel(IDirectSound *ds, UInt16 ch) : CAEAudioChannel(ds, ch, 48000, 16) {}
 CAEStreamingChannel::~CAEStreamingChannel() {}

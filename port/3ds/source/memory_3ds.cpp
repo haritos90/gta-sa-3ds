@@ -233,9 +233,11 @@ bool HeaderPrefixSize(size_t alignment, size_t *outPrefix)
 
 #ifndef __3DS__
 // Track live wrapped pointers on host builds where malloc zones have unmapped guard pages.
-const size_t HOST_WRAPPED_CAP = 4096;
-void *hostWrappedAddrs[HOST_WRAPPED_CAP];
+const size_t HOST_WRAPPED_INITIAL_CAP = 4096;
+void *hostWrappedInline[HOST_WRAPPED_INITIAL_CAP];
+void **hostWrappedAddrs = hostWrappedInline;
 size_t hostWrappedCount;
+size_t hostWrappedCap = HOST_WRAPPED_INITIAL_CAP;
 volatile int hostWrappedLock;
 
 void HostWrappedTrack(void *memory)
@@ -248,7 +250,26 @@ void HostWrappedTrack(void *memory)
             return;
         }
     }
-    if (hostWrappedCount < HOST_WRAPPED_CAP)
+    if (hostWrappedCount == hostWrappedCap) {
+        size_t nextCap = hostWrappedCap * 2;
+        if (nextCap > hostWrappedCap && nextCap <= ((size_t)-1) / sizeof(void *)) {
+            if (hostWrappedAddrs == hostWrappedInline) {
+                void **grown = (void **)__real_realloc(NULL, nextCap * sizeof(void *));
+                if (grown) {
+                    memcpy(grown, hostWrappedInline, hostWrappedCount * sizeof(void *));
+                    hostWrappedAddrs = grown;
+                    hostWrappedCap = nextCap;
+                }
+            } else {
+                void **grown = (void **)__real_realloc(hostWrappedAddrs, nextCap * sizeof(void *));
+                if (grown) {
+                    hostWrappedAddrs = grown;
+                    hostWrappedCap = nextCap;
+                }
+            }
+        }
+    }
+    if (hostWrappedCount < hostWrappedCap)
         hostWrappedAddrs[hostWrappedCount++] = memory;
     __sync_lock_release(&hostWrappedLock);
 }
@@ -260,6 +281,11 @@ void HostWrappedUntrack(void *memory)
     for (size_t i = 0; i < hostWrappedCount; i++) {
         if (hostWrappedAddrs[i] == memory) {
             hostWrappedAddrs[i] = hostWrappedAddrs[--hostWrappedCount];
+            if (hostWrappedCount == 0 && hostWrappedAddrs != hostWrappedInline) {
+                __real_free(hostWrappedAddrs);
+                hostWrappedAddrs = hostWrappedInline;
+                hostWrappedCap = HOST_WRAPPED_INITIAL_CAP;
+            }
             break;
         }
     }

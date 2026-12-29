@@ -43,6 +43,7 @@
 #include <stdio.h>
 #include <string.h>
 #ifdef PLATFORM_3DS
+#include "../Control/commands.h"
 #include "bottom_ui_3ds.h"
 #include "memory_3ds.h"
 #include "mission_retry_3ds.h"
@@ -67,6 +68,7 @@ static char SaveTempName[MAX_PATH + 4];
 static_assert(PORT_MISSION_RETRY_SAVE_BYTES == SAVE_FILE_SIZE,
               "mission retry payload size must match SAVE_FILE_SIZE");
 static bool s_SaveFileForWriting = false;
+static bool s_SavingMissionRetry = false;
 static uint32_t *s_pRetryWriteCrc = nullptr;
 static UInt32 s_FileBaseOffset = 0;
 bool g_bPortLoadScriptCalledFade = false;
@@ -83,7 +85,9 @@ static uint8 *NewWorkBuffer() {
   return pBuffer;
 }
 
-static bool RewindMissionRetryStarter(const PortMissionRetryHeader &header) {
+static bool IsMissionRetryStarterMatching(const PortMissionRetryHeader &header,
+                                          CRunningScript **ppOutStarter,
+                                          UInt32 *pOutLoadedPcOffset) {
   if (header.missionId >= NUM_MULTI_SCRIPTS || header.seekPosition == 0 ||
       header.seekPosition !=
           (uint32_t)CTheScripts::MultiScriptArray[header.missionId]
@@ -92,7 +96,13 @@ static bool RewindMissionRetryStarter(const PortMissionRetryHeader &header) {
 
   const UInt32 loadedPcOffset =
       CTheScripts::SavedScriptOffsetToLoaded(header.starterThreadPcOffset);
-  if (loadedPcOffset >= SIZE_MAIN_SCRIPT)
+  if (loadedPcOffset > SIZE_MAIN_SCRIPT - sizeof(Int16))
+    return false;
+
+  const UInt8 *pOp = CTheScripts::ScriptSpace + loadedPcOffset;
+  const Int16 opcode =
+      (Int16)(((UInt16)pOp[0] | ((UInt16)pOp[1] << 8)) & COMMAND_ID_MASK);
+  if (opcode != COMMAND_LOAD_AND_LAUNCH_MISSION_INTERNAL)
     return false;
 
   UInt8 *expectedBase = nullptr;
@@ -113,10 +123,27 @@ static bool RewindMissionRetryStarter(const PortMissionRetryHeader &header) {
       pStarter->BaseAddressOfThisScript != expectedBase)
     return false;
 
+  if (ppOutStarter)
+    *ppOutStarter = pStarter;
+  if (pOutLoadedPcOffset)
+    *pOutLoadedPcOffset = loadedPcOffset;
+  return true;
+}
+
+static bool RewindMissionRetryStarter(const PortMissionRetryHeader &header) {
+  CRunningScript *pStarter = nullptr;
+  UInt32 loadedPcOffset = 0;
+  if (!IsMissionRetryStarterMatching(header, &pStarter, &loadedPcOffset))
+    return false;
+
   pStarter->PCPointer = CTheScripts::ScriptSpace + loadedPcOffset;
   pStarter->ActivateTime = 0;
   pStarter->bActive = TRUE;
   return true;
+}
+
+bool CGenericGameStorage::IsSavingMissionRetry() {
+  return s_SavingMissionRetry;
 }
 #endif
 
@@ -292,7 +319,9 @@ bool CGenericGameStorage::SaveMissionRetrySnapshot(
   memcpy(savedFavoriteRadioStations, CStats::FavoriteRadioStationList,
          sizeof(savedFavoriteRadioStations));
 
+  s_SavingMissionRetry = true;
   bool ok = WriteAllSaveBlocks();
+  s_SavingMissionRetry = false;
 
   // Restore live kill and radio stats mutated during CStats::Save().
   CStats::StatTypesInt[KILLS_SINCE_LAST_CHECKPOINT - FIRST_INT_STAT] =
@@ -803,6 +832,16 @@ bool CGenericGameStorage::GenericLoad(bool &bWrongVersion) {
 
 #ifdef PLATFORM_3DS
   if (isMissionRetry) {
+    // Clear replay state if the starter did not stay parked on its launch opcode.
+    if (PortMissionRetryIsReplaying()) {
+      CRunningScript *pStarter = nullptr;
+      UInt32 loadedPcOffset = 0;
+      if (!IsMissionRetryStarterMatching(retryHeader, &pStarter,
+                                         &loadedPcOffset) ||
+          pStarter->PCPointer != CTheScripts::ScriptSpace + loadedPcOffset) {
+        PortMissionRetryConsumeReplayLaunch(0xFFFFFFFFu);
+      }
+    }
     // Let the relaunched mission control its own intro fade immediately.
     JustLoadedDontFadeInYet = false;
     StillToFadeOut = false;
@@ -943,21 +982,23 @@ bool CGenericGameStorage::SaveDataToWorkBuffer(void *pData, int32 SizeOfData) {
   if (SizeOfData <= 0)
     return true;
 
-  if (ms_WorkBufferPos + SizeOfData > SAVE_WORK_BUFFER_SIZE) {
-    int32 bufferSpaceLeft = SAVE_WORK_BUFFER_SIZE - ms_WorkBufferPos;
-
-    if (!SaveDataToWorkBuffer(pData, bufferSpaceLeft))
-      return false;
-
-    SizeOfData -= bufferSpaceLeft;
-    pData = (uint8 *)pData + bufferSpaceLeft;
-
+  uint8 *src = (uint8 *)pData;
+  while (SizeOfData > 0) {
+    int32 bufferSpaceLeft = SAVE_WORK_BUFFER_SIZE - (int32)ms_WorkBufferPos;
+    if (SizeOfData <= bufferSpaceLeft) {
+      memcpy(&ms_WorkBuffer[ms_WorkBufferPos], src, (size_t)SizeOfData);
+      ms_WorkBufferPos += (uint32)SizeOfData;
+      break;
+    }
+    if (bufferSpaceLeft > 0) {
+      memcpy(&ms_WorkBuffer[ms_WorkBufferPos], src, (size_t)bufferSpaceLeft);
+      ms_WorkBufferPos += (uint32)bufferSpaceLeft;
+      src += bufferSpaceLeft;
+      SizeOfData -= bufferSpaceLeft;
+    }
     if (!SaveWorkBuffer(false))
       return false;
   }
-
-  memcpy(&ms_WorkBuffer[ms_WorkBufferPos], pData, SizeOfData);
-  ms_WorkBufferPos += SizeOfData;
 
   return true;
 }
@@ -972,16 +1013,17 @@ bool CGenericGameStorage::SaveWorkBuffer(bool bWithChecksum) {
   }
 
   if (ms_WorkBufferPos > 0) {
+    if (bWithChecksum &&
+        ms_WorkBufferPos > SAVE_WORK_BUFFER_SIZE - SAVE_CHECKSUM_SIZE) {
+      // Flush before summing so the recursive call sums these bytes once.
+      if (!SaveWorkBuffer(false))
+        return false;
+    }
+
     for (int32 i = 0; (uint32)i < ms_WorkBufferPos; i++)
       ms_CheckSum += ms_WorkBuffer[i];
 
     if (bWithChecksum) {
-      // no room left for the checksum: write this buffer out first
-      if (ms_WorkBufferPos > SAVE_WORK_BUFFER_SIZE - SAVE_CHECKSUM_SIZE) {
-        if (!SaveWorkBuffer(false))
-          return false;
-      }
-
       *(UInt32 *)&ms_WorkBuffer[ms_WorkBufferPos] = ms_CheckSum;
       ms_WorkBufferPos += SAVE_CHECKSUM_SIZE;
     }

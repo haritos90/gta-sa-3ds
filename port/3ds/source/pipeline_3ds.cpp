@@ -658,6 +658,7 @@ struct WheelClumpCacheEntry {
     RwUInt32 renderMask;
     RwUInt16 serialNumber;
     RwUInt32 geomFlags;
+    RwUInt32 materialHash;
     int count;
     bool staticExact;
     RwUInt32 lastUseTick;
@@ -715,6 +716,23 @@ bool WheelSetStaticExact(const GeometryInstance *instance, RwUInt32 flags)
             return false;
     }
     return true;
+}
+
+RwUInt32 WheelSetMaterialHash(const GeometryInstance *instance)
+{
+    RwUInt32 h = 2166136261u;
+    const MeshInstance *meshes = (const MeshInstance *)(instance + 1);
+    for (RwUInt16 i = 0; i < instance->numMeshes; i++) {
+        RpMaterial *material = meshes[i].material;
+        RwTexture *texture = material ? material->texture : NULL;
+        const uintptr_t tp = (uintptr_t)texture;
+        const RwUInt32 texAlpha = texture ? (RwUInt32)PortRenderTextureAlpha(texture) : 0u;
+        const RwUInt32 passCfg = material ? (RwUInt32)CARFX_GET_PASS_CFG(material) : 0u;
+        h = (h ^ (RwUInt32)((tp >> 3) ^ (tp >> 19))) * 16777619u;
+        h = (h ^ texAlpha) * 16777619u;
+        h = (h ^ passCfg) * 16777619u;
+    }
+    return h;
 }
 
 // Debug class of an atomic render kind
@@ -1788,7 +1806,9 @@ bool PortVehicleWheelSetBegin(RpAtomic *atomic)
     if (!entry)
         return true;
     GeometryInstance *instance = (GeometryInstance *)(entry + 1);
-    if (cached && cached->serialNumber == geometry->mesh->serialNum && cached->geomFlags == geometry->flags) {
+    const RwUInt32 materialHash = WheelSetMaterialHash(instance);
+    if (cached && cached->serialNumber == geometry->mesh->serialNum && cached->geomFlags == geometry->flags &&
+        cached->materialHash == materialHash) {
         group.exact = cached->staticExact && WheelSetMaterialsOpaque(instance);
     } else {
         const bool staticExact = WheelSetStaticExact(instance, geometry->flags);
@@ -1817,6 +1837,7 @@ bool PortVehicleWheelSetBegin(RpAtomic *atomic)
             dst.renderMask = renderMask;
             dst.serialNumber = geometry->mesh->serialNum;
             dst.geomFlags = geometry->flags;
+            dst.materialHash = materialHash;
             dst.count = group.count;
             dst.staticExact = staticExact;
             dst.lastUseTick = ++wheelClumpCacheTick;
@@ -2126,7 +2147,10 @@ bool PortPipeUsesAlphaOverride(const RpAtomic *atomic)
         pipeline = RXPIPELINEGLOBAL(currentAtomicPipeline);
     if (!pipeline || pipeline->numNodes != 1 || pipeline->entryPoint != 0 || !pipeline->nodes)
         return false;
-    const NodeData *data = (const NodeData *)pipeline->nodes[0].privateData;
+    const RxPipelineNode *node = &pipeline->nodes[0];
+    if (node->nodeDef != RxNodeDefinitionGetD3D9AtomicAllInOne() || node->numOutputs != 0)
+        return false;
+    const NodeData *data = (const NodeData *)node->privateData;
     return !(data && data->callback);
 }
 

@@ -401,6 +401,45 @@ void TestBannerHookAndInstalledCiaFlag()
 
     PortUpdateSetBannerInstallHook(NULL);
 }
+
+volatile int suspendBannerEntered;
+
+PortUpdateBannerResult SuspendBannerHook(const char *ciaPath, const char *targetVersion,
+                                         PortUpdateBannerStageFn onStage, PortUpdateBannerProgressFn,
+                                         PortUpdateBannerCancelFn shouldCancel, void *user,
+                                         uint32_t *, char *, size_t)
+{
+    CHECK(strcmp(ciaPath, STAGED_PATH) == 0 && StagedFileHolds(PAYLOAD));
+    CHECK(strcmp(targetVersion, "99.0.0") == 0);
+    if (onStage)
+        onStage(PORT_UPDATE_VERIFYING, "Building custom HOME banner...", user);
+    __atomic_store_n(&suspendBannerEntered, 1, __ATOMIC_RELEASE);
+    for (int i = 0; i < 20000 && (!shouldCancel || !shouldCancel(user)); i++)
+        usleep(100);
+    if (shouldCancel && shouldCancel(user))
+        return PORT_UPDATE_BANNER_CANCELLED;
+    return PORT_UPDATE_BANNER_FAILED;
+}
+
+void TestSuspendDuringBannerBuildPreservesStagedPackage()
+{
+    FindRelease();
+    const int freed = threadsFreed;
+    __atomic_store_n(&suspendBannerEntered, 0, __ATOMIC_RELEASE);
+    PortUpdateSetBannerInstallHook(SuspendBannerHook);
+    PortUpdateStartInstall();
+    for (int i = 0; i < 20000 && !__atomic_load_n(&suspendBannerEntered, __ATOMIC_ACQUIRE); i++)
+        usleep(100);
+    CHECK(__atomic_load_n(&suspendBannerEntered, __ATOMIC_ACQUIRE) == 1);
+    PortUpdateSuspend();
+    CHECK(WaitForFreedThread(freed));
+    PortUpdateStatus status;
+    PortUpdateGetStatus(&status);
+    CHECK(status.state == PORT_UPDATE_AVAILABLE);
+    CHECK(StagedFileHolds(PAYLOAD));
+    CHECK(unlink(STAGED_PATH) == 0);
+    PortUpdateSetBannerInstallHook(NULL);
+}
 #endif
 
 #ifdef GTASA_3DS_SEPARATE_ROOT
@@ -617,6 +656,7 @@ int main()
     TestDamagedSavedPackageIsDownloadedAgain();
     TestDownloadNeedsRoomForTwoCopies();
     TestBannerHookAndInstalledCiaFlag();
+    TestSuspendDuringBannerBuildPreservesStagedPackage();
 #endif
     if (chdir("/") == 0) {
         rmdir((std::string(folder) + "/sdmc:/cias").c_str());

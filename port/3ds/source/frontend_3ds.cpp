@@ -2642,17 +2642,25 @@ bool PortFrontendDrawHelperText(CMenuManager *menu, char *passedHelper)
             case MENUOPT_3DS_GFX_PRESET:
             case MENUOPT_3DS_GAME_PRESET:
             case MENUOPT_3DS_WORLD_LIMITS:
+            case MENUOPT_RADAR_MODE:
+            case MENUOPT_FX_QUALITY:
             case MENUOPT_3DS_MIP_FILTER:
             case MENUOPT_3DS_BOTTOM_RATE:
             case MENUOPT_3DS_FONT_OUTLINE:
             case MENUOPT_3DS_VEHICLE_CAMERA:
             case MENUOPT_3DS_FOOT_CAMERA:
+            case MENUOPT_STICK_CURVE:
             case MENUOPT_GYRO_AIM:
+            case MENUOPT_GYRO_LOCK_BREAK:
             case MENUOPT_3DS_STICK_PRESET:
             case MENUOPT_3DS_AXIS_MOVE_X:
             case MENUOPT_3DS_AXIS_MOVE_Y:
             case MENUOPT_3DS_AXIS_CAMERA_X:
             case MENUOPT_3DS_AXIS_CAMERA_Y:
+            case MENUOPT_3DS_INVERT_MOVE_X:
+            case MENUOPT_3DS_INVERT_MOVE_Y:
+            case MENUOPT_3DS_INVERT_CAMERA_X:
+            case MENUOPT_3DS_INVERT_CAMERA_Y:
             case MENUOPT_3DS_BANNER_PRESET:
                 hint = PortLocGet("hint.change_back");
                 break;
@@ -3506,6 +3514,11 @@ void PortFrontendSetDefaultPreferences(CMenuManager *menu, int8 screenToDefault)
         menu->m_PrefsResolutionDisp = menu->m_PrefsResolution;
         break;
     }
+}
+
+bool PortFrontendShouldSaveOnScreenSwitch(int8 prevScreen, int8 newScreen)
+{
+    return !(IsGraphicsMenuTree(prevScreen) && IsGraphicsMenuTree(newScreen));
 }
 
 void PortFrontendOnScreenSwitch(CMenuManager *menu, int8 prevScreen, int8 newScreen)

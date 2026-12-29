@@ -126,8 +126,8 @@ bool CAEVorbisDecoder::Initialise() {
     m_pInfo = ov_info(m_pOggFile, -1);
     m_bInitialised = true;
 #ifdef PLATFORM_3DS
-    if (m_bCheckLength && (!m_pInfo || m_pInfo->rate <= 0 ||
-                           m_pInfo->channels < 1 || m_pInfo->channels > 2)) {
+    if (!m_pInfo || m_pInfo->rate <= 0 || m_pInfo->rate > 65535 ||
+        m_pInfo->channels < 1 || m_pInfo->channels > 2) {
       bResult = false;
       m_bInitialised = false;
     } else if (m_bCheckLength && GetStreamLengthMs() < MIN_STREAM_LENGTH_MS)

@@ -388,6 +388,14 @@ Int8 CRunningScript::ProcessCommands1000To1099(Int32 CurrCommand) {
         if (CTheScripts::NumberOfExclusiveMissionScripts == 0) {
           if (!PortMissionRetryConsumeReplayLaunch((uint32_t)missionId)) {
             CPlayerPed *pRetryPed = FindPlayerPed();
+            const bool playerAliveAndPlaying =
+                pRetryPed != nullptr &&
+                CGameLogic::GameState == CGameLogic::GAMESTATE_PLAYING &&
+                CWorld::Players[CWorld::PlayerInFocus].PlayerState ==
+                    CPlayerInfo::PLAYERSTATE_PLAYING &&
+                pRetryPed->GetPedState() != PED_DEAD &&
+                pRetryPed->GetPedState() != PED_DIE &&
+                pRetryPed->GetPedState() != PED_ARRESTED;
             const bool baseEligible =
                 !CTheScripts::bAlreadyRunningAMissionScript &&
                 !CGameLogic::IsCoopGameGoingOn() && missionId >= 0 &&
@@ -395,7 +403,7 @@ Int8 CRunningScript::ProcessCommands1000To1099(Int32 CurrCommand) {
                 !bIsThisAStreamedScript && ScriptBrainType == -1 &&
                 pPreCommandPC >= CTheScripts::ScriptSpace &&
                 pPreCommandPC < CTheScripts::ScriptSpace + SIZE_MAIN_SCRIPT &&
-                pRetryPed != nullptr;
+                playerAliveAndPlaying;
             const bool eligible =
                 baseEligible && !pRetryPed->m_nPedFlags.bInVehicle;
             if (eligible) {
@@ -454,13 +462,17 @@ Int8 CRunningScript::ProcessCommands1000To1099(Int32 CurrCommand) {
               PortMissionRetryRecordLastMission((uint32_t)missionId);
             } else {
               PortMissionRetryOnCaptureSkipped();
-              if (missionId >= 0 && missionId < NUM_MULTI_SCRIPTS)
+              if (missionId >= 0 && missionId < NUM_MULTI_SCRIPTS &&
+                  missionId < CTheScripts::NumberOfMissionScripts &&
+                  SeekPosition > 0)
                 PortMissionRetryRecordLastMission((uint32_t)missionId);
             }
           }
         } else {
           PortMissionRetryOnCaptureSkipped();
-          if (missionId >= 0 && missionId < NUM_MULTI_SCRIPTS)
+          if (missionId >= 0 && missionId < NUM_MULTI_SCRIPTS &&
+              missionId < CTheScripts::NumberOfMissionScripts &&
+              SeekPosition > 0)
             PortMissionRetryRecordLastMission((uint32_t)missionId);
         }
       }

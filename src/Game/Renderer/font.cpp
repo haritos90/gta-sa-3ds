@@ -955,6 +955,7 @@ void CFont::RenderFontBuffer() {
 void CFont::RenderString(float x, float y, char *pCharacterStart,
                          char *pCharacterEnd, float PixelsToAdd) {
   CRGBA ColourInUse = Details.Color;
+  const bool8 savedNewLine = NewLine;
 
   if (RenderState.Style != Details.Style) {
     RenderFontBuffer();
@@ -1097,7 +1098,7 @@ void CFont::RenderString(float x, float y, char *pCharacterStart,
       const char *pTokenEnd =
           ParseToken(pCharacterStart, colour, RenderState.Shadow, NULL);
 
-      if (!Details.Shadow && !PS2Symbol) {
+      if (!Details.Shadow && !PS2Symbol && pTokenEnd <= pCharacterEnd) {
         Details.Color.red = colour.red;
         Details.Color.green = colour.green;
         Details.Color.blue = colour.blue;
@@ -1119,6 +1120,7 @@ void CFont::RenderString(float x, float y, char *pCharacterStart,
 
   if (!Details.Shadow)
     Details.Color = ColourInUse;
+  NewLine = savedNewLine;
 }
 
 void CFont::PrintStringFromBottom(float x, float Bottomy, char *pCharacters) {
@@ -1307,17 +1309,19 @@ Int16 CFont::ProcessCurrentString(bool8 PrintTheString, float x, float y,
           remLen = maxRem;
 #ifdef PLATFORM_3DS
           // Step back off any incomplete UTF-8 sequence at the cut point.
-          size_t back = remLen;
-          while (back > 0 && ((unsigned char)remainder[back] & 0xC0u) == 0x80u)
-            back--;
-          if (back > 0 && (unsigned char)remainder[back] >= 0xC0u) {
-            uint32_t cp = 0;
-            const int utf8Len = PortPixelFontDecodeUtf8(remainder + back, &cp);
-            if (utf8Len <= 1 || back + (size_t)utf8Len > remLen)
-              remLen = back;
+          if (remLen > 0) {
+            size_t back = remLen - 1;
+            while (back > 0 && ((unsigned char)remainder[back] & 0xC0u) == 0x80u)
+              back--;
+            if ((unsigned char)remainder[back] >= 0xC0u) {
+              uint32_t cp = 0;
+              const int utf8Len = PortPixelFontDecodeUtf8(remainder + back, &cp);
+              if (utf8Len <= 1 || back + (size_t)utf8Len > remLen)
+                remLen = back;
+            }
           }
 #endif
-          // Step back off any unclosed trailing tilde token.
+          // Step back off any unclosed trailing tilde token that closes later.
           size_t lastTilde = remLen;
           bool inToken = false;
           for (size_t k = 0; k < remLen; k++) {
@@ -1330,7 +1334,7 @@ Int16 CFont::ProcessCurrentString(bool8 PrintTheString, float x, float y,
               }
             }
           }
-          if (inToken)
+          if (inToken && strchr(remainder + maxRem, '~') != NULL)
             remLen = lastTilde;
         }
         memmove(NewTempChars + 3, remainder, remLen);
@@ -1387,6 +1391,8 @@ Int16 CFont::ProcessCurrentString(bool8 PrintTheString, float x, float y,
 
         if (*pNewStringChars == '~') {
         } else {
+          if (!FirstWord)
+            NumberSpaces++;
           fCurrentX += GetCharacterSize(0);
           pNewStringChars++;
         }

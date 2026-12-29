@@ -3638,9 +3638,6 @@ Int8 CRunningScript::ProcessCommands200To299(Int32 CurrCommand) {
       return 1;
     }
     CollectParameters(1);
-#ifdef PLATFORM_3DS
-    PortMissionRetryClearSkippedInVehicle();
-#endif
     CTheScripts::StartNewScript(&CTheScripts::ScriptSpace[ScriptParams[0]]);
     return 0;
   }

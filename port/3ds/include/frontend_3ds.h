@@ -154,6 +154,7 @@ void PortFrontendPrintRadioStationList(CMenuManager *menu);
 // Whether to move up or down now, which repeats while the D-Pad or the stick is held.
 bool PortFrontendStepInput(bool up);
 void PortFrontendSetDefaultPreferences(CMenuManager *menu, int8 screenToDefault);
+bool PortFrontendShouldSaveOnScreenSwitch(int8 prevScreen, int8 newScreen);
 void PortFrontendOnScreenSwitch(CMenuManager *menu, int8 prevScreen, int8 newScreen);
 
 // Shared Cheats touch-keyboard state and touch hooks bridging frontend and bottom UI.

@@ -99,10 +99,10 @@ UnpackSaveTime(SYSTEMTIME *pOut,
 }
 #endif
 
-static void FormatCorruptedName(int32 Slot, char *pOutName) {
+static void FormatCorruptedName(int32 Slot, char *pOutName, size_t outSize) {
   char *TempCorruptedMessage = TheText.Get("FEC_SLC");
   CMessages::InsertNumberInString(TempCorruptedMessage, Slot + 1, -1, -1, -1,
-                                  -1, -1, pOutName);
+                                  -1, -1, pOutName, outSize);
 }
 
 // The numbers left bare in this file (#4452) are Android's literals too:
@@ -475,7 +475,7 @@ void C_PcSave::CheckSlot(CSaveSlotInfo *pSave) {
   long long slotMtime = (long long)slotStat.st_mtime;
 
   if (!slotExists) {
-    FormatCorruptedName(pSave->Slot, pSave->Name);
+    FormatCorruptedName(pSave->Slot, pSave->Name, sizeof(pSave->Name));
     pSave->Date[0] = '\0';
     PortSaveSlotCacheInvalidate(&s_slotCache, pSave->Slot);
     s_slotUnread = true;
@@ -552,7 +552,7 @@ void C_PcSave::CheckSlot(CSaveSlotInfo *pSave) {
                   CGenericGameStorage::ms_FileSize == slotSize));
 
   if (!checkOk) {
-    FormatCorruptedName(pSave->Slot, pSave->Name);
+    FormatCorruptedName(pSave->Slot, pSave->Name, sizeof(pSave->Name));
     pSave->Date[0] = '\0';
     if (readComplete) {
       unsigned short saveTimeWords[PORT_SAVE_SLOT_SAVE_TIME_WORDS];
@@ -634,7 +634,7 @@ void C_PcSave::CheckSlot(CSaveSlotInfo *pSave) {
     // Android's text nests the Get call as the first argument, but the DWARF
     // has this variable: cl evaluates arguments right to left, and the original
     // calls Get before any push
-    FormatCorruptedName(pSave->Slot, pSave->Name);
+    FormatCorruptedName(pSave->Slot, pSave->Name, sizeof(pSave->Name));
   } else {
     SYSTEMTIME SaveTime = pSave->SaveTime;
     switch (SaveTime.wMonth) {

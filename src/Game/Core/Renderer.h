@@ -152,7 +152,7 @@ public:
                                           int32 oldRendered);
   static void PortSetVisCacheEnabled(bool enabled);
   static bool PortGetVisCacheEnabled();
-  static void PortAddEntityToRenderList(CEntity *pEntity,
+  static bool PortAddEntityToRenderList(CEntity *pEntity,
                                         CBaseModelInfo *pModelInfo, float dist);
   static bool PortIsShortRangeNonLodFoliage(const CEntity *pEntity,
                                             CBaseModelInfo *pModelInfo,
@@ -218,7 +218,7 @@ protected:
   static EntityInfo *GetLodRenderListBase();
   static EntityInfo *GetLodDontRenderListBase();
   static void ResetLodRenderLists();
-  static void AddToLodRenderList(CEntity *pEntity, float dist);
+  static bool AddToLodRenderList(CEntity *pEntity, float dist);
   static void AddToLodDontRenderList(CEntity *pEntity, float dist);
   static void ProcessLodRenderLists();
 };

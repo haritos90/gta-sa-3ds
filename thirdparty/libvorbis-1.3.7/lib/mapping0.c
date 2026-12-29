@@ -755,18 +755,28 @@ static int mapping0_inverse(vorbis_block *vb,vorbis_info_mapping *l){
   for(i=info->coupling_steps-1;i>=0;i--){
     float *pcmM=vb->pcm[info->coupling_mag[i]];
     float *pcmA=vb->pcm[info->coupling_ang[i]];
-    const ogg_uint32_t *uM=(const ogg_uint32_t *)pcmM;
-    const ogg_uint32_t *uA=(const ogg_uint32_t *)pcmA;
     int limit=(int)(n>>1);
 
     while(limit>=4){
-      ogg_uint32_t m=(uM[limit-1] | uM[limit-2] | uM[limit-3] | uM[limit-4] |
-                      uA[limit-1] | uA[limit-2] | uA[limit-3] | uA[limit-4]) & 0x7fffffffu;
-      if(m)break;
+      ogg_uint32_t m0,m1,m2,m3,a0,a1,a2,a3;
+      memcpy(&m0,pcmM+limit-1,sizeof(m0));
+      memcpy(&m1,pcmM+limit-2,sizeof(m1));
+      memcpy(&m2,pcmM+limit-3,sizeof(m2));
+      memcpy(&m3,pcmM+limit-4,sizeof(m3));
+      memcpy(&a0,pcmA+limit-1,sizeof(a0));
+      memcpy(&a1,pcmA+limit-2,sizeof(a1));
+      memcpy(&a2,pcmA+limit-3,sizeof(a2));
+      memcpy(&a3,pcmA+limit-4,sizeof(a3));
+      if(((m0 | m1 | m2 | m3 | a0 | a1 | a2 | a3) & 0x7fffffffu)!=0u)break;
       limit-=4;
     }
-    while(limit>0 && ((uM[limit-1] | uA[limit-1]) & 0x7fffffffu)==0u)
+    while(limit>0){
+      ogg_uint32_t m0,a0;
+      memcpy(&m0,pcmM+limit-1,sizeof(m0));
+      memcpy(&a0,pcmA+limit-1,sizeof(a0));
+      if(((m0 | a0) & 0x7fffffffu)!=0u)break;
       limit--;
+    }
 
     for(j=0;j<limit;j++){
       float mag=pcmM[j];

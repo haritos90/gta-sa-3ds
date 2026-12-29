@@ -412,7 +412,7 @@ void CColStore::LoadCollision(CVector posn, bool bLoadScene) {
       gColLastLoadFrame = CTimer::m_FrameCounter;
       gColLastLoadX = origPosn.x;
       gColLastLoadY = origPosn.y;
-      gColLastLoadCanSkipEnsure = !hadLookahead;
+      gColLastLoadCanSkipEnsure = false;
       return;
     }
   }
@@ -458,10 +458,12 @@ void CColStore::LoadCollision(CVector posn, bool bLoadScene) {
     uint32 req = gColRequiredMask[w];
     gColRequiredMask[w] = 0u;
     const uint32 validMask =
-        (w == 0)
-            ? ~1u
-            : (w == COL_MASK_WORDS - 1 ? ((1u << (NUM_COL_SLOTS & 31)) - 1u)
-                                       : ~0u);
+        (w == 0) ? ~1u
+                 : (w == COL_MASK_WORDS - 1
+                        ? ((NUM_COL_SLOTS & 31) == 0
+                               ? ~0u
+                               : ((1u << (NUM_COL_SLOTS & 31)) - 1u))
+                        : ~0u);
     const uint32 want = (req | gColPinnedMask[w]) & validMask;
     uint32 toLoad = want & ~gColLoadedMask[w];
     uint32 toRemove = (gColLoadedMask[w] & validMask) & ~want;

@@ -766,8 +766,8 @@ void ReferenceShadows(const PortShadowJobInput &in, PortShadowJobOutput &out)
                     const float rny = e1z * e2x - e1x * e2z;
                     const float rnz = e1x * e2y - e1y * e2x;
                     const float lenSq = rnx * rnx + rny * rny + rnz * rnz;
-                    const float minRatio = 409.0f / 4096.0f;
-                    if (!(lenSq > 1e-12f) || !(rnz * rnz > lenSq * (minRatio * minRatio)))
+                    const float minRatio = 410.0f / 4096.0f;
+                    if (!(lenSq > 1e-12f) || !(rnz * rnz >= lenSq * (minRatio * minRatio)))
                         continue;
                     RefVec l0[10], l1[10], t0u[10], t1u[10];
                     for (int k = 0; k < 4; k++) l0[k] = pts[k];
@@ -1161,6 +1161,52 @@ void CheckShadowParityAndOverflow()
         if (rA[s].overflow)
             CHECK(rA[s].numPolys == 0);
     }
+
+    // Collinear, downward-facing, and near-threshold normal-Z triangles match reference filtering.
+    PortShadowColVert edgeVerts[6] = {
+        {0, 0, 0},       {256, 0, 0},     {512, 0, 0},
+        {0, 512, 0},
+        {0, 409, 4075},  {0, 410, 4075},
+    };
+    PortShadowColTri edgeTris[4] = {
+        {0, 1, 2, 0, 0x88}, // collinear (lenSq == 0)
+        {0, 1, 3, 0, 0x88}, // downward-facing (rawNz < 0)
+        {0, 4, 2, 0, 0x88}, // ratio ~0.099866: above 409/4096, below 410/4096
+        {0, 5, 2, 0, 0x88}, // ratio ~0.100108: above 410/4096
+    };
+    PortShadowCandidate edgeCand;
+    memset(&edgeCand, 0, sizeof(edgeCand));
+    edgeCand.entRight[0] = 1.0f; edgeCand.entForward[1] = 1.0f; edgeCand.entUp[2] = 1.0f;
+    edgeCand.verts = edgeVerts; edgeCand.tris = edgeTris; edgeCand.planes = NULL; edgeCand.numTris = 4;
+
+    PortShadowSpec edgeSpec;
+    memset(&edgeSpec, 0, sizeof(edgeSpec));
+    edgeSpec.posX = 1.0f; edgeSpec.posY = 1.0f; edgeSpec.posZ = 7.0f;
+    edgeSpec.forwardX = 2.0f; edgeSpec.sideY = 2.0f; edgeSpec.shadowDepth = 8.0f;
+    edgeSpec.textureScale = 1.0f; edgeSpec.brightness = 128; edgeSpec.shadowType = 1;
+    edgeSpec.red = 200; edgeSpec.green = 200; edgeSpec.blue = 200;
+    edgeSpec.atlasSlotIndex = -1; edgeSpec.firstCandidate = 0; edgeSpec.numCandidates = 1;
+
+    PortShadowJobInput edgeIn;
+    edgeIn.dayNightMult = 1.0f; edgeIn.dayScale = 0.01f; edgeIn.nightScale = 0.01f;
+    edgeIn.maskColorDaylight = 0.0f; edgeIn.maskColorMaxIndices = 256;
+    edgeIn.shadows = &edgeSpec; edgeIn.numShadows = 1;
+    edgeIn.candidates = &edgeCand; edgeIn.numCandidates = 1;
+    edgeIn.sections = NULL; edgeIn.numSections = 0;
+
+    PortShadowResult erA[1], erB[1];
+    memset(erA, 0, sizeof(erA));
+    memset(erB, 0, sizeof(erB));
+    PortShadowJobOutput edgeJob = {erA, 1, 0, pA, 64, 0, vA, 512, 0, 0};
+    PortShadowJobOutput edgeRef = {erB, 1, 0, pB, 64, 0, vB, 512, 0, 0};
+    PortShadowCutBatch(edgeIn, edgeJob);
+    ReferenceShadows(edgeIn, edgeRef);
+    CHECK(edgeJob.overflow == 0 && edgeRef.overflow == 0);
+    CHECK(edgeJob.numPolys == 1 && edgeRef.numPolys == 1);
+    CHECK(edgeJob.numVerts > 0 && edgeJob.numVerts == edgeRef.numVerts);
+    CHECK(MemEqual(erA, erB, sizeof(erA)));
+    CHECK(MemEqual(pA, pB, (size_t)edgeJob.numPolys * sizeof(PortShadowPoly)));
+    CHECK(MemEqual(vA, vB, (size_t)edgeJob.numVerts * sizeof(PortShadowVertex)));
 }
 
 void DummyJobFn(void *arg)
@@ -1249,11 +1295,10 @@ void CheckConcurrentDispatchAndFallback()
 
     PortShadowColVert sv[3] = {{0, 0, 0}, {256, 0, 0}, {0, 256, 0}};
     PortShadowColTri st[1] = {{0, 2, 1, 0, 0x88}};
-    PortShadowColPlane sp[1] = {{0, 0, 4096, 0, 4, 1}};
     PortShadowCandidate sc;
     memset(&sc, 0, sizeof(sc));
     sc.entRight[0] = 1.0f; sc.entForward[1] = 1.0f; sc.entUp[2] = 1.0f;
-    sc.verts = sv; sc.tris = st; sc.planes = sp; sc.numTris = 1;
+    sc.verts = sv; sc.tris = st; sc.planes = NULL; sc.numTris = 1;
     PortShadowSpec ss;
     memset(&ss, 0, sizeof(ss));
     ss.posX = 0.5f; ss.posY = 0.5f; ss.posZ = 1.0f;

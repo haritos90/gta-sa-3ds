@@ -20,8 +20,18 @@
 #include <stdlib.h>  // gtasa-3ds: malloc/free for dynamic inverse lookup table
 #include <cstring>
 #if defined(__3DS__)
+extern "C" {
 #include <3ds/types.h>
 #include <3ds/svc.h>
+}
+#elif defined(_WIN32)
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
 #elif defined(__unix__) || defined(__APPLE__)
 #include <sched.h>
 #endif
@@ -379,6 +389,8 @@ namespace rg_etc1
    };
 
    static uint8_t g_quant5_tab[256+16];
+   // gtasa-3ds: initialize g_quant5_tab once under etc1_state_guard.
+   static bool g_quant5_tab_initialized = false;
 
    static const int g_etc1_inten_tables[cETC1IntenModifierValues][cETC1SelectorValues] =
    {
@@ -409,6 +421,8 @@ namespace rg_etc1
                spins = 0;
 #if defined(__3DS__)
                svcSleepThread(100000LL);
+#elif defined(_WIN32)
+               Sleep(0);
 #elif defined(__unix__) || defined(__APPLE__)
                sched_yield();
 #endif
@@ -1934,17 +1948,21 @@ done:
    static bool ensure_etc1_lookup_table()
    {
       // gtasa-3ds: skip redundant rebuild when the heap table is already initialized.
-      if (g_etc1_inverse_lookup)
+      if (__atomic_load_n(&g_etc1_inverse_lookup, __ATOMIC_ACQUIRE))
          return true;
 
-      uint32_t expand5[32];
-      for(int i = 0; i < 32; i++)
-         expand5[i] = (i << 3) | (i >> 2);
-
-      for(int i = 0; i < 256 + 16; i++)
+      if (!g_quant5_tab_initialized)
       {
-         int v = clamp<int>(i - 8, 0, 255);
-         g_quant5_tab[i] = static_cast<uint8_t>(expand5[mul_8bit(v,31)]);
+         uint32_t expand5[32];
+         for(int i = 0; i < 32; i++)
+            expand5[i] = (i << 3) | (i >> 2);
+
+         for(int i = 0; i < 256 + 16; i++)
+         {
+            int v = clamp<int>(i - 8, 0, 255);
+            g_quant5_tab[i] = static_cast<uint8_t>(expand5[mul_8bit(v,31)]);
+         }
+         g_quant5_tab_initialized = true;
       }
 
       // gtasa-3ds: heap-allocate the 32 KiB inverse lookup table with OOM protection.
@@ -1983,16 +2001,17 @@ done:
          }
       }
 
-      g_etc1_inverse_lookup = table;
+      __atomic_store_n(&g_etc1_inverse_lookup, table, __ATOMIC_RELEASE);
       return true;
    }
 
    static void free_etc1_lookup_table_if_unused()
    {
-      if (!g_etc1_manual_hold && g_etc1_scope_count == 0 && g_etc1_inverse_lookup)
+      uint16_t (*table)[256] = __atomic_load_n(&g_etc1_inverse_lookup, __ATOMIC_ACQUIRE);
+      if (!g_etc1_manual_hold && g_etc1_scope_count == 0 && table)
       {
-         free(g_etc1_inverse_lookup);
-         g_etc1_inverse_lookup = NULL;
+         __atomic_store_n(&g_etc1_inverse_lookup, static_cast<uint16_t (*)[256]>(NULL), __ATOMIC_RELEASE);
+         free(table);
       }
    }
 
@@ -2030,9 +2049,9 @@ done:
 
    // Packs solid color blocks efficiently using a set of small precomputed tables.
    // For random 888 inputs, MSE results are better than Erricson's ETC1 packer in "slow" mode ~9.5% of the time, is slightly worse only ~.01% of the time, and is equal the rest of the time.
-   static uint64_t pack_etc1_block_solid_color(etc1_block& block, const uint8_t* pColor)
+   static uint64_t pack_etc1_block_solid_color(etc1_block& block, const uint8_t* pColor, const uint16_t (*inverse_lookup)[256])
    {
-      RG_ETC1_ASSERT(g_etc1_inverse_lookup && g_etc1_inverse_lookup[0][255]);
+      RG_ETC1_ASSERT(inverse_lookup && inverse_lookup[0][255]);
 
       static uint32_t s_next_comp[4] = { 1, 2, 0, 1 };
 
@@ -2069,7 +2088,7 @@ done:
                RG_ETC1_ASSERT(etc1_decode_value(diff, inten, selector, p0) == (uint32_t)c_plus_delta);
 #endif
 
-               const uint16_t* pInverse_table = g_etc1_inverse_lookup[x & 0xFF];
+               const uint16_t* pInverse_table = inverse_lookup[x & 0xFF];
                uint16_t p1 = pInverse_table[c1];
                uint16_t p2 = pInverse_table[c2];
                const uint32_t trial_error = rg_etc1::square(c_plus_delta - pColor[i]) + rg_etc1::square(p1 >> 8) + rg_etc1::square(p2 >> 8);
@@ -2120,9 +2139,10 @@ found_perfect_match:
       etc1_optimizer::results& results,
       uint32_t num_colors, const uint8_t* pColor,
       bool use_diff,
-      const color_quad_u8* pBase_color5_unscaled)
+      const color_quad_u8* pBase_color5_unscaled,
+      const uint16_t (*inverse_lookup)[256])
    {
-      RG_ETC1_ASSERT(g_etc1_inverse_lookup && g_etc1_inverse_lookup[0][255]);
+      RG_ETC1_ASSERT(inverse_lookup && inverse_lookup[0][255]);
 
       static uint32_t s_next_comp[4] = { 1, 2, 0, 1 };
 
@@ -2179,7 +2199,7 @@ found_perfect_match:
                }
 #endif
 
-               const uint16_t* pInverse_table = g_etc1_inverse_lookup[x & 0xFF];
+               const uint16_t* pInverse_table = inverse_lookup[x & 0xFF];
                uint16_t p1 = pInverse_table[c1];
                uint16_t p2 = pInverse_table[c2];
 
@@ -2294,8 +2314,9 @@ found_perfect_match:
       for (r = 15; r >= 1; --r)
          if (pSrc_pixels[r].m_u32 != first_pixel_u32)
             break;
-      if (!r && g_etc1_inverse_lookup)
-         return static_cast<unsigned int>(16 * pack_etc1_block_solid_color(dst_block, &pSrc_pixels[0].r));
+      const uint16_t (*inverse_lookup)[256] = __atomic_load_n(&g_etc1_inverse_lookup, __ATOMIC_ACQUIRE);
+      if (!r && inverse_lookup)
+         return static_cast<unsigned int>(16 * pack_etc1_block_solid_color(dst_block, &pSrc_pixels[0].r, inverse_lookup));
 
       color_quad_u8 dithered_pixels[16];
       if (pack_params.m_dithering)
@@ -2358,9 +2379,9 @@ found_perfect_match:
                   for (r = 7; r >= 1; --r)
                      if (subblock_pixels[r].m_u32 != subblock_pixel0_u32)
                         break;
-                  if (!r && g_etc1_inverse_lookup)
+                  if (!r && inverse_lookup)
                   {
-                     pack_etc1_block_solid_color_constrained(results[2], 8, &subblock_pixels[0].r, !use_color4, (subblock && !use_color4) ? &results[0].m_block_color_unscaled : NULL);
+                     pack_etc1_block_solid_color_constrained(results[2], 8, &subblock_pixels[0].r, !use_color4, (subblock && !use_color4) ? &results[0].m_block_color_unscaled : NULL, inverse_lookup);
                   }
                }
 

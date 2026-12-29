@@ -50,6 +50,70 @@ static RwBool SkyHasAlpha(const RwUInt8 *rgba, RwInt32 count) {
   return FALSE;
 }
 
+static RwBool SkyReadStringChunk(RwChar *dst, RwUInt32 cap, RwStream *stream) {
+  RwChunkHeaderInfo chunk;
+
+  if (cap == 0)
+    return FALSE;
+  dst[0] = '\0';
+
+  while (RwStreamReadChunkHeaderInfo(stream, &chunk)) {
+    const RwBool valid = (chunk.version >= rwLIBRARYBASEVERSION) &&
+                         (chunk.version <= rwLIBRARYCURRENTVERSION);
+
+    if (!valid)
+      return FALSE;
+
+    if (stream->type == rwSTREAMMEMORY &&
+        (stream->Type.memory.position > stream->Type.memory.nSize ||
+         chunk.length >
+             stream->Type.memory.nSize - stream->Type.memory.position))
+      return FALSE;
+
+    if (chunk.type == rwID_STRING) {
+      RwUInt32 toCopy = (chunk.length < cap - 1) ? chunk.length : (cap - 1);
+
+      if (toCopy && RwStreamRead(stream, dst, toCopy) != toCopy)
+        return FALSE;
+      dst[toCopy] = '\0';
+      dst[cap - 1] = '\0';
+      if (chunk.length > toCopy && !RwStreamSkip(stream, chunk.length - toCopy))
+        return FALSE;
+      return TRUE;
+    }
+
+    if (chunk.type == rwID_UNICODESTRING) {
+      RwUInt16 buf[64];
+      RwUInt32 remaining = chunk.length;
+      RwUInt32 out = 0;
+
+      while (remaining > 0) {
+        RwUInt32 bytes = (remaining > (RwUInt32)sizeof(buf))
+                             ? (RwUInt32)sizeof(buf)
+                             : remaining;
+        RwUInt32 chars, i;
+
+        if (RwStreamRead(stream, buf, bytes) != bytes)
+          return FALSE;
+        remaining -= bytes;
+        chars = bytes >> 1;
+        for (i = 0; i < chars; i++) {
+          if (out < cap - 1)
+            dst[out++] = (RwChar)buf[i];
+        }
+      }
+      dst[out] = '\0';
+      dst[cap - 1] = '\0';
+      return TRUE;
+    }
+
+    if (!RwStreamSkip(stream, chunk.length))
+      return FALSE;
+  }
+
+  return FALSE;
+}
+
 RwBool _rwSkyNativeTextureRead(RwStream *stream, RwTexture **texture) {
   SkyNativeTextureHeader nativeTexture;
   SkyNativeRasterHeader header;
@@ -71,8 +135,8 @@ RwBool _rwSkyNativeTextureRead(RwStream *stream, RwTexture **texture) {
       nativeTexture.platform != SKYNATIVETEXTUREPLATFORM)
     return FALSE;
 
-  if (!_rwStringStreamFindAndRead(name, stream) ||
-      !_rwStringStreamFindAndRead(mask, stream))
+  if (!SkyReadStringChunk(name, sizeof(name), stream) ||
+      !SkyReadStringChunk(mask, sizeof(mask), stream))
     return FALSE;
 
   /* the raster: its header's struct, then its pixels' */
@@ -87,19 +151,20 @@ RwBool _rwSkyNativeTextureRead(RwStream *stream, RwTexture **texture) {
   } else if (RwStreamRead(stream, &header, length) != length) {
     return FALSE;
   }
+  if (header.version != 2 || header.width <= 0 || header.height <= 0 ||
+      header.width > SKYMAXRASTERSIZE || header.height > SKYMAXRASTERSIZE)
+    return FALSE;
   if (!RwStreamFindChunk(stream, rwID_STRUCT, &length, &version))
+    return FALSE;
+  if (stream->type == rwSTREAMMEMORY &&
+      (stream->Type.memory.position > stream->Type.memory.nSize ||
+       length > stream->Type.memory.nSize - stream->Type.memory.position))
     return FALSE;
 
   data = (RwUInt8 *)malloc(length ? length : 1);
   if (data == NULL)
     return FALSE;
   if (RwStreamRead(stream, data, length) != length) {
-    free(data);
-    return FALSE;
-  }
-
-  if (header.width <= 0 || header.height <= 0 ||
-      header.width > SKYMAXRASTERSIZE || header.height > SKYMAXRASTERSIZE) {
     free(data);
     return FALSE;
   }

@@ -5242,19 +5242,26 @@ bool CCollision::PortCheckPedGroundClearance(
 
   SphereGridBounds gridEnv;
   gridEnv.Set(envSphere);
+  const CollisionVector *pVerts = pColData->m_pTriCompressedVectorArray;
   CVector skipNormal(0.0f, 0.0f, 0.0f);
   float skipOffset = 0.0f;
   bool bHasSkipPlane = false;
-  if ((int32)skipTriIdx < pColData->m_nNoOfTriangles) {
-    const CColTrianglePlane &skipPlane =
-        pColData->m_pTrianglePlaneArray[skipTriIdx];
-    skipPlane.GetNormal(skipNormal);
-    if (skipPlane.m_nPortFits && DotProduct(skipNormal, localUp) > 0.85f) {
-      skipOffset = skipPlane.GetNormalOffset();
-      bHasSkipPlane = true;
+  if ((int32)skipTriIdx < pColData->m_nNoOfTriangles && pVerts != NULL) {
+    const CColTriangle &skipTri = pColData->m_pTriangleArray[skipTriIdx];
+    CVector sv1, sv2, sv3;
+    DecompressTranslationVector(sv1, pVerts[skipTri.m_nIndex1]);
+    DecompressTranslationVector(sv2, pVerts[skipTri.m_nIndex2]);
+    DecompressTranslationVector(sv3, pVerts[skipTri.m_nIndex3]);
+    const CVector rawNormal = CrossProduct(sv3 - sv1, sv2 - sv1);
+    const float rawLenSq = rawNormal.MagnitudeSqr();
+    if (rawLenSq > 1e-12f) {
+      skipNormal = rawNormal * (1.0f / CMaths::Sqrt(rawLenSq));
+      if (DotProduct(skipNormal, localUp) > 0.85f) {
+        skipOffset = DotProduct(sv1, skipNormal);
+        bHasSkipPlane = true;
+      }
     }
   }
-  const CollisionVector *pVerts = pColData->m_pTriCompressedVectorArray;
   const bool bSections = pColData->m_useColModelSections;
   const int32 nSections = bSections ? pColData->GetNoOfColModelSections() : 1;
 

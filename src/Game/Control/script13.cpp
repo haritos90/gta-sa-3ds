@@ -1022,7 +1022,7 @@ Int8 CRunningScript::ProcessCommands2500To2599(Int32 CurrCommand) {
 
     Char GxtString[256];
     CMessages::InsertNumberInString(pString, nNum, -1, -1, -1, -1, -1,
-                                    GxtString);
+                                    GxtString, sizeof(GxtString));
 
     ScriptParams[0] = CFont::GetStringWidth(GxtString, true, true);
   }

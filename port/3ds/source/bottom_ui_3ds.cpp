@@ -1308,7 +1308,7 @@ void DrawRadioSlot(const PortBottomLayout &layout)
     }
 }
 
-float MeasureGxtWidth(const char *gxtText, float scaleX, float scaleY, uint8 style)
+float MeasureGxtWidth(const char *gxtText, float scaleX, float scaleY, uint8 style, int8 edge = 1)
 {
     if (!gxtText || !gxtText[0])
         return 0.0f;
@@ -1321,11 +1321,11 @@ float MeasureGxtWidth(const char *gxtText, float scaleX, float scaleY, uint8 sty
     if (gxtText[i] != '\0')
         i = (int)ClampUtf8Boundary(buf, (size_t)i);
     buf[i] = '\0';
-    ConfigureFont(scaleX, scaleY, style, FO_LEFT, true, 1, COL_TEXT_PRIMARY);
+    ConfigureFont(scaleX, scaleY, style, FO_LEFT, true, edge, COL_TEXT_PRIMARY);
     return CFont::GetStringWidth(buf, true, false);
 }
 
-float MeasureAsciiWidth(const char *asciiText, float scaleX, float scaleY, uint8 style)
+float MeasureAsciiWidth(const char *asciiText, float scaleX, float scaleY, uint8 style, int8 edge = 1)
 {
     if (!asciiText || !asciiText[0])
         return 0.0f;
@@ -1340,7 +1340,7 @@ float MeasureAsciiWidth(const char *asciiText, float scaleX, float scaleY, uint8
         i = (int)ClampUtf8Boundary(clipped, (size_t)i);
     clipped[i] = '\0';
     AsciiToGxtChar(clipped, gxtBuf);
-    return MeasureGxtWidth(gxtBuf, scaleX, scaleY, style);
+    return MeasureGxtWidth(gxtBuf, scaleX, scaleY, style, edge);
 }
 
 PortBottomRect ComputeFullMapScrimRect(const PortBottomLayout &layout)
@@ -2776,8 +2776,11 @@ void FormatGothicHeader(const char *src, char *dst, size_t dstSize)
         }
         if (ch == '&') {
             const char *word = LocalizedGothicAnd();
-            for (size_t k = 0; word[k] != '\0' && out + 1 < dstSize; k++)
-                dst[out++] = word[k];
+            const size_t wordLen = strlen(word);
+            if (out + wordLen >= dstSize)
+                break;
+            memcpy(dst + out, word, wordLen);
+            out += wordLen;
             startOfWord = false;
             continue;
         }
@@ -3256,11 +3259,13 @@ void DrawCheatsKeyboardView()
             const int badgeH = 13;
             const int badgeW = (key.badge && strlen(key.badge) > 1) ? 38 : 15;
             const int labelW = (int)(MeasureAsciiWidth(key.label, PORT_PICKER_FONT_HEADER_SX,
-                                                       PORT_PICKER_FONT_HEADER_SY, FO_FONT_STYLE_STANDARD) +
+                                                       PORT_PICKER_FONT_HEADER_SY, FO_FONT_STYLE_STANDARD, 0) +
                                      0.5f);
             const int gap = 5;
             const int groupW = badgeW + gap + labelW;
-            const int startX = cx - groupW / 2;
+            int startX = cx - groupW / 2;
+            if (startX < key.face.x0 + 2)
+                startX = key.face.x0 + 2;
             const int badgeY = faceTop + (faceH - badgeH) / 2;
 
             CRGBA bFill = pressed ? COL_BG_WARM_BLACK : COL_KB_BADGE_FILL;
@@ -3580,6 +3585,11 @@ bool PortBottomUiIsPoolViewActive()
 {
     EnsureInitialized();
     return PortBottomResolveView(g_uiState) == PORT_BOTTOM_VIEW_POOL;
+}
+
+bool PortBottomUiIsRetryBannerActive(void)
+{
+    return IsMissionRetryBannerActive();
 }
 
 void PortBottomUiResetForMenu()

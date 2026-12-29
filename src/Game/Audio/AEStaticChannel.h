@@ -15,7 +15,7 @@ class CAEStaticChannel : public CAEAudioChannel {
   UInt32 m_dwPreLoopTime;   // 0x74
   UInt32 m_plOffset;        // 0x78
   UInt32 m_dwLoopLength;    // 0x7c
-  UInt16 m_preLoopSlots;    // 0x80
+  UInt32 m_preLoopSlots;    // 0x80
   void *m_pAudioData;       // 0x84
   UInt16 m_soundID;         // 0x88
   Bool8 m_bHardwareMixing;  // 0x8a
@@ -27,7 +27,7 @@ public:
                    UInt16 bitsPerSample);
   ~CAEStaticChannel() override;
   Bool8 SetAudioData(void *buffer, UInt32 numBytes, UInt16 SoundID,
-                     Int16 BankSlotID, Int16 loopStartOffset,
+                     Int16 BankSlotID, int loopStartOffset,
                      UInt16 SampleRate);
   void Service() override;
   Bool8 IsSoundPlaying() override;

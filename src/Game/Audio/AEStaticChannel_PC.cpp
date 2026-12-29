@@ -18,7 +18,7 @@ struct StaticBufferTag {
   Int16 bankSlotID;
   void *pAudioData;
   UInt32 bufSize;
-  Int16 loopStartOffset;
+  int loopStartOffset;
   UInt16 sampleRate;
   UInt32 bankSlotGen;
 };
@@ -45,7 +45,7 @@ static void ClearStaticTag(StaticBufferTag &tag) {
 
 static bool StaticTagsMatch(const StaticBufferTag &tag, UInt16 soundID,
                             Int16 bankSlotID, void *pAudioData, UInt32 bufSize,
-                            Int16 loopStartOffset, UInt16 sampleRate,
+                            int loopStartOffset, UInt16 sampleRate,
                             UInt32 bankSlotGen) {
   return tag.valid && bankSlotID >= 0 && tag.soundID == soundID &&
          tag.bankSlotID == bankSlotID && tag.pAudioData == pAudioData &&
@@ -165,12 +165,13 @@ void CAEStaticChannel::Play(Int16 StartOffsetMs, Int8 SoundFlags,
 
 Bool8 CAEStaticChannel::SetAudioData(void *buffer, UInt32 numBytes,
                                      UInt16 SoundID, Int16 BankSlotID,
-                                     Int16 loopStartOffset, UInt16 SampleRate) {
+                                     int loopStartOffset, UInt16 SampleRate) {
   DSBUFFERDESC desc;
   void *pAudioPtr;
   DWORD dwAudioBytes;
   UInt32 offset = 0, minSize;
 
+  numBytes &= ~1u;
   if (!numBytes || !SampleRate)
     return false;
 
@@ -178,8 +179,15 @@ Bool8 CAEStaticChannel::SetAudioData(void *buffer, UInt32 numBytes,
     DecrementSoundChannelsUsed();
 
 #ifdef PLATFORM_3DS
+  bool wasPlaying = false;
+  if (m_pDirectSoundBuffer) {
+    UpdateStatus();
+    wasPlaying = (m_dwBufferStatus & DSBSTATUS_PLAYING) != 0;
+    m_pDirectSoundBuffer->Stop();
+    m_dwBufferStatus = 0;
+  }
   ParkOrReleaseBuffer(m_channelID, m_pDirectSoundBuffer, m_pDirectSound3DBuffer,
-                      !(m_dwBufferStatus & DSBSTATUS_PLAYING), !m_dwLoopStart);
+                      !wasPlaying, !m_dwLoopStart);
 #else
   if (m_pDirectSoundBuffer)
     m_pDirectSoundBuffer->Release();
@@ -203,10 +211,13 @@ Bool8 CAEStaticChannel::SetAudioData(void *buffer, UInt32 numBytes,
   m_soundID = SoundID;
   m_bankSlotID = BankSlotID;
 
-  if (loopStartOffset != -1) {
-    m_bLooping = true;
-    m_dwLoopStart = (loopStartOffset * 16) >> 3;
-    m_dwLoopEnd = numBytes;
+  if (loopStartOffset >= 0) {
+    const UInt64 loopStartBytes = (UInt64)(UInt32)loopStartOffset * 2u;
+    if (loopStartBytes < numBytes) {
+      m_bLooping = true;
+      m_dwLoopStart = (UInt32)loopStartBytes;
+      m_dwLoopEnd = numBytes;
+    }
   }
 
   if (m_bLooping && m_dwLoopStart) {
@@ -312,10 +323,11 @@ Bool8 CAEStaticChannel::SetAudioData(void *buffer, UInt32 numBytes,
     }
 
     if (!m_dwLoopStart) {
-      memcpy(pAudioPtr, m_pAudioData, numBytes);
-      if (numBytes < m_dwBufSize)
-        memset((void *)((u_native)pAudioPtr + numBytes), 0,
-               m_dwBufSize - numBytes);
+      const DWORD copyBytes = numBytes < dwAudioBytes ? numBytes : dwAudioBytes;
+      memcpy(pAudioPtr, m_pAudioData, copyBytes);
+      if (copyBytes < dwAudioBytes)
+        memset((void *)((u_native)pAudioPtr + copyBytes), 0,
+               dwAudioBytes - copyBytes);
       m_bNeedData = false;
     } else {
       offset = m_dwTotalBufferBytes - m_dwLoopStart;
@@ -331,7 +343,7 @@ Bool8 CAEStaticChannel::SetAudioData(void *buffer, UInt32 numBytes,
              offset - m_plOffset);
 #endif
 
-      for (UInt16 c = 0; c < m_dwLoopSlots - m_preLoopSlots; c++)
+      for (UInt32 c = 0; c < m_dwLoopSlots - m_preLoopSlots; c++)
         memcpy((void *)((u_native)pAudioPtr + c * m_dwLoopLength),
                (void *)((u_native)m_pAudioData + m_dwLoopStart),
                m_dwLoopLength);
@@ -395,11 +407,15 @@ long int CAEStaticChannel::GetLength() {
 void CAEStaticChannel::Stop() {
 #ifdef PLATFORM_3DS
   bool handedToFade = false;
-  if (m_pDirectSoundBuffer && (m_dwBufferStatus & DSBSTATUS_PLAYING)) {
-    if (AESmoothFadeThread.RequestFade(m_pDirectSoundBuffer, -100.0f, -1, true))
-      handedToFade = true;
-    else
-      m_pDirectSoundBuffer->Stop();
+  if (m_pDirectSoundBuffer) {
+    UpdateStatus();
+    if (m_dwBufferStatus & DSBSTATUS_PLAYING) {
+      if (AESmoothFadeThread.RequestFade(m_pDirectSoundBuffer, -100.0f, -1,
+                                         true))
+        handedToFade = true;
+      else
+        m_pDirectSoundBuffer->Stop();
+    }
   }
 
   if (m_pDirectSoundBuffer)
@@ -456,7 +472,7 @@ void CAEStaticChannel::Service() {
                                        m_preLoopSlots * m_dwLoopLength,
                                        &pAudioPtr, &dwAudioBytes, nullptr,
                                        nullptr, 0) >= 0) {
-          for (int c = 0; c < m_preLoopSlots; c++)
+          for (UInt32 c = 0; c < m_preLoopSlots; c++)
             memcpy((void *)((u_native)pAudioPtr + c * m_dwLoopLength),
                    (void *)((u_native)m_pAudioData + m_dwLoopStart),
                    m_dwLoopLength);

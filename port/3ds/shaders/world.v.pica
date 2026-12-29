@@ -229,11 +229,15 @@
 		.end
 	.end
 
-	; Fog amount: clip w equals positive view depth under perspective projection.
+	; Fog amount: use view-space Z when available, or clip w under single-matrix MVP.
 	mov r10, wzero
 	ifu fog
 		mov r11, shading
-		mad r10.x, r2.w, r11.y, r11.z
+		ifu useMvp
+			mad r10.x, r2.w, r11.y, r11.z
+		.else
+			mad r10.x, r1.z, r11.y, r11.z
+		.end
 	.end
 
 	; Compute normalized camera-space normal in r4 for environment or specular.

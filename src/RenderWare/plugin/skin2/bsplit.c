@@ -93,19 +93,22 @@ RwStream *_rpSkinSplitDataStreamWrite(RwStream *stream, const RpSkin *skin) {
 }
 
 RwStream *_rpSkinSplitDataStreamRead(RwStream *stream, RpSkin *skin) {
-  RwInt32 streamSize, numMeshes, numRLE, boneLimit;
+  RwInt32 streamSize = 0, numMeshes = 0, numRLE = 0, boneLimit = 0;
   SkinSplitData *skinSplitData;
 
   skinSplitData = &skin->skinSplitData;
 
-  if (!RwStreamReadInt32(stream, &boneLimit, sizeof(RwInt32)))
+  if (RwStreamRead(stream, &boneLimit, sizeof(RwInt32)) != sizeof(RwInt32))
     return NULL;
+  RwMemNative32(&boneLimit, sizeof(RwInt32));
 
-  if (!RwStreamReadInt32(stream, &numMeshes, sizeof(RwInt32)))
+  if (RwStreamRead(stream, &numMeshes, sizeof(RwInt32)) != sizeof(RwInt32))
     return NULL;
+  RwMemNative32(&numMeshes, sizeof(RwInt32));
 
-  if (!RwStreamReadInt32(stream, &numRLE, sizeof(RwInt32)))
+  if (RwStreamRead(stream, &numRLE, sizeof(RwInt32)) != sizeof(RwInt32))
     return NULL;
+  RwMemNative32(&numRLE, sizeof(RwInt32));
 
   if (numMeshes > 0) {
     RwUInt64 totalSize;
@@ -116,6 +119,12 @@ RwStream *_rpSkinSplitDataStreamRead(RwStream *stream, RpSkin *skin) {
     totalSize = (RwUInt64)skin->boneData.numBones +
                 ((RwUInt64)(RwUInt32)numMeshes + (RwUInt64)(RwUInt32)numRLE) * 2;
     if (totalSize > (RwUInt64)0x7FFFFFFF)
+      return NULL;
+
+    if (stream->type == rwSTREAMMEMORY &&
+        (stream->Type.memory.position > stream->Type.memory.nSize ||
+         totalSize > (RwUInt64)(stream->Type.memory.nSize -
+                                stream->Type.memory.position)))
       return NULL;
 
     if (!_rpSkinSplitDataCreate(skin, boneLimit, skin->boneData.numBones,

@@ -170,7 +170,8 @@ bool LoadSample(Sample *sample)
         size_t bytes = (size_t)entries[i].sectors * TexCache::SECTOR_BYTES;
         uint8_t *data = (uint8_t *)malloc(bytes);
         start = svcGetSystemTick();
-        bool read = data && fseek(file, (long)entries[i].sector * TexCache::SECTOR_BYTES, SEEK_SET) == 0 &&
+        bool read = data && entries[i].sector <= 0x7fffffffu / TexCache::SECTOR_BYTES &&
+                    fseek(file, (long)entries[i].sector * TexCache::SECTOR_BYTES, SEEK_SET) == 0 &&
                     fread(data, 1, bytes, file) == bytes;
         u64 decodeStart = svcGetSystemTick();
         sample->readTicks += decodeStart - start;

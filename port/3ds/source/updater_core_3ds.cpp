@@ -912,6 +912,16 @@ bool PortUpdateFormatReleaseNotes(const char *rawBody, char *out, size_t outSize
     return out[0] != '\0';
 }
 
+static bool HasUnsafeUrlChar(const char *s, size_t len)
+{
+    for (size_t i = 0; i < len; i++) {
+        const unsigned char c = (unsigned char)s[i];
+        if (c <= 0x20u || c == 0x7fu)
+            return true;
+    }
+    return false;
+}
+
 bool PortUpdateParseUrl(const char *url, PortUpdateUrl *out)
 {
     if (!url || !out)
@@ -932,7 +942,7 @@ bool PortUpdateParseUrl(const char *url, PortUpdateUrl *out)
     }
     const char *nameEnd = colon ? colon : hostEnd;
     size_t hostLen = (size_t)(nameEnd - p);
-    if (!hostLen || hostLen >= sizeof(out->host))
+    if (!hostLen || hostLen >= sizeof(out->host) || HasUnsafeUrlChar(p, hostLen))
         return false;
     memcpy(out->host, p, hostLen);
     out->host[hostLen] = '\0';
@@ -949,7 +959,7 @@ bool PortUpdateParseUrl(const char *url, PortUpdateUrl *out)
 
     if (slash) {
         size_t pathLen = strlen(slash);
-        if (pathLen >= sizeof(out->path))
+        if (pathLen >= sizeof(out->path) || HasUnsafeUrlChar(slash, pathLen))
             return false;
         memcpy(out->path, slash, pathLen + 1);
     } else {

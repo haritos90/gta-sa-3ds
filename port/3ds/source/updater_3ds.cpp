@@ -14,7 +14,11 @@
 #include "threads_3ds.h"
 #include "updater_core_3ds.h"
 #include "updater_net_3ds.h"
+#ifdef __3DS__
+#include "frontend_3ds.h"
+#endif
 
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -70,6 +74,8 @@ bool restartPending;
 bool skipInitialBanner;
 uint64_t readyRestartAtMs;
 PortUpdateBannerInstallFn bannerInstallHook;
+int recordedBannerPreset = -1;
+int pendingBannerPreset = -1;
 
 LightLock workerGate;
 Thread workerThread;
@@ -192,8 +198,10 @@ uint64_t MissingUpdateSpace(uint64_t packageBytes)
 void SetNoSpace(const char *assetName, uint64_t missing)
 {
     char text[96];
-    const uint64_t megabyte = 1024 * 1024;
-    snprintf(text, sizeof(text), PortLocGet("upd.status.sd_full_fmt"), (unsigned)((missing + megabyte - 1) / megabyte));
+    const uint64_t megabyte = 1024u * 1024u;
+    const uint64_t missingMb = missing / megabyte + ((missing % megabyte) != 0u ? 1u : 0u);
+    const unsigned displayMb = missingMb > UINT_MAX ? UINT_MAX : (unsigned)missingMb;
+    snprintf(text, sizeof(text), PortLocGet("upd.status.sd_full_fmt"), displayMb);
     PortDiagEvent("updater no space", assetName);
     SetState(PORT_UPDATE_ERROR, text);
 }
@@ -382,6 +390,19 @@ bool FetchHttps(const char *startUrl, const char *accept, PortUpdateChunkSink si
     return false;
 }
 
+bool FinishCheckIfCancelledLocked(bool silentOffline)
+{
+    if (!CheckCancelled(NULL))
+        return false;
+    if (silentOffline &&
+        __atomic_load_n(&cancelFromSuspend, __ATOMIC_ACQUIRE) != 0 &&
+        __atomic_load_n(&userCancelFlag, __ATOMIC_ACQUIRE) == 0)
+        backgroundCheckStarted = false;
+    currentStatus.state = PORT_UPDATE_IDLE;
+    snprintf(currentStatus.detail, sizeof(currentStatus.detail), "%s", PortLocGet("upd.status.cancelled"));
+    return true;
+}
+
 void RunCheck(bool silentOffline)
 {
     if (!PortUpdateNetWifiReady()) {
@@ -412,12 +433,9 @@ void RunCheck(bool silentOffline)
     if (!ok) {
         free(sink.buffer);
         if (CheckCancelled(NULL)) {
-            if (silentOffline && __atomic_load_n(&cancelFromSuspend, __ATOMIC_ACQUIRE) != 0) {
-                LockState();
-                backgroundCheckStarted = false;
-                UnlockState();
-            }
-            SetState(PORT_UPDATE_IDLE, PortLocGet("upd.status.cancelled"));
+            LockState();
+            FinishCheckIfCancelledLocked(silentOffline);
+            UnlockState();
             return;
         }
         if (silentOffline) {
@@ -446,6 +464,10 @@ void RunCheck(bool silentOffline)
     }
     if (rel.draft || rel.prerelease || !PortUpdateIsNewer(GTASA_3DS_VERSION, rel.version)) {
         LockState();
+        if (FinishCheckIfCancelledLocked(silentOffline)) {
+            UnlockState();
+            return;
+        }
         snprintf(currentStatus.latestVersion, sizeof(currentStatus.latestVersion), "%s", rel.version);
         snprintf(currentStatus.releaseTag, sizeof(currentStatus.releaseTag), "%s", rel.tag);
         currentStatus.state = PORT_UPDATE_UP_TO_DATE;
@@ -463,6 +485,10 @@ void RunCheck(bool silentOffline)
     }
 
     LockState();
+    if (FinishCheckIfCancelledLocked(silentOffline)) {
+        UnlockState();
+        return;
+    }
     currentRelease = rel;
     snprintf(currentStatus.latestVersion, sizeof(currentStatus.latestVersion), "%s", rel.version);
     snprintf(currentStatus.releaseTag, sizeof(currentStatus.releaseTag), "%s", rel.tag);
@@ -675,12 +701,12 @@ void RunInstall()
 #endif
     if (hook) {
         LockState();
+        recordedBannerPreset = -1;
         const bool cancelledBeforeHook = __atomic_load_n(&cancelFlag, __ATOMIC_RELAXED) != 0;
         if (!cancelledBeforeHook)
             __atomic_store_n(&bannerBuildActive, 1, __ATOMIC_RELEASE);
         UnlockState();
         if (cancelledBeforeHook) {
-            unlink(finalPath);
             SetState(PORT_UPDATE_AVAILABLE, PortLocGet("upd.status.install_cancelled"));
             return;
         }
@@ -690,9 +716,13 @@ void RunInstall()
         __atomic_store_n(&bannerBuildActive, 0, __ATOMIC_RELEASE);
         if (bannerRes == PORT_UPDATE_BANNER_INSTALLED) {
             unlink(finalPath);
-            const bool cancelledLate = CheckCancelled(NULL) != 0;
             PortDiagEvent("updater installed patched cia", rel.tag);
             LockState();
+            if (recordedBannerPreset >= 0) {
+                pendingBannerPreset = recordedBannerPreset;
+                recordedBannerPreset = -1;
+            }
+            const bool cancelledLate = CheckCancelled(NULL) != 0;
             readyRestartAtMs = cancelledLate ? 0 : osGetTime();
             currentStatus.state = PORT_UPDATE_READY_RESTART;
             snprintf(currentStatus.detail, sizeof(currentStatus.detail), "%s",
@@ -701,8 +731,10 @@ void RunInstall()
             UnlockState();
             return;
         }
+        LockState();
+        recordedBannerPreset = -1;
+        UnlockState();
         if (bannerRes == PORT_UPDATE_BANNER_CANCELLED) {
-            unlink(finalPath);
             SetState(PORT_UPDATE_AVAILABLE, PortLocGet("upd.status.install_cancelled"));
             return;
         }
@@ -738,16 +770,15 @@ void RunInstall()
     }
     UnlockState();
     if (cancelledBeforeInstall) {
-        unlink(finalPath);
         SetState(PORT_UPDATE_AVAILABLE, PortLocGet("upd.status.install_cancelled"));
         return;
     }
     if (PortUpdateNetInstallCia(finalPath, OnCiaInstallProgress, CheckInstallCancelled, NULL, &result, error,
                                 sizeof(error)) == 0) {
         unlink(finalPath);
-        const bool cancelledLate = CheckInstallCancelled(NULL) != 0;
         PortDiagEvent("updater installed cia", rel.tag);
         LockState();
+        const bool cancelledLate = CheckInstallCancelled(NULL) != 0;
         readyRestartAtMs = cancelledLate ? 0 : osGetTime();
         currentStatus.state = PORT_UPDATE_READY_RESTART;
         snprintf(currentStatus.detail, sizeof(currentStatus.detail), "%s",
@@ -756,8 +787,7 @@ void RunInstall()
         UnlockState();
         return;
     }
-    if (CheckInstallCancelled(NULL)) {
-        unlink(finalPath);
+    if (result == 0 && strcmp(error, "CANCELLED") == 0) {
         SetState(PORT_UPDATE_AVAILABLE, PortLocGet("upd.status.install_cancelled"));
         return;
     }
@@ -933,6 +963,15 @@ extern "C" void PortUpdateSetBannerInstallHook(PortUpdateBannerInstallFn hook)
     bannerInstallHook = hook;
 }
 
+extern "C" void PortUpdateRecordAppliedBannerPreset(int preset)
+{
+    if (!stateInitialized)
+        return;
+    LockState();
+    recordedBannerPreset = preset;
+    UnlockState();
+}
+
 extern "C" void PortUpdateInit(int argc, char **argv, bool installedCia)
 {
     (void)argc;
@@ -953,6 +992,8 @@ extern "C" void PortUpdateInit(int argc, char **argv, bool installedCia)
 
     LockState();
     backgroundCheckStarted = false;
+    recordedBannerPreset = -1;
+    pendingBannerPreset = -1;
     UnlockState();
     restartPending = false;
     readyRestartAtMs = 0;
@@ -1032,6 +1073,17 @@ extern "C" void PortUpdatePoll()
     if (!stateInitialized)
         return;
     ReapWorkerIfDone();
+#ifdef __3DS__
+    int syncPreset = -1;
+    LockState();
+    if (pendingBannerPreset >= 0) {
+        syncPreset = pendingBannerPreset;
+        pendingBannerPreset = -1;
+    }
+    UnlockState();
+    if (syncPreset >= 0)
+        SetBannerPreset(syncPreset);
+#endif
 }
 
 extern "C" void PortUpdateShutdown()
@@ -1039,7 +1091,8 @@ extern "C" void PortUpdateShutdown()
     if (!stateInitialized)
         return;
     CancelWorker(true);
-    ReleaseInstallAptLock();
+    if (!__atomic_load_n(&workerRunning, __ATOMIC_ACQUIRE))
+        ReleaseInstallAptLock();
 }
 
 // Cancel active updater work; wait for an in-flight package install to finish.
@@ -1049,7 +1102,10 @@ void PortUpdateSuspend()
         return;
     if (!workerThread && !__atomic_load_n(&workerRunning, __ATOMIC_ACQUIRE))
         return;
-    __atomic_store_n(&cancelFromSuspend, 1, __ATOMIC_RELEASE);
+    LockState();
+    if (__atomic_load_n(&userCancelFlag, __ATOMIC_ACQUIRE) == 0)
+        __atomic_store_n(&cancelFromSuspend, 1, __ATOMIC_RELEASE);
+    UnlockState();
     CancelWorker(true);
 }
 

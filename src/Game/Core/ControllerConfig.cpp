@@ -2760,7 +2760,8 @@ char *CControllerConfigManager::GetControllerSettingTextKeyBoard(
         CMessages::InsertNumberInString(
             TheText.Get("FEC_FNC"),
             GetControllerKeyAssociatedWithAction(Action, ArrayToEnter) - rsESC,
-            -1, -1, -1, -1, -1, NewStringWithNumber);
+            -1, -1, -1, -1, -1, NewStringWithNumber,
+            sizeof(NewStringWithNumber));
         return NewStringWithNumber;
       case rsINS:
         return TheText.Get("FEC_IRT");
@@ -2794,45 +2795,55 @@ char *CControllerConfigManager::GetControllerSettingTextKeyBoard(
         return TheText.Get("FEC_DOT");
       case rsNUMPAD_ONE:
         CMessages::InsertNumberInString(TheText.Get("FEC_NMN"), 1, -1, -1, -1,
-                                        -1, -1, NewStringWithNumber);
+                                        -1, -1, NewStringWithNumber,
+                                        sizeof(NewStringWithNumber));
         return NewStringWithNumber;
       case rsNUMPAD_TWO:
         CMessages::InsertNumberInString(TheText.Get("FEC_NMN"), 2, -1, -1, -1,
-                                        -1, -1, NewStringWithNumber);
+                                        -1, -1, NewStringWithNumber,
+                                        sizeof(NewStringWithNumber));
         return NewStringWithNumber;
       case rsNUMPAD_THREE:
         CMessages::InsertNumberInString(TheText.Get("FEC_NMN"), 3, -1, -1, -1,
-                                        -1, -1, NewStringWithNumber);
+                                        -1, -1, NewStringWithNumber,
+                                        sizeof(NewStringWithNumber));
         return NewStringWithNumber;
       case rsNUMPAD_FOUR:
         CMessages::InsertNumberInString(TheText.Get("FEC_NMN"), 4, -1, -1, -1,
-                                        -1, -1, NewStringWithNumber);
+                                        -1, -1, NewStringWithNumber,
+                                        sizeof(NewStringWithNumber));
         return NewStringWithNumber;
       case rsNUMPAD_FIVE:
         CMessages::InsertNumberInString(TheText.Get("FEC_NMN"), 5, -1, -1, -1,
-                                        -1, -1, NewStringWithNumber);
+                                        -1, -1, NewStringWithNumber,
+                                        sizeof(NewStringWithNumber));
         return NewStringWithNumber;
       case rsNUMLOCK:
         return TheText.Get("FEC_NLK");
       case rsNUMPAD_SIX:
         CMessages::InsertNumberInString(TheText.Get("FEC_NMN"), 6, -1, -1, -1,
-                                        -1, -1, NewStringWithNumber);
+                                        -1, -1, NewStringWithNumber,
+                                        sizeof(NewStringWithNumber));
         return NewStringWithNumber;
       case rsNUMPAD_SEVEN:
         CMessages::InsertNumberInString(TheText.Get("FEC_NMN"), 7, -1, -1, -1,
-                                        -1, -1, NewStringWithNumber);
+                                        -1, -1, NewStringWithNumber,
+                                        sizeof(NewStringWithNumber));
         return NewStringWithNumber;
       case rsNUMPAD_EIGHT:
         CMessages::InsertNumberInString(TheText.Get("FEC_NMN"), 8, -1, -1, -1,
-                                        -1, -1, NewStringWithNumber);
+                                        -1, -1, NewStringWithNumber,
+                                        sizeof(NewStringWithNumber));
         return NewStringWithNumber;
       case rsNUMPAD_NINE:
         CMessages::InsertNumberInString(TheText.Get("FEC_NMN"), 9, -1, -1, -1,
-                                        -1, -1, NewStringWithNumber);
+                                        -1, -1, NewStringWithNumber,
+                                        sizeof(NewStringWithNumber));
         return NewStringWithNumber;
       case rsNUMPAD_ZERO:
         CMessages::InsertNumberInString(TheText.Get("FEC_NMN"), 0, -1, -1, -1,
-                                        -1, -1, NewStringWithNumber);
+                                        -1, -1, NewStringWithNumber,
+                                        sizeof(NewStringWithNumber));
         return NewStringWithNumber;
       case rsNUMPAD_ENTER:
         return TheText.Get("FEC_ETR");
@@ -2916,7 +2927,7 @@ char *CControllerConfigManager::GetControllerSettingTextJoystick(
   CMessages::InsertNumberInString(
       TheText.Get("FEC_JBO"),
       ConfigurationForAction[Action][JOY_STICK].m_uiActionInitiator, -1, -1, -1,
-      -1, -1, NewStringWithNumber);
+      -1, -1, NewStringWithNumber, sizeof(NewStringWithNumber));
   return NewStringWithNumber;
 }
 

@@ -215,7 +215,7 @@ extern "C" void PortAudioWaitEnd(PortAudioWaitPlace place, unsigned long long st
 
 extern "C" void PortAudioWaitSuspended(unsigned long long pumpStart)
 {
-    suspendedTicks += svcGetSystemTick() - pumpStart;
+    suspendedTicks = svcGetSystemTick() - pumpStart;
 }
 
 extern "C" void PortAudioWaitGet(PortAudioWaitPlace place, PortAudioWaitSnapshot *out)

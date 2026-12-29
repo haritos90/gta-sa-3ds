@@ -1581,7 +1581,11 @@ class TxdReader {
       }
       pos = pEnd;
     }
-    return !entries_.empty();
+    if (entries_.empty()) {
+      Close();
+      return false;
+    }
+    return true;
   }
 
   bool OpenMemory(const uint8_t *data, size_t size) {
@@ -1612,7 +1616,11 @@ class TxdReader {
         entries_.push_back(ref);
       }
     }
-    return !entries_.empty();
+    if (entries_.empty()) {
+      Close();
+      return false;
+    }
+    return true;
   }
 
   const TxdEntryRef *FindByName(const std::string &lowerName) const {
@@ -2413,8 +2421,8 @@ static bool ParseGeometry(const uint8_t *data,
       if (sRem < setBytes * numTexSets) return false;
       geom->uvs.resize(static_cast<size_t>(numVerts) * 2u);
       for (uint32_t v = 0; v < numVerts; ++v) {
-        geom->uvs[v * 2u + 0u] = ReadF32LE(s + v * 8u + 0u);
-        geom->uvs[v * 2u + 1u] = ReadF32LE(s + v * 8u + 4u);
+        geom->uvs[v * 2u + 0u] = FiniteFloat(ReadF32LE(s + v * 8u + 0u));
+        geom->uvs[v * 2u + 1u] = FiniteFloat(ReadF32LE(s + v * 8u + 4u));
       }
       s += setBytes * numTexSets;
       sRem -= setBytes * numTexSets;
@@ -2449,9 +2457,9 @@ static bool ParseGeometry(const uint8_t *data,
         if (mi == 0) {
           geom->positions.resize(numVerts);
           for (uint32_t v = 0; v < numVerts; ++v) {
-            geom->positions[v] = Vec3Make(ReadF32LE(s + v * 12u + 0u),
-                                          ReadF32LE(s + v * 12u + 4u),
-                                          ReadF32LE(s + v * 12u + 8u));
+            geom->positions[v] = Vec3Make(FiniteFloat(ReadF32LE(s + v * 12u + 0u)),
+                                          FiniteFloat(ReadF32LE(s + v * 12u + 4u)),
+                                          FiniteFloat(ReadF32LE(s + v * 12u + 8u)));
           }
         }
         s += vecBytes;
@@ -2462,9 +2470,9 @@ static bool ParseGeometry(const uint8_t *data,
         if (mi == 0) {
           geom->normals.resize(numVerts);
           for (uint32_t v = 0; v < numVerts; ++v) {
-            geom->normals[v] = Vec3Make(ReadF32LE(s + v * 12u + 0u),
-                                        ReadF32LE(s + v * 12u + 4u),
-                                        ReadF32LE(s + v * 12u + 8u));
+            geom->normals[v] = Vec3Make(FiniteFloat(ReadF32LE(s + v * 12u + 0u)),
+                                        FiniteFloat(ReadF32LE(s + v * 12u + 4u)),
+                                        FiniteFloat(ReadF32LE(s + v * 12u + 8u)));
           }
         }
         s += vecBytes;
@@ -2602,18 +2610,18 @@ static bool ParseGeometry(const uint8_t *data,
               geom->invBindMats.resize(nb);
               for (uint32_t b = 0; b < nb; ++b) {
                 Mat4 &m = geom->invBindMats[b];
-                m.r[0] = ReadF32LE(kp + 0);
-                m.r[1] = ReadF32LE(kp + 4);
-                m.r[2] = ReadF32LE(kp + 8);
-                m.u[0] = ReadF32LE(kp + 16);
-                m.u[1] = ReadF32LE(kp + 20);
-                m.u[2] = ReadF32LE(kp + 24);
-                m.a[0] = ReadF32LE(kp + 32);
-                m.a[1] = ReadF32LE(kp + 36);
-                m.a[2] = ReadF32LE(kp + 40);
-                m.p[0] = ReadF32LE(kp + 48);
-                m.p[1] = ReadF32LE(kp + 52);
-                m.p[2] = ReadF32LE(kp + 56);
+                m.r[0] = FiniteFloat(ReadF32LE(kp + 0));
+                m.r[1] = FiniteFloat(ReadF32LE(kp + 4));
+                m.r[2] = FiniteFloat(ReadF32LE(kp + 8));
+                m.u[0] = FiniteFloat(ReadF32LE(kp + 16));
+                m.u[1] = FiniteFloat(ReadF32LE(kp + 20));
+                m.u[2] = FiniteFloat(ReadF32LE(kp + 24));
+                m.a[0] = FiniteFloat(ReadF32LE(kp + 32));
+                m.a[1] = FiniteFloat(ReadF32LE(kp + 36));
+                m.a[2] = FiniteFloat(ReadF32LE(kp + 40));
+                m.p[0] = FiniteFloat(ReadF32LE(kp + 48));
+                m.p[1] = FiniteFloat(ReadF32LE(kp + 52));
+                m.p[2] = FiniteFloat(ReadF32LE(kp + 56));
                 kp += 64u;
               }
               krem -= nb * 64u;
@@ -2674,25 +2682,25 @@ static bool ParseGeometry(const uint8_t *data,
             koff += idxBytes;
             geom->skinBoneWeights.resize(static_cast<size_t>(numVerts) * 4u);
             for (uint32_t v = 0; v < numVerts * 4u; ++v) {
-              geom->skinBoneWeights[v] = ReadF32LE(sp + koff + v * 4u);
+              geom->skinBoneWeights[v] = FiniteFloat(ReadF32LE(sp + koff + v * 4u));
             }
             koff += wgtBytes;
             geom->invBindMats.resize(nb);
             for (uint32_t b = 0; b < nb; ++b) {
               if (maxW == 0) koff += 4u;
               Mat4 &m = geom->invBindMats[b];
-              m.r[0] = ReadF32LE(sp + koff + 0);
-              m.r[1] = ReadF32LE(sp + koff + 4);
-              m.r[2] = ReadF32LE(sp + koff + 8);
-              m.u[0] = ReadF32LE(sp + koff + 16);
-              m.u[1] = ReadF32LE(sp + koff + 20);
-              m.u[2] = ReadF32LE(sp + koff + 24);
-              m.a[0] = ReadF32LE(sp + koff + 32);
-              m.a[1] = ReadF32LE(sp + koff + 36);
-              m.a[2] = ReadF32LE(sp + koff + 40);
-              m.p[0] = ReadF32LE(sp + koff + 48);
-              m.p[1] = ReadF32LE(sp + koff + 52);
-              m.p[2] = ReadF32LE(sp + koff + 56);
+              m.r[0] = FiniteFloat(ReadF32LE(sp + koff + 0));
+              m.r[1] = FiniteFloat(ReadF32LE(sp + koff + 4));
+              m.r[2] = FiniteFloat(ReadF32LE(sp + koff + 8));
+              m.u[0] = FiniteFloat(ReadF32LE(sp + koff + 16));
+              m.u[1] = FiniteFloat(ReadF32LE(sp + koff + 20));
+              m.u[2] = FiniteFloat(ReadF32LE(sp + koff + 24));
+              m.a[0] = FiniteFloat(ReadF32LE(sp + koff + 32));
+              m.a[1] = FiniteFloat(ReadF32LE(sp + koff + 36));
+              m.a[2] = FiniteFloat(ReadF32LE(sp + koff + 40));
+              m.p[0] = FiniteFloat(ReadF32LE(sp + koff + 48));
+              m.p[1] = FiniteFloat(ReadF32LE(sp + koff + 52));
+              m.p[2] = FiniteFloat(ReadF32LE(sp + koff + 56));
               koff += 64u;
             }
             geom->numBones = nb;
@@ -2740,18 +2748,18 @@ static bool ParseDffClumpAt(const uint8_t *data,
       for (uint32_t i = 0; i < nf; ++i) {
         const uint8_t *fp = data + fs.payloadStart + 4u + i * 56u;
         Mat4 &m = clump->frames[i].localMat;
-        m.r[0] = ReadF32LE(fp + 0);
-        m.r[1] = ReadF32LE(fp + 4);
-        m.r[2] = ReadF32LE(fp + 8);
-        m.u[0] = ReadF32LE(fp + 12);
-        m.u[1] = ReadF32LE(fp + 16);
-        m.u[2] = ReadF32LE(fp + 20);
-        m.a[0] = ReadF32LE(fp + 24);
-        m.a[1] = ReadF32LE(fp + 28);
-        m.a[2] = ReadF32LE(fp + 32);
-        m.p[0] = ReadF32LE(fp + 36);
-        m.p[1] = ReadF32LE(fp + 40);
-        m.p[2] = ReadF32LE(fp + 44);
+        m.r[0] = FiniteFloat(ReadF32LE(fp + 0));
+        m.r[1] = FiniteFloat(ReadF32LE(fp + 4));
+        m.r[2] = FiniteFloat(ReadF32LE(fp + 8));
+        m.u[0] = FiniteFloat(ReadF32LE(fp + 12));
+        m.u[1] = FiniteFloat(ReadF32LE(fp + 16));
+        m.u[2] = FiniteFloat(ReadF32LE(fp + 20));
+        m.a[0] = FiniteFloat(ReadF32LE(fp + 24));
+        m.a[1] = FiniteFloat(ReadF32LE(fp + 28));
+        m.a[2] = FiniteFloat(ReadF32LE(fp + 32));
+        m.p[0] = FiniteFloat(ReadF32LE(fp + 36));
+        m.p[1] = FiniteFloat(ReadF32LE(fp + 40));
+        m.p[2] = FiniteFloat(ReadF32LE(fp + 44));
         clump->frames[i].parentIndex = ReadI32LE(fp + 48);
       }
       size_t ep = fs.payloadEnd;
@@ -3205,7 +3213,7 @@ static bool LoadAnp3PoseFromBuffer(const uint8_t *data,
         return false;
       }
       if (matched && numKeys > 0 && IsStandardPedBoneTag(boneTag)) {
-        float t = ClampF(frameFrac, 0.0f, 1.0f);
+        float t = ClampF(FiniteFloat(frameFrac), 0.0f, 1.0f);
         int32_t keyIdx =
             static_cast<int32_t>(floorf(t * static_cast<float>(numKeys - 1) + 0.5f));
         if (keyIdx >= numKeys) keyIdx = numKeys - 1;
@@ -3213,10 +3221,10 @@ static bool LoadAnp3PoseFromBuffer(const uint8_t *data,
         Anp3BonePose bp;
         bp.boneTag = boneTag;
         if (keyType == 1 || keyType == 2) {
-          bp.qx = ReadF32LE(kp + 0u);
-          bp.qy = ReadF32LE(kp + 4u);
-          bp.qz = ReadF32LE(kp + 8u);
-          bp.qw = ReadF32LE(kp + 12u);
+          bp.qx = FiniteFloat(ReadF32LE(kp + 0u));
+          bp.qy = FiniteFloat(ReadF32LE(kp + 4u));
+          bp.qz = FiniteFloat(ReadF32LE(kp + 8u));
+          bp.qw = FiniteFloat(ReadF32LE(kp + 12u));
         } else {
           bp.qx = static_cast<float>(ReadI16LE(kp + 0u)) / 4096.0f;
           bp.qy = static_cast<float>(ReadI16LE(kp + 2u)) / 4096.0f;
@@ -4452,7 +4460,7 @@ class DioramaBuilder {
             float wSum = 0.0f;
             for (uint32_t j = 0; j < 4u; ++j) {
               float w = src.skinBoneWeights[vi * 4u + j];
-              if (w <= 0.0001f) continue;
+              if (!std::isfinite(w) || w <= 0.0001f) continue;
               uint32_t b = (packed >> (j * 8u)) & 0xFFu;
               if (b >= nb) b = 0u;
               Vec3 tp = Mat4TransformPoint(skinMats[b], src.positions[vi]);
@@ -4465,11 +4473,20 @@ class DioramaBuilder {
               nSum.z += tn.z * w;
               wSum += w;
             }
-            if (wSum > 0.001f) {
+            if (std::isfinite(wSum) && wSum > 0.001f &&
+                std::isfinite(pSum.x) && std::isfinite(pSum.y) &&
+                std::isfinite(pSum.z)) {
               float invW = 1.0f / wSum;
-              baked.geom.positions[vi] =
-                  Vec3Make(pSum.x * invW, pSum.y * invW, pSum.z * invW);
-              baked.geom.normals[vi] = Vec3Normalize(nSum);
+              Vec3 outP = Vec3Make(pSum.x * invW, pSum.y * invW, pSum.z * invW);
+              if (std::isfinite(outP.x) && std::isfinite(outP.y) &&
+                  std::isfinite(outP.z)) {
+                baked.geom.positions[vi] = outP;
+                baked.geom.normals[vi] =
+                    (std::isfinite(nSum.x) && std::isfinite(nSum.y) &&
+                     std::isfinite(nSum.z))
+                        ? Vec3Normalize(nSum)
+                        : Vec3Make(0.0f, 0.0f, 1.0f);
+              }
             }
           }
         } else {
@@ -4732,7 +4749,7 @@ class DioramaBuilder {
             float wSum = 0.0f;
             for (uint32_t j = 0; j < 4u; ++j) {
               float w = src.skinBoneWeights[vi * 4u + j];
-              if (w <= 0.0001f) continue;
+              if (!std::isfinite(w) || w <= 0.0001f) continue;
               uint32_t b = (packed >> (j * 8u)) & 0xFFu;
               if (b >= nb) b = 0u;
               Vec3 tp = Mat4TransformPoint(skinMats[b], src.positions[vi]);
@@ -4745,10 +4762,20 @@ class DioramaBuilder {
               nSum.z += tn.z * w;
               wSum += w;
             }
-            if (wSum > 0.001f) {
+            if (std::isfinite(wSum) && wSum > 0.001f &&
+                std::isfinite(pSum.x) && std::isfinite(pSum.y) &&
+                std::isfinite(pSum.z)) {
               float invW = 1.0f / wSum;
-              baked.geom.positions[vi] = Vec3Make(pSum.x * invW, pSum.y * invW, pSum.z * invW);
-              baked.geom.normals[vi] = Vec3Normalize(nSum);
+              Vec3 outP = Vec3Make(pSum.x * invW, pSum.y * invW, pSum.z * invW);
+              if (std::isfinite(outP.x) && std::isfinite(outP.y) &&
+                  std::isfinite(outP.z)) {
+                baked.geom.positions[vi] = outP;
+                baked.geom.normals[vi] =
+                    (std::isfinite(nSum.x) && std::isfinite(nSum.y) &&
+                     std::isfinite(nSum.z))
+                        ? Vec3Normalize(nSum)
+                        : Vec3Make(0.0f, 0.0f, 1.0f);
+              }
             }
           }
         }
@@ -4967,6 +4994,7 @@ class DioramaBuilder {
 
     // Weld quantized vertices per mesh to collapse PS2 strip duplicates and hard-edge seams.
     for (size_t i = 0; i < scene_->meshes.size(); ++i) {
+      if (IsCancelled()) return;
       PortBannerAssetMesh &m = scene_->meshes[i];
       if (m.vertices.size() < 4u || m.indices.empty()) continue;
       struct WeldKey {
@@ -4986,13 +5014,14 @@ class DioramaBuilder {
       newVerts.reserve(m.vertices.size());
       std::vector<uint16_t> remap(m.vertices.size(), 0u);
       for (size_t vi = 0; vi < m.vertices.size(); ++vi) {
+        if ((vi & 255u) == 0u && IsCancelled()) return;
         const PortBannerAssetVertex &v = m.vertices[vi];
         WeldKey k;
-        k.px = static_cast<int32_t>(floorf(v.x * 128.0f + 0.5f));
-        k.py = static_cast<int32_t>(floorf(v.y * 128.0f + 0.5f));
-        k.pz = static_cast<int32_t>(floorf(v.z * 128.0f + 0.5f));
-        k.pu = static_cast<int32_t>(floorf(v.u * 256.0f + 0.5f));
-        k.pv = static_cast<int32_t>(floorf(v.v * 256.0f + 0.5f));
+        k.px = FloatToInt32Clamped(v.x, 128.0f);
+        k.py = FloatToInt32Clamped(v.y, 128.0f);
+        k.pz = FloatToInt32Clamped(v.z, 128.0f);
+        k.pu = FloatToInt32Clamped(v.u, 256.0f);
+        k.pv = FloatToInt32Clamped(v.v, 256.0f);
         k.rgba = static_cast<uint32_t>(v.r >> 3) | (static_cast<uint32_t>(v.g >> 3) << 8) |
                  (static_cast<uint32_t>(v.b >> 3) << 16) | (static_cast<uint32_t>(v.a >> 3) << 24);
         std::map<WeldKey, uint16_t>::const_iterator it = lut.find(k);
@@ -5009,6 +5038,7 @@ class DioramaBuilder {
         std::vector<uint16_t> newIndices;
         newIndices.reserve(m.indices.size());
         for (size_t ii = 0; ii + 2u < m.indices.size(); ii += 3u) {
+          if ((ii & 767u) == 0u && IsCancelled()) return;
           uint16_t a = remap[m.indices[ii + 0u]];
           uint16_t b = remap[m.indices[ii + 1u]];
           uint16_t c = remap[m.indices[ii + 2u]];

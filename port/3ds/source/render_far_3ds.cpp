@@ -807,7 +807,8 @@ void PortRenderFarBegin()
         return;
     if (mainContext.projectionProgram != PROGRAM_WORLD) {
         SetMatrixUniform(mainContext, projectionUniform, &mainContext.view.projection[0], 4);
-        mainContext.projectionProgram = PROGRAM_WORLD;
+        if (!mainContext.direct.lost)
+            mainContext.projectionProgram = PROGRAM_WORLD;
     }
     farVerify.recording = true;
     farVerify.listActive =

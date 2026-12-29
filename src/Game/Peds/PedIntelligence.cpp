@@ -620,6 +620,48 @@ CVehicle *CVehicleScanner::GetClosestVehicleInRange() const {
 }
 
 #ifdef PLATFORM_3DS
+static bool PortIsProtectedPed(const CPed *pPed) {
+  if (!pPed)
+    return false;
+  if (pPed->IsPlayer() || pPed->GetCharCreatedBy() == MISSION_CHAR)
+    return true;
+  const int32 pedType = pPed->GetPedType();
+  return pedType == PEDTYPE_COP || pedType == PEDTYPE_CRIMINAL ||
+         pedType == PEDTYPE_SPECIAL || pedType == PEDTYPE_MEDIC ||
+         pedType == PEDTYPE_FIRE ||
+         (pedType >= PEDTYPE_GANG1 && pedType <= PEDTYPE_GANG10) ||
+         (pedType >= PEDTYPE_MISSION1 && pedType <= PEDTYPE_MISSION8) ||
+         CPedGroups::GetPedsGroup(pPed) != nullptr;
+}
+
+static bool PortVehicleHasProtectedOccupant(const CVehicle *pVeh) {
+  if (PortIsProtectedPed(pVeh->pDriver))
+    return true;
+  const int32 maxPass = (int32)pVeh->m_nMaxPassengers < MAX_PASSENGERS
+                            ? (int32)pVeh->m_nMaxPassengers
+                            : MAX_PASSENGERS;
+  for (int32 i = 0; i < maxPass; i++) {
+    if (PortIsProtectedPed(pVeh->pPassengers[i]))
+      return true;
+  }
+  return false;
+}
+
+static bool PortPedLeavingOrDraggedFromCar(const CPed &ped) {
+  const CPedIntelligence *pIntel = ped.GetPedIntelligence();
+  if (!pIntel)
+    return false;
+  return pIntel->FindTaskActiveByType(CTaskTypes::TASK_COMPLEX_LEAVE_CAR) ||
+         pIntel->FindTaskActiveByType(
+             CTaskTypes::TASK_COMPLEX_LEAVE_CAR_AND_DIE) ||
+         pIntel->FindTaskActiveByType(
+             CTaskTypes::TASK_COMPLEX_DRAG_PED_FROM_CAR) ||
+         pIntel->FindTaskActiveByType(
+             CTaskTypes::TASK_COMPLEX_CAR_SLOW_BE_DRAGGED_OUT_AND_STAND_UP) ||
+         pIntel->FindTaskActiveByType(
+             CTaskTypes::TASK_COMPLEX_CAR_QUICK_BE_DRAGGED_OUT);
+}
+
 static bool PortPedInCombatOrDriveBy(const CPed &ped) {
   const CPedIntelligence *pIntel = ped.GetPedIntelligence();
   if (!pIntel)
@@ -657,25 +699,19 @@ void CPedScanner::ScanForPedsInRange(const CPed &ped) {
       distSqr = dx * dx + dy * dy + dz * dz;
       const float maxDist = 25.0f * TheCamera.LODDistMultiplier;
       const float maxDistSqr = maxDist * maxDist;
-      const int32 pedType = ped.GetPedType();
       if (distSqr > maxDistSqr && ped.m_nPedFlags.bInVehicle &&
           ped.m_pMyVehicle && ped.m_pMyVehicle->GetStatus() != STATUS_WRECKED &&
-          !CGameLogic::LaRiotsActiveHere() && pedType != PEDTYPE_COP &&
-          pedType != PEDTYPE_CRIMINAL && pedType != PEDTYPE_SPECIAL &&
-          pedType != PEDTYPE_MEDIC && pedType != PEDTYPE_FIRE &&
-          !(pedType >= PEDTYPE_GANG1 && pedType <= PEDTYPE_GANG10) &&
-          !(pedType >= PEDTYPE_MISSION1 && pedType <= PEDTYPE_MISSION8) &&
-          CPedGroups::GetPedsGroup(&ped) == nullptr &&
-          (!ped.m_pMyVehicle->pDriver ||
-           (!ped.m_pMyVehicle->pDriver->IsPlayer() &&
-            ped.m_pMyVehicle->pDriver->GetCharCreatedBy() != MISSION_CHAR)) &&
+          ped.m_pMyVehicle->GetStatus() != STATUS_PLAYER &&
+          !CGameLogic::LaRiotsActiveHere() && !PortIsProtectedPed(&ped) &&
+          !PortVehicleHasProtectedOccupant(ped.m_pMyVehicle) &&
           !ped.m_pMyVehicle->IsOpenTopCar() &&
           ped.m_pMyVehicle->GetBaseVehicleType() != VEHICLE_TYPE_BIKE &&
           ped.m_pMyVehicle->GetVehicleType() != VEHICLE_TYPE_QUADBIKE &&
           ped.m_pMyVehicle->GetBaseVehicleType() != VEHICLE_TYPE_BOAT &&
           ped.m_pMyVehicle->GetVehicleType() != VEHICLE_TYPE_HELI &&
           ped.m_pMyVehicle->GetVehicleType() != VEHICLE_TYPE_PLANE &&
-          !PortPedInCombatOrDriveBy(ped)) {
+          !PortPedInCombatOrDriveBy(ped) &&
+          !PortPedLeavingOrDraggedFromCar(ped)) {
         if (m_pClosestEntity || m_nPedScanFlags)
           Clear();
         return;

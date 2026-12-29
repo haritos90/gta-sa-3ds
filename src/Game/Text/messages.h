@@ -2,6 +2,8 @@
 #pragma once
 
 #include "../Core/dma.h"
+#include <stddef.h>
+#include <string.h>
 
 // PC's strings are char * (the label's Pc), where Android's are GxtChar *, and
 // messages have no labels, whatever the labels of the functions here say
@@ -61,6 +63,56 @@ enum {
 // the most lines CutString cuts a string into
 #define MAX_CUT_STRINGS 8 // real name unknown
 
+static inline size_t PortMsgUtf8SeqLen(unsigned char lead) {
+  if (lead < 0x80u)
+    return 1;
+  if ((lead & 0xE0u) == 0xC0u)
+    return 2;
+  if ((lead & 0xF0u) == 0xE0u)
+    return 3;
+  if ((lead & 0xF8u) == 0xF0u)
+    return 4;
+  return 0;
+}
+
+static inline size_t PortMsgClampUtf8(const char *buf, size_t len) {
+  if (len == 0)
+    return 0;
+  size_t back = len - 1;
+  while (back > 0 && ((unsigned char)buf[back] & 0xC0u) == 0x80u)
+    back--;
+  const unsigned char lead = (unsigned char)buf[back];
+  if (lead >= 0x80u) {
+    const size_t seqLen = PortMsgUtf8SeqLen(lead);
+    if (seqLen == 0 || back + seqLen > len)
+      return back;
+    for (size_t k = 1; k < seqLen; k++) {
+      if (((unsigned char)buf[back + k] & 0xC0u) != 0x80u)
+        return back;
+    }
+  }
+  return len;
+}
+
+static inline size_t PortMsgClampOpenTilde(const char *buf, size_t len,
+                                           bool hasClosingTilde) {
+  if (!hasClosingTilde)
+    return len;
+  size_t lastTilde = len;
+  bool inToken = false;
+  for (size_t i = 0; i < len; i++) {
+    if (buf[i] == '~') {
+      if (!inToken) {
+        lastTilde = i;
+        inToken = true;
+      } else {
+        inToken = false;
+      }
+    }
+  }
+  return inToken ? lastTilde : len;
+}
+
 class CMessages {
 public:
   enum { MAX_NUM_BRIEF_MESSAGES = 8 };
@@ -99,6 +151,29 @@ public:
                                    Int32 NumberToInsert2, Int32 NumberToInsert3,
                                    Int32 NumberToInsert4, Int32 NumberToInsert5,
                                    Int32 NumberToInsert6, char *pNewString);
+  static inline void InsertNumberInString(
+      char *pOriginalString, Int32 NumberToInsert, Int32 NumberToInsert2,
+      Int32 NumberToInsert3, Int32 NumberToInsert4, Int32 NumberToInsert5,
+      Int32 NumberToInsert6, char *pNewString, size_t outSize) {
+    if (pNewString == NULL || outSize == 0)
+      return;
+    if (pOriginalString == NULL) {
+      pNewString[0] = 0;
+      return;
+    }
+    char buf[MAX_MESSAGE_LENGTH];
+    InsertNumberInString(pOriginalString, NumberToInsert, NumberToInsert2,
+                         NumberToInsert3, NumberToInsert4, NumberToInsert5,
+                         NumberToInsert6, buf);
+    size_t len = strlen(buf);
+    if (len >= outSize) {
+      size_t cut = PortMsgClampUtf8(buf, outSize - 1);
+      cut = PortMsgClampOpenTilde(buf, cut, strchr(buf + cut, '~') != NULL);
+      len = cut;
+    }
+    memcpy(pNewString, buf, len);
+    pNewString[len] = 0;
+  }
   static void InsertStringInString(char *pBigString, char *pSmallString);
   static void InsertPlayerControlKeysInString(char *pString);
   static void AddMessageWithNumber(char *pText, UInt32 Duration, UInt16 Colour,

@@ -407,13 +407,18 @@ RwBool BufferedTxdSkip(void *data, RwUInt32 offset)
 {
     if (offset == 0)
         return TRUE;
+    if (offset > 0x7fffffffu)
+        return FALSE;
     FILE *file = (FILE *)data;
     if (!file)
         return FALSE;
     // Convert relative skip to SEEK_SET so newlib preserves the 64 KiB read buffer.
     long pos = ftell(file);
-    if (pos >= 0)
+    if (pos >= 0) {
+        if (pos > 0x7fffffffL || offset > (RwUInt32)(0x7fffffffL - pos))
+            return FALSE;
         return fseek(file, pos + (long)offset, SEEK_SET) == 0 ? TRUE : FALSE;
+    }
     return fseek(file, (long)offset, SEEK_CUR) == 0 ? TRUE : FALSE;
 }
 
@@ -1010,6 +1015,11 @@ void PortTexCacheShutdown()
     free(archivePlaces);
     archivePlaces = NULL;
     reportedLooseCount = 0;
+    looseStream = NULL;
+    looseFile = NULL;
+    looseMipmaps = false;
+    missedStream = NULL;
+    missedFile = NULL;
     currentSection = -1;
     sectionLoaded = false;
     cacheImage = -1;
@@ -1051,10 +1061,21 @@ unsigned PortTexCacheWorldSkip(RwStream *stream, unsigned width, unsigned height
 
 bool PortTexCacheHoldsFile(const char *path)
 {
-    char full[256];
-    snprintf(full, sizeof(full), "%s%s", DATA_PREFIX, path);
+    if (!path || !CacheActive())
+        return false;
+    char normalized[256];
+    NormalizeSource(path, normalized, sizeof(normalized));
+    size_t prefix = sizeof(DATA_PREFIX) - 1;
+    const char *relative = normalized;
+    char full[384];
+    if (strncmp(normalized, DATA_PREFIX, prefix) == 0) {
+        relative = normalized + prefix;
+        snprintf(full, sizeof(full), "%s", normalized);
+    } else {
+        snprintf(full, sizeof(full), "%s%s", DATA_PREFIX, relative);
+    }
     const char *problem = NULL;
-    return CacheActive() && FindLooseEntry(full, path, &problem) != NULL;
+    return FindLooseEntry(full, relative, &problem) != NULL;
 }
 
 RwStream *PortTexCacheOpenTxd(const char *path)

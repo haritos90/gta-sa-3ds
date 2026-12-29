@@ -1307,7 +1307,7 @@ RwBool RasterLock(void *pixelsOut, void *rasterIn, RwInt32 access)
         CollectFarList();
     RwRaster *raster = (RwRaster *)rasterIn;
     RasterData *data = GetRasterData(raster);
-    if (!data || raster->cpPixels)
+    if (!data || raster->cpPixels || data->pixels)
         return FALSE;
     RwUInt32 level = (RwUInt32)(access >> 8);
     if (level >= data->levels)
@@ -2240,8 +2240,11 @@ RwBool CameraClear(void *cameraOut, void *colorIn, RwInt32 mode)
     C3D_RenderTargetClear(topTarget, bits, clearColor, 0);
     if (bits & C3D_CLEAR_COLOR) {
         frameClearColor = clearColor;
-        if (stereoOutputActive && topTargetRight && stereoPhase == STEREO_PHASE_2D)
+        if (stereoOutputActive && topTargetRight && stereoPhase == STEREO_PHASE_2D) {
+            stereo2dSlices.count = 0;
+            stereo2dSlices.overflow = false;
             C3D_RenderTargetClear(topTargetRight, C3D_CLEAR_COLOR, clearColor, 0);
+        }
     }
     return TRUE;
 }
@@ -2288,6 +2291,11 @@ RwBool RasterSetImage(void *rasterIn, void *imageIn, RwInt32)
         return FALSE;
     bool ok = PortConvertRwImageToBgra(image->cpPixels, image->width, image->height, image->stride, image->depth,
                                        (const uint8_t *)image->palette, locked);
+    if (!ok) {
+        RasterData *data = GetRasterData(raster);
+        if (data)
+            data->lockAccess &= ~(RwUInt32)rwRASTERLOCKWRITE;
+    }
     RwRasterUnlock(raster);
     return ok ? TRUE : FALSE;
 }

@@ -167,16 +167,19 @@ static RwUInt32 SkyUnpackSize(RwUInt32 cmd, RwUInt32 count) {
   return ((bits * components * count + 31) / 32) * 4;
 }
 
-static void SkyBatchEnd(SkyBatches *batches) {
+static RwBool SkyBatchEnd(SkyBatches *batches) {
   if (batches->current.numUnpacks == 0)
-    return;
+    return TRUE;
 
   if (batches->count == batches->capacity) {
     RwUInt32 capacity = batches->capacity ? batches->capacity * 2 : 16;
-    SkyBatch *grown =
-        (SkyBatch *)realloc(batches->batch, capacity * sizeof(SkyBatch));
+    SkyBatch *grown;
+    if (capacity <= batches->capacity ||
+        capacity > (RwUInt32)(0xFFFFFFFFu / sizeof(SkyBatch)))
+      return FALSE;
+    grown = (SkyBatch *)realloc(batches->batch, capacity * sizeof(SkyBatch));
     if (grown == NULL)
-      return;
+      return FALSE;
     batches->batch = grown;
     batches->capacity = capacity;
   }
@@ -184,6 +187,7 @@ static void SkyBatchEnd(SkyBatches *batches) {
   batches->batch[batches->count++] = batches->current;
   batches->current.numUnpacks = 0;
   batches->current.numVertices = 0;
+  return TRUE;
 }
 
 static void SkyAddUnpack(SkyBatches *batches, RwUInt32 code,
@@ -208,8 +212,8 @@ static void SkyAddUnpack(SkyBatches *batches, RwUInt32 code,
 
 /* The VIF codes from code to end: an unpack with its data in line, or a
    program start that ends the batch */
-static void SkyParseVIF(SkyBatches *batches, const RwUInt8 *code,
-                        const RwUInt8 *end) {
+static RwBool SkyParseVIF(SkyBatches *batches, const RwUInt8 *code,
+                          const RwUInt8 *end) {
   while (code + 4 <= end) {
     RwUInt32 word;
     RwUInt32 cmd, imm, num;
@@ -223,7 +227,7 @@ static void SkyParseVIF(SkyBatches *batches, const RwUInt8 *code,
     if ((cmd & 0x60) == 0x60) {
       RwUInt32 size = SkyUnpackSize(cmd, num ? num : 256);
       if ((size_t)size > (size_t)(end - code))
-        return;
+        return TRUE;
       SkyAddUnpack(batches, word, code);
       code += size;
       continue;
@@ -236,12 +240,13 @@ static void SkyParseVIF(SkyBatches *batches, const RwUInt8 *code,
     case 0x14: /* MSCAL */
     case 0x15: /* MSCALF */
     case 0x17: /* MSCNT */
-      SkyBatchEnd(batches);
+      if (!SkyBatchEnd(batches))
+        return FALSE;
       break;
     case 0x20: /* STMASK */ {
       size_t skip = 4;
       if (skip > (size_t)(end - code))
-        return;
+        return TRUE;
       code += skip;
       break;
     }
@@ -249,14 +254,14 @@ static void SkyParseVIF(SkyBatches *batches, const RwUInt8 *code,
     case 0x31: /* STCOL */ {
       size_t skip = 16;
       if (skip > (size_t)(end - code))
-        return;
+        return TRUE;
       code += skip;
       break;
     }
     case 0x4A: /* MPG */ {
       size_t skip = (size_t)(num ? num : 256) * 8;
       if (skip > (size_t)(end - code))
-        return;
+        return TRUE;
       code += skip;
       break;
     }
@@ -264,7 +269,7 @@ static void SkyParseVIF(SkyBatches *batches, const RwUInt8 *code,
     case 0x51: /* DIRECTHL */ {
       size_t skip = (size_t)(imm ? imm : 65536) * 16;
       if (skip > (size_t)(end - code))
-        return;
+        return TRUE;
       code += skip;
       break;
     }
@@ -272,6 +277,7 @@ static void SkyParseVIF(SkyBatches *batches, const RwUInt8 *code,
       break;
     }
   }
+  return TRUE;
 }
 
 /* The mesh's DMA chain (native.c's walk): each REF tag's VIF words with its
@@ -294,7 +300,8 @@ static RwBool SkyParseMesh(SkyBatches *batches, const RwUInt8 *data,
       RwUInt32 qwcBytes = qwc * 16;
       if (qwcBytes > size - offset - 16)
         return FALSE;
-      SkyParseVIF(batches, data + offset + 8, data + offset + 16 + qwcBytes);
+      if (!SkyParseVIF(batches, data + offset + 8, data + offset + 16 + qwcBytes))
+        return FALSE;
       offset += 16 + qwcBytes;
       break;
     }
@@ -316,7 +323,8 @@ static RwBool SkyParseMesh(SkyBatches *batches, const RwUInt8 *data,
           return FALSE;
         SkyAddUnpack(batches, tag[3], data + address);
       } else {
-        SkyParseVIF(batches, data + address, data + address + qwcBytes);
+        if (!SkyParseVIF(batches, data + address, data + address + qwcBytes))
+          return FALSE;
       }
       offset += 16;
       break;
@@ -325,23 +333,22 @@ static RwBool SkyParseMesh(SkyBatches *batches, const RwUInt8 *data,
     case skyDMAIdEnd: {
       /* the last batch's program start in line, as a CNT's */
       RwUInt32 qwcBytes = qwc * 16;
-      SkyParseVIF(batches, data + offset + 8,
-                  data + offset + 16 +
-                      (qwcBytes <= size - offset - 16 ? qwcBytes : 0));
-      SkyBatchEnd(batches);
-      return TRUE;
+      if (!SkyParseVIF(batches, data + offset + 8,
+                       data + offset + 16 +
+                           (qwcBytes <= size - offset - 16 ? qwcBytes : 0)))
+        return FALSE;
+      return SkyBatchEnd(batches);
     }
     case skyDMAIdRefe:
-      SkyParseVIF(batches, data + offset + 8, data + offset + 16);
-      SkyBatchEnd(batches);
-      return TRUE;
+      if (!SkyParseVIF(batches, data + offset + 8, data + offset + 16))
+        return FALSE;
+      return SkyBatchEnd(batches);
     default:
       return FALSE;
     }
   }
 
-  SkyBatchEnd(batches);
-  return TRUE;
+  return SkyBatchEnd(batches);
 }
 
 /* a component of an unpack's vertex, as an integer (or a float's bits) */
@@ -848,7 +855,7 @@ static RpGeometry *SkyGeometryFill(RpGeometry *geometry, SkyDecoded *decoded) {
 }
 
 RpGeometry *_rpSkyGeometryNativeRead(RwStream *stream, RpGeometry *geometry) {
-  RwUInt32 length, version, platform;
+  RwUInt32 length, version, platform, remaining;
   const RpMeshHeader *meshHeader = geometry->mesh;
   const RpMesh *mesh;
   SkyDecoded decoded;
@@ -856,9 +863,11 @@ RpGeometry *_rpSkyGeometryNativeRead(RwStream *stream, RpGeometry *geometry) {
   RwBool ok = TRUE;
 
   if (!RwStreamFindChunk(stream, rwID_STRUCT, &length, &version) ||
+      length < sizeof(platform) ||
       RwStreamRead(stream, &platform, sizeof(platform)) != sizeof(platform) ||
       platform != rwPLATFORM_SKY2 || meshHeader == NULL)
     return NULL;
+  remaining = length - sizeof(platform);
 
   SkyExtraClear();
   memset(&decoded, 0, sizeof(decoded));
@@ -878,11 +887,21 @@ RpGeometry *_rpSkyGeometryNativeRead(RwStream *stream, RpGeometry *geometry) {
         _rpMaterialListFindMaterialIndex(&geometry->matList, mesh->material);
     RwUInt32 b;
 
-    if (RwStreamRead(stream, &size, sizeof(size)) != sizeof(size) ||
+    if (remaining < sizeof(size) + sizeof(aligned) ||
+        RwStreamRead(stream, &size, sizeof(size)) != sizeof(size) ||
         RwStreamRead(stream, &aligned, sizeof(aligned)) != sizeof(aligned)) {
       ok = FALSE;
       break;
     }
+    remaining -= sizeof(size) + sizeof(aligned);
+    if (size > remaining ||
+        (stream->type == rwSTREAMMEMORY &&
+         (stream->Type.memory.position > stream->Type.memory.nSize ||
+          size > stream->Type.memory.nSize - stream->Type.memory.position))) {
+      ok = FALSE;
+      break;
+    }
+    remaining -= size;
     data = (RwUInt8 *)malloc(size ? size : 1);
     if (data == NULL || RwStreamRead(stream, data, size) != size) {
       free(data);
@@ -898,7 +917,9 @@ RpGeometry *_rpSkyGeometryNativeRead(RwStream *stream, RpGeometry *geometry) {
     }
 
     memset(&batches, 0, sizeof(batches));
-    if (SkyParseMesh(&batches, data, size)) {
+    if (!SkyParseMesh(&batches, data, size)) {
+      ok = FALSE;
+    } else {
       for (b = 0; b < batches.count && ok; b++)
         ok = SkyDecodeBatch(&decoded, &batches.batch[b], &layout,
                             (RwUInt16)(matIndex < 0 ? 0 : matIndex));

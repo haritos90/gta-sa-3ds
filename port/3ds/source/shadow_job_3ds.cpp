@@ -15,7 +15,7 @@ const int32_t SHAD_TYPE_MASKCOLOR_VAL = 3;
 const float COMPRESSED_TRANSLATION_SCALE = 128.0f;
 const float COMPRESSED_NORMAL_SCALE = 4096.0f;
 const int32_t MIN_NORMAL_Z = 409;
-const float MIN_NORMAL_Z_RATIO = (float)MIN_NORMAL_Z / COMPRESSED_NORMAL_SCALE;
+const float MIN_NORMAL_Z_RATIO = (float)(MIN_NORMAL_Z + 1) / COMPRESSED_NORMAL_SCALE;
 const float MIN_NORMAL_Z_RATIO_SQ = MIN_NORMAL_Z_RATIO * MIN_NORMAL_Z_RATIO;
 const float MIN_TRI_NORMAL_LEN_SQ = 1e-12f;
 
@@ -96,6 +96,8 @@ static inline int32_t ClipEdge(const Vec3 *fromList, const Vec3 *fromTex, int32_
         const float distance = (fromList[point].x - ex0) * deltaY - (fromList[point].y - ey0) * deltaX;
         if (distance > 0.0f) {
             if (inOrOut == INOROUT_OUT) {
+                if (outCount >= SHADOW_CLIP_MAX_POINTS)
+                    return outCount;
                 const float oldDist = (fromList[point - 1].x - ex0) * deltaY - (fromList[point - 1].y - ey0) * deltaX;
                 const float interp = fabsf(oldDist) / (fabsf(oldDist) + fabsf(distance));
                 toTex[outCount].x = fromTex[point].x * interp + fromTex[point - 1].x * (1.0f - interp);
@@ -103,6 +105,8 @@ static inline int32_t ClipEdge(const Vec3 *fromList, const Vec3 *fromTex, int32_
                 toList[outCount].x = fromList[point].x * interp + fromList[point - 1].x * (1.0f - interp);
                 toList[outCount++].y = fromList[point].y * interp + fromList[point - 1].y * (1.0f - interp);
             }
+            if (outCount >= SHADOW_CLIP_MAX_POINTS)
+                return outCount;
             toTex[outCount].x = fromTex[point].x;
             toTex[outCount].y = fromTex[point].y;
             toList[outCount].x = fromList[point].x;
@@ -110,6 +114,8 @@ static inline int32_t ClipEdge(const Vec3 *fromList, const Vec3 *fromTex, int32_
             inOrOut = INOROUT_IN;
         } else {
             if (inOrOut == INOROUT_IN) {
+                if (outCount >= SHADOW_CLIP_MAX_POINTS)
+                    return outCount;
                 const float oldDist = (fromList[point - 1].x - ex0) * deltaY - (fromList[point - 1].y - ey0) * deltaX;
                 const float interp = fabsf(oldDist) / (fabsf(oldDist) + fabsf(distance));
                 toTex[outCount].x = fromTex[point].x * interp + fromTex[point - 1].x * (1.0f - interp);
@@ -123,6 +129,8 @@ static inline int32_t ClipEdge(const Vec3 *fromList, const Vec3 *fromTex, int32_
 
     const float closeDist = ((fromList[0].x - ex0) * deltaY) - (fromList[0].y - ey0) * deltaX;
     if ((closeDist > 0.0f && inOrOut == INOROUT_OUT) || (closeDist <= 0.0f && inOrOut == INOROUT_IN)) {
+        if (outCount >= SHADOW_CLIP_MAX_POINTS)
+            return outCount;
         const float oldDist =
             (fromList[fromCount - 1].x - ex0) * deltaY - (fromList[fromCount - 1].y - ey0) * deltaX;
         const float interp = fabsf(oldDist) / (fabsf(oldDist) + fabsf(closeDist));
@@ -251,7 +259,7 @@ void CutShadowAgainstCandidate(const PortShadowJobInput &in, const PortShadowSpe
             const float lenSq = rawNx * rawNx + rawNy * rawNy + rawNz * rawNz;
             if (!(lenSq > MIN_TRI_NORMAL_LEN_SQ))
                 continue;
-            if (!(rawNz * rawNz > lenSq * MIN_NORMAL_Z_RATIO_SQ))
+            if (!(rawNz * rawNz >= lenSq * MIN_NORMAL_Z_RATIO_SQ))
                 continue;
 
             for (int k = 0; k < 4; k++) {

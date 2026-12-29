@@ -304,6 +304,24 @@ void TestGameThreadWaits()
     PortAudioWaitGet(PORT_AUDIO_WAIT_CUTSCENE_STOP, &wait);
     CHECK(wait.count == 2 && wait.totalUs == 75000 && wait.longestUs == 45000 && wait.longestAtMs == 140000);
 
+    // Two suspends in one wait accumulate D1 + D2 without double-counting D1.
+    start = PortAudioWaitBegin();
+    PassUs(20000);
+    unsigned long long pump1 = PortAudioWaitBegin();
+    PassUs(200000000);
+    PortAudioWaitSuspended(pump1);
+    PassUs(5000);
+    unsigned long long pump2 = PortAudioWaitBegin();
+    PassUs(400000000);
+    PortAudioWaitSuspended(pump2);
+    PassUs(10000);
+    PortAudioWaitEnd(PORT_AUDIO_WAIT_AMBIENCE_STOP, start, 145000);
+    PortAudioWaitGet(PORT_AUDIO_WAIT_AMBIENCE_STOP, &wait);
+    CHECK(wait.count == 1 && wait.longestUs == 35000);
+    Wait(PORT_AUDIO_WAIT_AMBIENCE_STOP, 25000, 146000);
+    PortAudioWaitGet(PORT_AUDIO_WAIT_AMBIENCE_STOP, &wait);
+    CHECK(wait.count == 2 && wait.totalUs == 60000 && wait.longestUs == 35000 && wait.longestAtMs == 145000);
+
     // Every place has its own name, and long lines are cut at the end of the buffer.
     static const char *const names[PORT_AUDIO_WAIT_PLACES] = {
         "reset.radio=", "reset.track=", "cutscene.radio=", "cutscene.track=", "cutscene.open=", "cutscene.stop=",

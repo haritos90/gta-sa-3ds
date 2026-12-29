@@ -970,14 +970,15 @@ PortTexCachePlanResult PortTexCachePlan()
             PortDiagEvent("texcache source absent", detail);
         }
     // This console completes its own file, so only another maker's needs a new copy
-    if (plan.CopyStopped() && plan.Target() == TexCache::TARGET_FOREIGN)
+    bool copyStopped = plan.CopyStopped();
+    if (copyStopped && plan.Target() == TexCache::TARGET_FOREIGN)
         copiedBytes = plan.CopiedBytes();
     static const char *const targets[] = {"complete", "fill in place", "new file", "left as is"};
     snprintf(detail, sizeof(detail),
              "%u sources, %u dictionaries, %u pending (%llu source bytes), %s: %s; plan %llu ms, open %llu ms",
              (unsigned)plan.SourceCount(), (unsigned)plan.ItemCount(), (unsigned)plan.PendingCount(),
              (unsigned long long)plan.PendingSourceBytes(), targets[plan.Target()],
-             copiedBytes ? "the copy stopped early" : plan.TargetReason(), (unsigned long long)planMs,
+             copyStopped ? "the copy stopped early" : plan.TargetReason(), (unsigned long long)planMs,
              (unsigned long long)openMs);
     // Another maker's file: never written or removed
     if (plan.Target() == TexCache::TARGET_FOREIGN) {
@@ -1123,7 +1124,7 @@ bool PortTexCacheRun()
     bool exitRequested = false;
     bool started = false;
     bool stoppedEarly = false;
-    bool allWorkersStopped = true;
+    bool allStopped = true;
     unsigned skipsReported = 0;
     Progress now = progress;
 
@@ -1167,8 +1168,9 @@ bool PortTexCacheRun()
             LightLock_Unlock(&lock);
             // I/O thread without a worker: stopped
             if (!started) {
-                FreeRunner(&ioThread);
-                if (core1LimitSet && core1Limit >= 5) {
+                if (!FreeRunner(&ioThread))
+                    allStopped = false;
+                if (allStopped && core1LimitSet && core1Limit >= 5) {
                     APT_SetAppCpuTimeLimit(core1Limit);
                     core1LimitSet = false;
                 }
@@ -1231,17 +1233,21 @@ bool PortTexCacheRun()
             __atomic_store_n(&suspendRequested, false, __ATOMIC_RELEASE);
             CondVar_Broadcast(&changed);
             LightLock_Unlock(&lock);
-            FreeRunner(&ioThread);
+            if (!FreeRunner(&ioThread))
+                allStopped = false;
             for (int i = 0; i < WORKERS; i++) {
                 if (!FreeRunner(&workers[i]))
-                    allWorkersStopped = false;
+                    allStopped = false;
             }
-            __atomic_store_n(&generationActive, false, __ATOMIC_RELEASE);
-            // Restore core 1 application share on both completion and exit.
-            if (core1LimitSet && core1Limit >= 5)
-                APT_SetAppCpuTimeLimit(core1Limit);
+            if (allStopped) {
+                __atomic_store_n(&generationActive, false, __ATOMIC_RELEASE);
+                // Restore core 1 application share on both completion and exit.
+                if (core1LimitSet && core1Limit >= 5)
+                    APT_SetAppCpuTimeLimit(core1Limit);
+            }
         }
-        ResetSlots();
+        if (allStopped)
+            ResetSlots();
         LightLock_Lock(&lock);
         now = progress;
         LightLock_Unlock(&lock);
@@ -1251,12 +1257,14 @@ bool PortTexCacheRun()
             Draw(now, totals, rates, false, resuming);
         }
     }
-    ReportSkippedWork(plan, skipsReported);
-    int status = FinishPlan();
-    if (allWorkersStopped)
+    int status = TexCache::OK;
+    if (allStopped) {
+        ReportSkippedWork(plan, skipsReported);
+        status = FinishPlan();
         rg_etc1::pack_etc1_block_shutdown();
-    else
-        PortDiagEvent("texcache generate", "etc1 table kept for live worker");
+    } else {
+        PortDiagEvent("texcache generate", "plan, slots, and etc1 table kept for live thread");
+    }
     const char *state = exitRequested            ? "stopped, exit requested"
                         : stoppedEarly           ? "stopped, test limit"
                         : !started || failure    ? "stopped, failure"

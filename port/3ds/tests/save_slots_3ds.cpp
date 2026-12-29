@@ -12,6 +12,7 @@
 #include "Control/pathfind.h"
 #include "Control/pickups.h"
 #include "Control/restart.h"
+#include "Control/commands.h"
 #include "Control/script.h"
 #include "Control/setpieces.h"
 #include "Control/shopping.h"
@@ -100,6 +101,11 @@ bool failRadioLoad;
 bool cameraFading;
 bool scriptCallsFadeOnLoad;
 bool mutateStatsOnSave;
+bool savingRetryObservedInGarages;
+bool writeScriptWhole;
+bool deactivateStarterOnLoad;
+bool advanceStarterOnLoad;
+UInt32 starterIndexForLoadHook;
 
 bool heapFull;
 bool reserveHeld = true;
@@ -207,6 +213,10 @@ void CGenericGameStorage::DoGameSpecificStuffAfterSucessLoad()
         TheCamera.Fade(0.5f, CCamera::FADE_OUT);
     g_bPortLoadScriptCalledFade =
         (TheCamera.PortGetFadeCallCount() != fadeCallsBefore);
+    if (deactivateStarterOnLoad)
+        CTheScripts::ScriptsArray[starterIndexForLoadHook].bActive = FALSE;
+    if (advanceStarterOnLoad)
+        CTheScripts::ScriptsArray[starterIndexForLoadHook].PCPointer += sizeof(Int16);
 }
 
 UInt8 CTheScripts::ScriptSpace[SIZE_SCRIPT_SPACE];
@@ -326,9 +336,19 @@ void CSimpleVariablesSaveStructure::Construct()
 }
 void CSimpleVariablesSaveStructure::Extract(uint32 &) {}
 
+void WriteScriptOpcode(UInt32 offset, UInt16 opcode)
+{
+    CTheScripts::ScriptSpace[offset] = (UInt8)(opcode & 0xFFu);
+    CTheScripts::ScriptSpace[offset + 1u] = (UInt8)((opcode >> 8) & 0xFFu);
+}
+
 void CTheScripts::Save()
 {
     Bytes data = ScriptBytes(gameNumber);
+    if (writeScriptWhole) {
+        CGenericGameStorage::SaveDataToWorkBuffer(&data[0], SCRIPT_BYTES);
+        return;
+    }
     for (int done = 0; done < SCRIPT_BYTES; done += PIECE_BYTES)
         CGenericGameStorage::SaveDataToWorkBuffer(&data[done], PIECE_BYTES);
 }
@@ -342,7 +362,12 @@ void CTheScripts::Load()
 void CTheScripts::DoScriptSetupAfterPoolsHaveLoaded() {}
 
 #define EMPTY_BLOCK(Owner) bool Owner::Save() { return true; } bool Owner::Load() { return true; }
-EMPTY_BLOCK(CGarages)
+bool CGarages::Save()
+{
+    savingRetryObservedInGarages = CGenericGameStorage::IsSavingMissionRetry();
+    return true;
+}
+bool CGarages::Load() { return true; }
 EMPTY_BLOCK(CGameLogic)
 EMPTY_BLOCK(CPathFind)
 EMPTY_BLOCK(CPickups)
@@ -1090,8 +1115,12 @@ void CheckMissionRetrySnapshotRoundTrip()
     CStats::StatTypesInt[TOTAL_LEGITIMATE_KILLS - FIRST_INT_STAT] = 42;
     CStats::FavoriteRadioStationList[0] = 123;
     mutateStatsOnSave = true;
+    savingRetryObservedInGarages = false;
+    CHECK(!CGenericGameStorage::IsSavingMissionRetry());
 
     CHECK(CGenericGameStorage::SaveMissionRetrySnapshot(meta));
+    CHECK(savingRetryObservedInGarages);
+    CHECK(!CGenericGameStorage::IsSavingMissionRetry());
     CHECK(CStats::StatTypesInt[KILLS_SINCE_LAST_CHECKPOINT - FIRST_INT_STAT] == 7);
     CHECK(CStats::StatTypesInt[TOTAL_LEGITIMATE_KILLS - FIRST_INT_STAT] == 42);
     CHECK(CStats::FavoriteRadioStationList[0] == 123);
@@ -1129,6 +1158,8 @@ void CheckMissionRetrySnapshotRoundTrip()
     CHECK(PortMissionRetryAvailable());
 
     // Simulate active starter thread advanced past command before retry load.
+    WriteScriptOpcode(meta.starterThreadPcOffset,
+                      (UInt16)COMMAND_LOAD_AND_LAUNCH_MISSION_INTERNAL);
     CRunningScript &starter = CTheScripts::ScriptsArray[5];
     starter.bActive = TRUE;
     starter.bIsThisAStreamedScript = FALSE;
@@ -1138,6 +1169,9 @@ void CheckMissionRetrySnapshotRoundTrip()
     starter.PCPointer = CTheScripts::ScriptSpace + 0x12050u;
     starter.ActivateTime = 99999u;
     CTheScripts::pActiveScripts = &starter;
+    starterIndexForLoadHook = 5u;
+    deactivateStarterOnLoad = false;
+    advanceStarterOnLoad = false;
 
     // Arm and execute GenericLoad from retry.bin when the script sets its own fade.
     cameraFading = true;
@@ -1166,9 +1200,51 @@ void CheckMissionRetrySnapshotRoundTrip()
     CHECK(followPlayerCalls == 2);
     CHECK(PortMissionRetryConsumeReplayLaunch(meta.missionId));
 
-    // Corrupting retry.bin makes GenericLoad reject cleanly and clear snapshot.
     char retryPath[260];
     CHECK(PortMissionRetryBuildPath(retryPath, sizeof(retryPath)));
+
+    // Wrong opcode at starterThreadPcOffset rejects the snapshot cleanly.
+    WriteScriptOpcode(meta.starterThreadPcOffset, (UInt16)COMMAND_NOP);
+    CHECK(PortMissionRetryArmLoadPending(PORT_MISSION_RETRY_SAVE_BYTES));
+    CHECK(!CGenericGameStorage::GenericLoad(wrongVersion));
+    CHECK(!PortMissionRetryAvailable());
+    CHECK(!Exists(retryPath));
+    WriteScriptOpcode(meta.starterThreadPcOffset,
+                      (UInt16)COMMAND_LOAD_AND_LAUNCH_MISSION_INTERNAL);
+
+    // Truncated opcode slot at SIZE_MAIN_SCRIPT - 1 rejects the snapshot cleanly.
+    {
+        PortMissionRetryMeta edgeMeta = meta;
+        edgeMeta.starterThreadPcOffset = (uint32_t)(SIZE_MAIN_SCRIPT - 1u);
+        CHECK(CGenericGameStorage::SaveMissionRetrySnapshot(edgeMeta));
+        PortMissionRetryOnCaptureSuccess(edgeMeta.missionId);
+        CHECK(PortMissionRetryArmLoadPending(PORT_MISSION_RETRY_SAVE_BYTES));
+        CHECK(!CGenericGameStorage::GenericLoad(wrongVersion));
+        CHECK(!PortMissionRetryAvailable());
+        CHECK(!Exists(retryPath));
+    }
+
+    // Replaying clears if the starter dies or advances past its launch opcode during post-load script tick.
+    CHECK(CGenericGameStorage::SaveMissionRetrySnapshot(meta));
+    PortMissionRetryOnCaptureSuccess(meta.missionId);
+    deactivateStarterOnLoad = true;
+    CHECK(PortMissionRetryArmLoadPending(PORT_MISSION_RETRY_SAVE_BYTES));
+    CHECK(CGenericGameStorage::GenericLoad(wrongVersion));
+    CHECK(!PortMissionRetryIsReplaying());
+    deactivateStarterOnLoad = false;
+    starter.bActive = TRUE;
+
+    advanceStarterOnLoad = true;
+    CHECK(PortMissionRetryArmLoadPending(PORT_MISSION_RETRY_SAVE_BYTES));
+    CHECK(CGenericGameStorage::GenericLoad(wrongVersion));
+    CHECK(!PortMissionRetryIsReplaying());
+    advanceStarterOnLoad = false;
+
+    // Restore valid snapshot for subsequent failure-path checks.
+    CHECK(CGenericGameStorage::SaveMissionRetrySnapshot(meta));
+    PortMissionRetryOnCaptureSuccess(meta.missionId);
+
+    // Corrupting retry.bin makes GenericLoad reject cleanly and clear snapshot.
     CHECK(PortMissionRetryArmLoadPending(PORT_MISSION_RETRY_SAVE_BYTES));
     {
         FILE *f = fopen(retryPath, "r+b");
@@ -1231,15 +1307,23 @@ void CheckMissionRetrySnapshotRoundTrip()
     starter.bActive = TRUE;
     CTheScripts::pActiveScripts = &starter;
 
-    // Manual safehouse save clears any leftover pre-save retry.bin snapshot.
+    // Manual safehouse save clears any leftover pre-save retry.bin snapshot and leaves IsSavingMissionRetry false.
     CHECK(CGenericGameStorage::SaveMissionRetrySnapshot(meta));
     PortMissionRetryOnCaptureSuccess(meta.missionId);
     CHECK(PortMissionRetryAvailable());
     CHECK(Exists(retryPath));
+    savingRetryObservedInGarages = true;
+    writeScriptWhole = true;
     CHECK(PcSaveHelper.SaveSlot(1) == NO_ERR_SUCCESS);
+    writeScriptWhole = false;
+    CHECK(!savingRetryObservedInGarages);
     CHECK(!PortMissionRetryAvailable());
     CHECK(!Exists(retryPath));
     CHECK(ReadWhole(SlotPath(0)) == manualBefore);
+    loadedNumber = 0;
+    CHECK(CGenericGameStorage::CheckSlotDataValid(1));
+    CHECK(CGenericGameStorage::GenericLoad(wrongVersion));
+    CHECK(loadedNumber == 9);
     PortMissionRetryClearSnapshot();
 }
 

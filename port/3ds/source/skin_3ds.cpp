@@ -1000,7 +1000,9 @@ RpAtomic *QueueAtomic(RpAtomic *atomic, void *userData)
             return atomic;
         const RwMatrix *skinToBone = RpSkinGetSkinToBoneMatrices(skin);
         RwFrame *atomicFrame = RpAtomicGetFrame(atomic);
-        if (!skinToBone || !atomicFrame || core0Jobs.jobBonesUsed + plan.count > JOB_BONES)
+        // Align slices to even slot indices (96 bytes) to avoid cache-line false sharing.
+        const int boneBase = (core0Jobs.jobBonesUsed + 1) & ~1;
+        if (!skinToBone || !atomicFrame || boneBase + plan.count > JOB_BONES)
             return atomic;
         const RwV3d &origin = *PortRenderViewOrigin();
         float viewRot[3][3];
@@ -1012,8 +1014,8 @@ RpAtomic *QueueAtomic(RpAtomic *atomic, void *userData)
             return atomic;
         SkinJob &job = jobs[index];
         // Snapshot live hierarchy matrices on Core 0 so late pose updates cannot tear bones.
-        JobBoneSlot *slots = &jobBones[core0Jobs.jobBonesUsed];
-        core0Jobs.jobBonesUsed += plan.count;
+        JobBoneSlot *slots = &jobBones[boneBase];
+        core0Jobs.jobBonesUsed = boneBase + plan.count;
         for (int b = 0; b < plan.count; b++)
             FromRw(slots[b].affine, plan.hierarchy->pMatrixArray[b]);
         job.kind = SKIN_JOB_CAMERA_BONES;
@@ -1050,7 +1052,9 @@ RpAtomic *QueueAtomic(RpAtomic *atomic, void *userData)
         return atomic;
     SkinPlan plan;
     PlanBones(plan, atomic, skin);
-    if (core0Jobs.jobBonesUsed + plan.count > JOB_BONES)
+    // Align slices to even slot indices (96 bytes) to avoid cache-line false sharing.
+    const int boneBase = (core0Jobs.jobBonesUsed + 1) & ~1;
+    if (boneBase + plan.count > JOB_BONES)
         return atomic;
     size_t bytes = (size_t)geometry->numVertices * sizeof(PortWorldVertex);
     int ringBlock = -1;
@@ -1075,8 +1079,8 @@ RpAtomic *QueueAtomic(RpAtomic *atomic, void *userData)
     job.needed = plan.needed;
     job.boneCount = plan.count;
     SourceOf(job.source, geometry, skin);
-    Affine *copy = &jobBones[core0Jobs.jobBonesUsed].affine;
-    core0Jobs.jobBonesUsed += plan.count;
+    Affine *copy = &jobBones[boneBase].affine;
+    core0Jobs.jobBonesUsed = boneBase + plan.count;
     ComposeBones(copy, atomic, skin, plan.hierarchy, plan.count, origin);
     job.bones = copy;
     job.blend = plan.blend;

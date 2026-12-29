@@ -13,6 +13,7 @@ int PortBottomUiGetScreenMode();
 int PortBottomUiGetTopHudMode();
 bool PortBottomUiIsDiagActive();
 bool PortBottomUiIsPoolViewActive();
+bool PortBottomUiIsRetryBannerActive(void);
 void PortBottomUiResetForMenu();
 // Call after a death or an arrest has moved the player.
 void PortBottomUiFollowPlayer();

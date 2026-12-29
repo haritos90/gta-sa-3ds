@@ -2044,8 +2044,9 @@ public:
 
     ~Device()
     {
-        if (activeDevice == this)
-            activeDevice = NULL;
+        Device *expected = this;
+        __atomic_compare_exchange_n(&activeDevice, &expected, (Device *)NULL, false, __ATOMIC_RELEASE,
+                                    __ATOMIC_RELAXED);
         if (mixerThread) {
             // Capture kernel handle while mixer runs because threadGetHandle fails after exit.
             Handle mixerHandle = threadGetHandle(mixerThread);
@@ -2262,16 +2263,20 @@ public:
         if (!mixerStackReserved)
             return false;
         PortMemoryWorkerStackPrepare(&mixerWatermark, GTASA_3DS_MIXER_STACK_SIZE);
+        // Publish device before spawning mixer so audio callbacks observe it safely.
+        __atomic_store_n(&activeDevice, this, __ATOMIC_RELEASE);
         // Run mixer at highest Core 2 worker priority above stream and reader threads.
         mixerThread = PortThreadCreate(PORT_THREAD_MIXER, MixerMain, this, GTASA_3DS_MIXER_STACK_SIZE, 0x2d, false,
                                        &mixerWatermark);
         if (!mixerThread) {
+            Device *expected = this;
+            __atomic_compare_exchange_n(&activeDevice, &expected, (Device *)NULL, false, __ATOMIC_RELEASE,
+                                        __ATOMIC_RELAXED);
             PortMemoryWorkerStackCancel(&mixerWatermark);
             PortMemoryWorkerStackFree(GTASA_3DS_MIXER_STACK_SIZE);
             mixerStackReserved = false;
             return false;
         }
-        activeDevice = this;
         if (!silentOutput)
             ndspSetCallback(FrameCallback, this);
         PortDiagEvent(silentOutput ? "audio: silent mixer fallback"
@@ -2331,12 +2336,14 @@ public:
 
 unsigned int GetWaitingFrames(uint32_t mixedBlock)
 {
-    return activeDevice ? activeDevice->GetWaitingFrames(mixedBlock) : 0;
+    Device *device = __atomic_load_n(&activeDevice, __ATOMIC_ACQUIRE);
+    return device ? device->GetWaitingFrames(mixedBlock) : 0;
 }
 
 bool IsActiveDevicePauseRequested()
 {
-    return activeDevice && activeDevice->IsPauseRequested();
+    Device *device = __atomic_load_n(&activeDevice, __ATOMIC_ACQUIRE);
+    return device && device->IsPauseRequested();
 }
 
 HRESULT CreateDevice(LPDIRECTSOUND8 *out)
@@ -2355,14 +2362,16 @@ HRESULT CreateDevice(LPDIRECTSOUND8 *out)
 
 void PortAudioSuspend()
 {
-    if (activeDevice)
-        activeDevice->SuspendMixer();
+    Device *device = __atomic_load_n(&activeDevice, __ATOMIC_ACQUIRE);
+    if (device)
+        device->SuspendMixer();
 }
 
 void PortAudioResume()
 {
-    if (activeDevice)
-        activeDevice->ResumeMixer();
+    Device *device = __atomic_load_n(&activeDevice, __ATOMIC_ACQUIRE);
+    if (device)
+        device->ResumeMixer();
 }
 
 extern "C" void PortAudioSetMixerTickCallback(PortAudioMixerTickFn callback, void *context)

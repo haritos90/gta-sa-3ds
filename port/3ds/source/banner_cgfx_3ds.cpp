@@ -1844,7 +1844,9 @@ bool PortBannerBuildCwav(const int16_t *pcmInterleaved, uint32_t samplesPerChann
         sampleRate == 0u) {
         return SetResult(outError, PORT_BANNER_CGFX_ERR_INVALID_ARG);
     }
-    if (static_cast<uint64_t>(samplesPerChannel) > static_cast<uint64_t>(sampleRate) * 3u) {
+    if (static_cast<uint64_t>(samplesPerChannel) > static_cast<uint64_t>(sampleRate) * 3u ||
+        static_cast<uint64_t>(samplesPerChannel) >
+            (static_cast<uint64_t>(0xFFFFFFFFu) - 0x100u) / (2u * channels)) {
         return SetResult(outError, PORT_BANNER_CGFX_ERR_AUDIO_TOO_LONG);
     }
 

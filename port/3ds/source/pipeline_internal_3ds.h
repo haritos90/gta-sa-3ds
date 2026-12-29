@@ -285,7 +285,7 @@ static inline bool PrepareMeshRange(PortWorldMesh &mesh, const GeometryInstance 
     // Unlit buildings skip material colour modulation while preserving fade alpha.
     if (unlitBuilding) {
         mesh.color = WHITE;
-        if (fadeAlpha >= 0 && fadeAlpha < (int)material->color.alpha)
+        if (fadeAlpha >= 0 && fadeAlpha < 255)
             mesh.color.alpha = (RwUInt8)fadeAlpha;
     }
     if (unlitNotPrelit) {

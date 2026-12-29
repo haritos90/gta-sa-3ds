@@ -100,6 +100,7 @@ static bool s_closeFails;
 static bool s_moveFails;
 static bool s_oomOnStart;
 static bool s_oomOnWrite;
+static bool s_formatNoErrors;
 
 static std::vector<unsigned char> s_written;
 static RwImage s_image;
@@ -182,7 +183,10 @@ struct CFileMgr {
 
 static void StubFormatMessage(j_common_ptr cinfo, char *buffer)
 {
-    snprintf(buffer, JMSG_LENGTH_MAX, "Insufficient memory (case %d)", cinfo->err->msg_code);
+    if (s_formatNoErrors)
+        snprintf(buffer, JMSG_LENGTH_MAX, "No errors");
+    else
+        snprintf(buffer, JMSG_LENGTH_MAX, "Insufficient memory (case %d)", cinfo->err->msg_code);
 }
 
 static void StubDefaultErrorExit(j_common_ptr)
@@ -270,6 +274,7 @@ static void Reset()
     s_moveFails = false;
     s_oomOnStart = false;
     s_oomOnWrite = false;
+    s_formatNoErrors = false;
     s_written.clear();
     gFileId = 0;
 }
@@ -340,6 +345,17 @@ int main()
     JPegCompressScreenToFile(&cam, "Gallery\\gallery8.jpg");
     CHECK(s_events == 1 && s_lastOp == "photo save jpeg error");
     CHECK(s_lastDetail.find("Insufficient memory (case 54)") != std::string::npos);
+    CHECK(s_destroyCompressCount == 1 && s_imageDestroyCount == 1);
+    CHECK(s_closeCount == 1 && s_moveCount == 0 && s_deleteCount == 1 && gFileId == 0);
+
+    // Numeric message code is preserved even when format_message returns "No errors".
+    Reset();
+    s_oomOnStart = true;
+    s_formatNoErrors = true;
+    JPegCompressScreenToFile(&cam, "Gallery\\gallery9.jpg");
+    CHECK(s_events == 1 && s_lastOp == "photo save jpeg error");
+    CHECK(s_lastDetail.find("code=53") != std::string::npos);
+    CHECK(s_lastDetail.find("No errors") != std::string::npos);
     CHECK(s_destroyCompressCount == 1 && s_imageDestroyCount == 1);
     CHECK(s_closeCount == 1 && s_moveCount == 0 && s_deleteCount == 1 && gFileId == 0);
 
