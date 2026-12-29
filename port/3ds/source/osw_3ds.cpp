@@ -134,7 +134,7 @@ void *RwMalloc3ds(size_t size, RwUInt32)
 }
 
 RwMemoryFunctions memoryFunctions = {RwMalloc3ds, CMemoryMgr::Free, CMemoryMgr::Realloc, CMemoryMgr::Calloc};
-char dataPath[] = GTASA_3DS_ROOT_PATH;
+char dataPath[64] = GTASA_3DS_ROOT_PATH;
 char userPath[64];
 char modeName[] = "400 X 240 X 32";
 char *videoModes[] = {modeName};
@@ -164,6 +164,7 @@ typedef char CheatBtnCheckZL[(static_cast<unsigned>(PORT3DS_CHEAT_BTN_ZL) == sta
 typedef char CheatBtnCheckR[(static_cast<unsigned>(PORT3DS_CHEAT_BTN_R) == static_cast<unsigned>(PORT3DS_BUTTON_R)) ? 1 : -1];
 typedef char CheatBtnCheckZR[(static_cast<unsigned>(PORT3DS_CHEAT_BTN_ZR) == static_cast<unsigned>(PORT3DS_BUTTON_ZR)) ? 1 : -1];
 Port3dsRemapState inputRemapState = {};
+unsigned swappedDpadHeld = 0;
 bool resetInputChordPending;
 unsigned previousActions;
 // Lower-screen chord action bits held on the previous frame.
@@ -425,6 +426,7 @@ void PortResetInputChordState()
     inputRemapState.resumed = 0;
     memset(inputRemapState.active, 0, sizeof(inputRemapState.active));
     memset(&inputRemapState.sideShot, 0, sizeof(inputRemapState.sideShot));
+    swappedDpadHeld = 0;
     resetInputChordPending = true;
 }
 
@@ -1151,7 +1153,8 @@ int CapturePad(unsigned int padID)
     }
     bool skipPress = false;
     PortTestHarnessApplyInput(&input, &skipPress);
-    rawCheatPadButtons = (uint32_t)input.buttons;
+    const unsigned physicalButtons = input.buttons;
+    rawCheatPadButtons = (uint32_t)physicalButtons;
     uint32_t suppressed = 0u;
     // Suppress cheat edges on resume, retry chords, overlays, or SELECT modifier holds.
     if (suppressCheatEdgesOnResume || retryChordTriggered ||
@@ -1162,11 +1165,19 @@ int CapturePad(unsigned int padID)
     suppressCheatEdgesOnResume = false;
     retryChordTriggered = false;
     suppressedCheatPadButtons = suppressed;
+    // Menus and input scripts always use the default layout, so neither depends on stored bindings.
+    const bool inMenu = FrontEndMenuManager.m_bMenuActive != 0;
+    const bool defaultLayout = inMenu || PortTestHarnessDefaultLayout();
+    const Port3dsControlMap &controlMap = defaultLayout ? Port3dsDefaultControlMap() : PortControlMap();
+    // The physical D-Pad plays the rhythm challenges, whatever functions its buttons have.
+    const Port3dsRhythmChallenge challenge = RunningRhythmChallenge();
+    const bool swapCStickDpad = !defaultLayout && GetSwapCStickDpad();
+    const bool dpadTaken = challenge != PORT3DS_CHALLENGE_NONE;
+    const bool yieldSwap = PortBottomUiIsPoolViewActive() || PortBottomUiIsDiagActive();
+    Port3dsFilterSwappedSelectDpad(&input, &swappedDpadHeld, swapCStickDpad, inMenu, dpadTaken, yieldSwap);
+    Port3dsSwapCStickDpad(&input, swapCStickDpad, inMenu, dpadTaken, yieldSwap);
     PortBottomUiMergeTouchSticks(&input.circleX, &input.circleY, &input.cStickX, &input.cStickY);
     const unsigned oldLayoutFunctions = PortBottomUiOldLayoutInput(&input);
-    // Menus and input scripts always use the default layout, so neither depends on stored bindings.
-    const bool defaultLayout = FrontEndMenuManager.m_bMenuActive || PortTestHarnessDefaultLayout();
-    const Port3dsControlMap &controlMap = defaultLayout ? Port3dsDefaultControlMap() : PortControlMap();
     // Apply stick sensitivity to camera rates while keeping camera axes full-range.
     Port3dsSetCameraSensitivity(AxisStickSensitivity(controlMap, PORT3DS_AXIS_CAMERA_X),
                                 AxisStickSensitivity(controlMap, PORT3DS_AXIS_CAMERA_Y));
@@ -1176,20 +1187,18 @@ int CapturePad(unsigned int padID)
     const int stickCurve = GetStickCurve();
     // Keep menu stick navigation linear at full sensitivity regardless of gameplay tuning.
     Port3dsStickConfig circleCfg;
-    circleCfg.sensitivityPct = FrontEndMenuManager.m_bMenuActive ? PORT_3DS_CPAD_SENS_DEFAULT : GetCirclePadSensitivity();
+    circleCfg.sensitivityPct = inMenu ? PORT_3DS_CPAD_SENS_DEFAULT : GetCirclePadSensitivity();
     circleCfg.deadzonePct = PORT_3DS_CPAD_DEADZONE_DEFAULT;
-    circleCfg.curveMode = FrontEndMenuManager.m_bMenuActive ? PORT_3DS_STICK_CURVE_LINEAR : stickCurve;
+    circleCfg.curveMode = inMenu ? PORT_3DS_STICK_CURVE_LINEAR : stickCurve;
     Port3dsMapInput(input, &mapped, NULL, NULL, stickCurve);
-    PortControlCaptureFeed(input.buttons);
+    PortControlCaptureFeed(physicalButtons);
     Port3dsStickConfig cstickAxisCfg;
     cstickAxisCfg.sensitivityPct = GetCStickSensitivity();
     cstickAxisCfg.deadzonePct = cstickCfg.deadzonePct;
     cstickAxisCfg.curveMode = stickCurve;
     const int controlSet = PortControlSet();
     Port3dsRouteSticks(input, controlMap, controlSet, circleCfg, cstickAxisCfg, &mapped);
-    // The physical D-Pad plays the rhythm challenges, whatever functions its buttons have.
-    const Port3dsRhythmChallenge challenge = RunningRhythmChallenge();
-    const unsigned dpad = Port3dsRemapButtons(controlMap, controlSet, input.buttons, FrontEndMenuManager.m_bMenuActive,
+    const unsigned dpad = Port3dsRemapButtons(controlMap, controlSet, input.buttons, inMenu,
                                               challenge != PORT3DS_CHALLENGE_NONE, &inputRemapState, &mapped);
     if (oldLayoutFunctions)
         Port3dsRunFunctions(Port3dsRunningFunctions(mapped) | oldLayoutFunctions, &mapped);
@@ -1277,8 +1286,59 @@ extern "C" BOOL WINAPI SetCursorPos(int, int)
     return TRUE;
 }
 
+void ShowMissingDataScreen()
+{
+#ifdef GTASA_3DS_SEPARATE_ROOT
+    const char *missingLines[] = {
+        "Game files were not found on the SD card.",
+        "",
+        "Expected folder:",
+        "  " GTASA_3DS_ROOT,
+        "",
+        "Copy game data (data/gta.dat and",
+        "models/gta3.img) there and relaunch.",
+    };
+#else
+    const char *missingLines[] = {
+        "Game files were not found on the SD card.",
+        "",
+        "Expected folders:",
+        "  " GTASA_3DS_ROOT " (PC 1.0)",
+        "  " GTASA_3DS_PS2_ROOT " (PS2 disc)",
+        "",
+        "Copy data/gta.dat and models/gta3.img",
+        "into either folder and relaunch.",
+    };
+#endif
+    PortEarlyErrorScreen("Missing Game Files", missingLines,
+                         (int)(sizeof(missingLines) / sizeof(missingLines[0])),
+                         "Press any button to exit.", 0);
+}
+
 int main(int argc, char **argv)
 {
+    // Resolve the active PC or PS2 data root before logs, queues, or heap reports touch the card.
+    hidScanInput();
+    const bool holdPicker = (hidKeysHeld() & (KEY_L | KEY_SELECT)) != 0;
+    const PortDataRootResolution bootResolution = PortDataResolveBoot(holdPicker);
+    if (bootResolution == PORT_DATA_RES_PICKER_REQUIRED) {
+        const PortDataRootChoice prev = PortDataGetRememberedChoice();
+        bool chosenPs2 = (prev == PORT_DATA_CHOICE_PS2);
+        bool remember = true;
+        if (!PortEarlyBootPicker(chosenPs2, remember, &chosenPs2, &remember))
+            return 0;
+        PortDataSetActive(chosenPs2);
+        PortDataSaveRememberedChoice(remember ? (chosenPs2 ? PORT_DATA_CHOICE_PS2 : PORT_DATA_CHOICE_PC)
+                                              : PORT_DATA_CHOICE_NONE);
+    } else if (bootResolution == PORT_DATA_RES_NONE_AVAILABLE) {
+        ShowMissingDataScreen();
+        gfxExit();
+        return 1;
+    }
+    snprintf(dataPath, sizeof(dataPath), "%s", PortDataRootPath());
+    PortLocRefreshDataRoot();
+    PortVfxSetPs2DataSet(PortDataIsPs2());
+
     const PortTestQueueAction queueAction = PortTestQueueInit();
     if (queueAction == PORT_TEST_QUEUE_EXIT_NOW)
         return 0;
@@ -1292,6 +1352,7 @@ int main(int argc, char **argv)
 
     PortDiagScreenInit();
     PortDiagEvent("startup", "native citro3d");
+    PortDiagEvent("data root", PortDataRoot());
     bool installedCia = DescribeSystem();
     PortCpuClockReport();
     PortTestQueueReport();
@@ -1306,18 +1367,7 @@ int main(int argc, char **argv)
     PortGpuReleaseReserve(PORT_GPU_RELEASE_INITIAL_CAPACITY);
     if (!PortSelectDataDirectory(NULL, NULL)) {
         PortDiagEvent("startup failed", "data directory");
-        const char *missingLines[] = {
-            "Game files were not found on the SD card.",
-            "",
-            "Expected folder:",
-            "  " GTASA_3DS_ROOT,
-            "",
-            "Copy the PC game data (data/gta.dat and",
-            "models/gta3.img) there and relaunch.",
-        };
-        PortEarlyErrorScreen("Missing Game Files", missingLines,
-                             (int)(sizeof(missingLines) / sizeof(missingLines[0])),
-                             "Press any button to exit.", 0);
+        ShowMissingDataScreen();
         PortGpuReleaseShutdown();
         PortDiagScreenShutdown();
         PortTestQueueFinish("data directory");
@@ -1326,6 +1376,7 @@ int main(int argc, char **argv)
     }
     // Plan the texture cache before RenderWare starts and defer UI until rsCAMERASIZE.
     PortTexCachePlanResult texCachePlan = PortTexCachePlan();
+    PortVfxSetPs2DataSet(PortDataIsPs2() || PortTexCacheDetectedDataSet() == PORT_TEXCACHE_DATASET_PS2);
     if (texCachePlan == PORT_TEXCACHE_NEEDS_UI)
         PortTexCacheSetSuspended(true);
     // Record the installed version, package mode, and executable path for updates.
@@ -1460,9 +1511,19 @@ int main(int argc, char **argv)
             !PortTestTexCacheOffRequested() && !PortRepeatable() &&
             !PortUpdateSkipInitialBanner() && !queueActive && !ranTestBannerRepack;
         if (canEvaluateBanner) {
-            const PortBannerLaunchAction bannerAction = PortBannerEvaluateLaunch(
+            PortBannerLaunchAction bannerAction = PortBannerEvaluateLaunch(
                 bannerCia, GTASA_3DS_CUSTOM_BRANDING != 0, getDvdGamePath(),
                 PortGameUserDirectory(), GetBannerPreset(), PortUpdateCurrentVersion());
+            // Avoid prompting twice on dual-edition cards when the other edition already handled the banner.
+            if (bannerAction == PORT_BANNER_LAUNCH_PROMPT && PortDataBothAvailable()) {
+                const char *otherUserDir = PortDataIsPs2() ? GTASA_3DS_USER_PATH : GTASA_3DS_PS2_USER_PATH;
+                PortBannerState otherState;
+                if (PortBannerLoadState(otherUserDir, &otherState) && otherState.prompted &&
+                    (otherState.declined ||
+                     strcmp(otherState.appliedVersion, PortUpdateCurrentVersion()) == 0)) {
+                    bannerAction = PORT_BANNER_LAUNCH_NONE;
+                }
+            }
             if (bannerAction != PORT_BANNER_LAUNCH_NONE) {
                 bool apply = (bannerAction == PORT_BANNER_LAUNCH_RESUME);
                 int chosenPreset = PORT_BANNER_PRESET_GROVE_STREET;

@@ -24,8 +24,6 @@ const size_t PATH_BYTES = 256;
 // Held names per log line, at most
 const size_t NAMES_LINE = 280;
 const int PROBE_MAX = 128;
-// The file refused first on the console
-const char PROBE_PATH[] = GTASA_3DS_ROOT "/data/script/main.scm";
 const char *const KIND_NAMES[PORT_FS_KINDS] = {"file", "directory"};
 // A missing folder on the path; libctru: ENOENT
 const u32 PATH_NOT_FOUND = 0xC92044FA;
@@ -263,7 +261,9 @@ void PortFsProbe(int limit)
     bool archiveOpen = R_SUCCEEDED(result);
     int opened = 0;
     if (archiveOpen) {
-        FS_Path path = fsMakePath(PATH_ASCII, PROBE_PATH);
+        char probePath[96];
+        snprintf(probePath, sizeof(probePath), "%s/data/script/main.scm", PortDataRoot());
+        FS_Path path = fsMakePath(PATH_ASCII, probePath);
         while (opened < limit) {
             snprintf(progress, sizeof(progress), "probe call open=%d/%d", opened + 1, limit);
             PortDiagEventNow("fs objects", progress);

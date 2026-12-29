@@ -20,6 +20,22 @@
 #include "ScriptAudioEvents.h"
 
 #include "AEAmbienceTrackManager.h"
+#ifdef PLATFORM_3DS
+#include "AEPS2Adpcm.h"
+
+static inline UInt16 ResolveMissionScriptBank(UInt16 pcBank, int lookupIndex) {
+  const int32_t *scriptBanks = AEPS2ScriptBanksLookup();
+  if (scriptBanks && lookupIndex >= 0 &&
+      lookupIndex < (int)PS2A_SCRIPT_BANKS_COUNT &&
+      scriptBanks[lookupIndex] >= 0)
+    return (UInt16)scriptBanks[lookupIndex];
+  return pcBank;
+}
+#else
+static inline UInt16 ResolveMissionScriptBank(UInt16 pcBank, int) {
+  return pcBank;
+}
+#endif
 
 // The float literals left bare in this file are tuning (forces, speeds,
 // distances, times, scales) and arithmetic, most used once with no meaning
@@ -973,13 +989,15 @@ void CAEScriptAudioEntity::ProcessMissionAudioEvent(UInt16 Event,
                          MISSION_AUDIO_BANK_SLOT_1, false, 0.0f, 2.0f, 1.0f);
     break;
   case SOUND_SHOOT_CONTROLS:
-    if (AEAudioHardware.IsSoundBankLoaded(SND_BANK_SCRIPT_BLACK_PROJECT,
-                                          SND_BANK_SLOT_MISSION3))
+    if (AEAudioHardware.IsSoundBankLoaded(
+            ResolveMissionScriptBank(SND_BANK_SCRIPT_BLACK_PROJECT, 9),
+            SND_BANK_SLOT_MISSION3))
       PlayMissionBankSound(Event, vPosition, pPhysical,
                            SND_SCRIPT_BLACK_PROJECT__SHOOT_CONTROLS,
                            MISSION_AUDIO_BANK_SLOT_1, false, 0.0f, 2.0f, 1.0f);
-    else if (AEAudioHardware.IsSoundBankLoaded(SND_BANK_SCRIPT_UNCLE_SAM,
-                                               SND_BANK_SLOT_MISSION3))
+    else if (AEAudioHardware.IsSoundBankLoaded(
+                 ResolveMissionScriptBank(SND_BANK_SCRIPT_UNCLE_SAM, 23),
+                 SND_BANK_SLOT_MISSION3))
       PlayMissionBankSound(Event, vPosition, pPhysical,
                            SND_SCRIPT_UNCLE_SAM__SHOOT_CONTROLS2,
                            MISSION_AUDIO_BANK_SLOT_1, false, 0.0f, 2.0f, 1.0f);
@@ -1124,13 +1142,15 @@ void CAEScriptAudioEntity::ProcessMissionAudioEvent(UInt16 Event,
     m_fMissionSoundEnvelopePhase = 2.0f;
     break;
   case SOUND_KEYPAD_BEEP:
-    if (AEAudioHardware.IsSoundBankLoaded(SND_BANK_SCRIPT_KEYPAD,
-                                          SND_BANK_SLOT_MISSION3))
+    if (AEAudioHardware.IsSoundBankLoaded(
+            ResolveMissionScriptBank(SND_BANK_SCRIPT_KEYPAD, 4),
+            SND_BANK_SLOT_MISSION3))
       PlayMissionBankSound(Event, vPosition, pPhysical,
                            SND_SCRIPT_KEYPAD__KEYPAD_BEEP,
                            MISSION_AUDIO_BANK_SLOT_1, false, 0.0f, 2.0f, 1.0f);
-    else if (AEAudioHardware.IsSoundBankLoaded(SND_BANK_SCRIPT_UNCLE_SAM,
-                                               SND_BANK_SLOT_MISSION3))
+    else if (AEAudioHardware.IsSoundBankLoaded(
+                 ResolveMissionScriptBank(SND_BANK_SCRIPT_UNCLE_SAM, 23),
+                 SND_BANK_SLOT_MISSION3))
       PlayMissionBankSound(Event, vPosition, pPhysical,
                            SND_SCRIPT_UNCLE_SAM__KEYPAD_BEEP2,
                            MISSION_AUDIO_BANK_SLOT_1, false, 0.0f, 2.0f, 1.0f);

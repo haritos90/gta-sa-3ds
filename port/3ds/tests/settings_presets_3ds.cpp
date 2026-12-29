@@ -1,3 +1,4 @@
+#include "data_root_3ds.h"
 #include "settings_ini_3ds.h"
 #include "settings_presets_3ds.h"
 #include "vfx_settings_3ds.h"
@@ -444,6 +445,13 @@ void CheckLegacyReleaseCarryOver()
     CHECK(carriedStencil.graphics.worldShadows == PORT_WORLD_SHADOW_STENCIL);
     CHECK(PortSettingsDetectGraphicsPreset(carriedStencil.graphics) == PORT_PRESET_CUSTOM);
 
+    // Explicit WorldShadows=2 in sa.ini clamps to Shadow Atlas on PS2 data.
+    PortDataSetActive(true);
+    PortSettingsProfile clampedPs2Stencil;
+    PortSettingsLoadFromIni(UserSettings(), true, PORT_CONSOLE_NEW_3DS, NULL, &clampedPs2Stencil);
+    CHECK(clampedPs2Stencil.graphics.worldShadows == PORT_WORLD_SHADOW_ATLAS);
+    PortDataSetActive(false);
+
     RemoveTempFiles(testDir);
 }
 
@@ -510,7 +518,7 @@ void CheckRuntimeSyncAndBootLatching()
     CHECK(Near(PortSettingsScalePeds(20.0f), 14.0f));
     CHECK(Near(PortSettingsScaleCars(10.0f), 8.0f));
 
-    // Legacy stencil shadow mode wires legacy stencil without shadow atlas.
+    // Legacy stencil shadow mode wires legacy stencil without shadow atlas on PC data.
     PortSettingsProfile stencil = pc;
     stencil.graphics.worldShadows = PORT_WORLD_SHADOW_STENCIL;
     PortSettingsSyncVfxAndGameplay(stencil, true);
@@ -518,6 +526,35 @@ void CheckRuntimeSyncAndBootLatching()
     CHECK(!PortVfxUseShadowAtlas());
     CHECK(PortVfxUseLegacyStencilShadows());
     CHECK(!PortSettingsGameplayNeedsRestart());
+
+    // Active PS2 data clamps legacy stencil shadows to Shadow Atlas while Off and Atlas stay intact.
+    PortDataSetActive(true);
+    CHECK(PortVfxIsPs2Data());
+    CHECK(PortSettingsSanitizeWorldShadows(PORT_WORLD_SHADOW_OFF) == PORT_WORLD_SHADOW_OFF);
+    CHECK(PortSettingsSanitizeWorldShadows(PORT_WORLD_SHADOW_ATLAS) == PORT_WORLD_SHADOW_ATLAS);
+    CHECK(PortSettingsSanitizeWorldShadows(PORT_WORLD_SHADOW_STENCIL) == PORT_WORLD_SHADOW_ATLAS);
+    CHECK(!PortVfxUseLegacyStencilShadows());
+    CHECK(PortVfxUseShadowAtlas());
+    CHECK(PortVfxGetWorldShadowMode() == PORT_WORLD_SHADOW_ATLAS);
+    PortSettingsSyncVfxAndGameplay(stencil, true);
+    CHECK(PortVfxGetWorldShadowMode() == PORT_WORLD_SHADOW_ATLAS);
+    CHECK(PortVfxUseShadowAtlas());
+    CHECK(!PortVfxUseLegacyStencilShadows());
+    PortVfxSetWorldShadowMode(PORT_WORLD_SHADOW_OFF);
+    CHECK(PortVfxGetWorldShadowMode() == PORT_WORLD_SHADOW_OFF);
+    CHECK(!PortVfxUseShadowAtlas());
+    CHECK(!PortVfxUseLegacyStencilShadows());
+    PortDataSetActive(false);
+
+    // Detected PS2 data set also clamps stencil shadows even on a non-PS2 root folder.
+    PortVfxSetPs2DataSet(true);
+    CHECK(PortSettingsSanitizeWorldShadows(PORT_WORLD_SHADOW_STENCIL) == PORT_WORLD_SHADOW_ATLAS);
+    PortVfxSetWorldShadowMode(PORT_WORLD_SHADOW_STENCIL);
+    CHECK(PortVfxGetWorldShadowMode() == PORT_WORLD_SHADOW_ATLAS);
+    CHECK(PortVfxUseShadowAtlas());
+    CHECK(!PortVfxUseLegacyStencilShadows());
+    PortVfxSetPs2DataSet(false);
+    CHECK(PortSettingsSanitizeWorldShadows(PORT_WORLD_SHADOW_STENCIL) == PORT_WORLD_SHADOW_STENCIL);
 
     PortVfxSetOldModelLimits(false);
 }

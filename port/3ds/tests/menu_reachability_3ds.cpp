@@ -200,6 +200,7 @@ void CheckReachabilityFromOptions()
         // Controls
         MENUOPT_3DS_BUTTON_MAP,
         MENUOPT_3DS_STICK_PRESET,
+        MENUOPT_3DS_SWAP_CSTICK_DPAD,
         MENUOPT_SLIDER_CPAD_SENS,
         MENUOPT_SLIDER_CSTICK_SENS,
         MENUOPT_SLIDER_CSTICK_DEADZONE,
@@ -239,6 +240,7 @@ void CheckFourPageStructureAndLinks()
     CheckParentLink(SCR_3DS_EFFECTS, SCR_DISPLAY_ADVANCED, 2);
     CheckParentLink(SCR_3DS_WORLD, SCR_DISPLAY_ADVANCED, 4);
     CheckParentLink(SCR_DEFAULT_GRAPHICS, SCR_DISPLAY_ADVANCED, 8);
+    CheckParentLink(SCR_DEFAULT_CONTROLS, SCR_CONTROLLER_CONFIG_PC, 4);
 
     // Spot-check grouping placement across the 4 pages.
     CHECK(HasOptionOnScreen(gfx, MENUOPT_3DS_GFX_PRESET));

@@ -26,64 +26,62 @@
 
 namespace {
 
-const char DATA_DIRECTORY[] = GTASA_3DS_ROOT_PATH;
-const char USER_DIRECTORY[] = GTASA_3DS_USER_PATH;
 #ifdef GTASA_3DS_TEST_HARNESS
-const char NEW_GAME_MARKER[] = GTASA_3DS_USER_PATH "/test-new-game";
-const char TEST_INPUT_SCRIPT[] = GTASA_3DS_USER_PATH "/test-input";
-const char FLUSH_EXPLICIT_MARKER[] = GTASA_3DS_USER_PATH "/flush-explicit";
-const char FLUSH_BLANKET_MARKER[] = GTASA_3DS_USER_PATH "/flush-blanket";
-const char DRAW_CITRO3D_MARKER[] = GTASA_3DS_USER_PATH "/draw-citro3d";
-const char DRAW_COMPARE_MARKER[] = GTASA_3DS_USER_PATH "/draw-compare";
+const char NEW_GAME_MARKER[] = "test-new-game";
+const char TEST_INPUT_SCRIPT[] = "test-input";
+const char FLUSH_EXPLICIT_MARKER[] = "flush-explicit";
+const char FLUSH_BLANKET_MARKER[] = "flush-blanket";
+const char DRAW_CITRO3D_MARKER[] = "draw-citro3d";
+const char DRAW_COMPARE_MARKER[] = "draw-compare";
 // Marker files enabling immediate-mode Im2D drawing and path comparison frames.
-const char IM2D_IMMEDIATE_MARKER[] = GTASA_3DS_USER_PATH "/im2d-immediate";
-const char IM2D_COMPARE_MARKER[] = GTASA_3DS_USER_PATH "/im2d-compare";
+const char IM2D_IMMEDIATE_MARKER[] = "im2d-immediate";
+const char IM2D_COMPARE_MARKER[] = "im2d-compare";
 // Submit GPU command list as a single block instead of split parts.
-const char COMMAND_WHOLE_MARKER[] = GTASA_3DS_USER_PATH "/command-whole";
-const char PARTS_COMPARE_MARKER[] = GTASA_3DS_USER_PATH "/parts-compare";
+const char COMMAND_WHOLE_MARKER[] = "command-whole";
+const char PARTS_COMPARE_MARKER[] = "parts-compare";
 // Pin all port worker threads to core 0 instead of core 2.
-const char CORE0_ONLY_MARKER[] = GTASA_3DS_USER_PATH "/core0-only";
+const char CORE0_ONLY_MARKER[] = "core0-only";
 // Run skinning inline on the main thread or verify async job results.
-const char SKIN_INLINE_MARKER[] = GTASA_3DS_USER_PATH "/skin-inline";
-const char SKIN_VERIFY_MARKER[] = GTASA_3DS_USER_PATH "/skin-verify";
+const char SKIN_INLINE_MARKER[] = "skin-inline";
+const char SKIN_VERIFY_MARKER[] = "skin-verify";
 // Join pending skinning jobs immediately before each draw call.
-const char SKIN_JOIN_DRAW_MARKER[] = GTASA_3DS_USER_PATH "/skin-join-draw";
+const char SKIN_JOIN_DRAW_MARKER[] = "skin-join-draw";
 // Draw grass blades individually per plant or flush runs on texture changes.
-const char GRASS_PER_PLANT_MARKER[] = GTASA_3DS_USER_PATH "/grass-per-plant";
-const char GRASS_RUNS_MARKER[] = GTASA_3DS_USER_PATH "/grass-runs";
+const char GRASS_PER_PLANT_MARKER[] = "grass-per-plant";
+const char GRASS_RUNS_MARKER[] = "grass-runs";
 // Keep converted grass vertex buffers cached across frames.
-const char GRASS_KEPT_MARKER[] = GTASA_3DS_USER_PATH "/grass-kept";
-const char DRAW_DISTANCE_FILE[] = GTASA_3DS_USER_PATH "/draw-distance";
+const char GRASS_KEPT_MARKER[] = "grass-kept";
+const char DRAW_DISTANCE_FILE[] = "draw-distance";
 // Override the vehicle low-detail LOD switch distance scale.
-const char VEHICLE_LOD_FILE[] = GTASA_3DS_USER_PATH "/vehicle-lod";
+const char VEHICLE_LOD_FILE[] = "vehicle-lod";
 // Draw wheels on low-detail vehicles instead of omitting them.
-const char VEHICLE_FAR_WHEELS_MARKER[] = GTASA_3DS_USER_PATH "/vehicle-far-wheels";
+const char VEHICLE_FAR_WHEELS_MARKER[] = "vehicle-far-wheels";
 // Emit individual draw calls for each vehicle wheel rather than batching.
-const char VEHICLE_WHEELS_APART_MARKER[] = GTASA_3DS_USER_PATH "/vehicle-wheels-apart";
+const char VEHICLE_WHEELS_APART_MARKER[] = "vehicle-wheels-apart";
 // Override texture and streaming memory caps in MiB.
-const char MEMORY_CAPS_FILE[] = GTASA_3DS_USER_PATH "/memory-caps";
+const char MEMORY_CAPS_FILE[] = "memory-caps";
 // Run the ETC1 texture encoder benchmark before launching the game.
-const char ETC1_BENCH_MARKER[] = GTASA_3DS_USER_PATH "/etc1-bench";
+const char ETC1_BENCH_MARKER[] = "etc1-bench";
 // Enable deterministic seeds, frame stepping, and synchronous streaming.
-const char REPEATABLE_MARKER[] = GTASA_3DS_USER_PATH "/repeatable";
+const char REPEATABLE_MARKER[] = "repeatable";
 // Show PC vendor logo fades before the title screen.
-const char PC_LOGOS_MARKER[] = GTASA_3DS_USER_PATH "/pc-logos";
+const char PC_LOGOS_MARKER[] = "pc-logos";
 // Use unbounded CD-order streaming instead of memory-capped streaming.
-const char STREAM_LEGACY_MARKER[] = GTASA_3DS_USER_PATH "/stream-legacy";
+const char STREAM_LEGACY_MARKER[] = "stream-legacy";
 // Store and generate the texture cache inside the user directory.
-const char TEXCACHE_TEST_MARKER[] = GTASA_3DS_USER_PATH "/texcache-test";
+const char TEXCACHE_TEST_MARKER[] = "texcache-test";
 // Spawn a third texture-cache generation worker on core 1.
-const char TEXCACHE_CORE1_MARKER[] = GTASA_3DS_USER_PATH "/texcache-core1";
+const char TEXCACHE_CORE1_MARKER[] = "texcache-core1";
 // Time every scene-graph node for draw-cost profiling.
-const char DRAW_COST_WHOLE_MARKER[] = GTASA_3DS_USER_PATH "/draw-cost-whole";
+const char DRAW_COST_WHOLE_MARKER[] = "draw-cost-whole";
 // Bypass the prebuilt texture cache and decode every texture at runtime.
-const char TEXCACHE_OFF_MARKER[] = GTASA_3DS_USER_PATH "/texcache-off";
+const char TEXCACHE_OFF_MARKER[] = "texcache-off";
 // Update corona and city-noise 2D lines at half frame rate.
-const char LINES_HALF_RATE_MARKER[] = GTASA_3DS_USER_PATH "/lines-half-rate";
+const char LINES_HALF_RATE_MARKER[] = "lines-half-rate";
 // Provide mock updater states for testing the in-game update menu.
-const char TEST_UPDATE_MOCK[] = GTASA_3DS_USER_PATH "/test-update-mock";
+const char TEST_UPDATE_MOCK[] = "test-update-mock";
 // Trigger an automated one-shot on-console banner self-repack verification run.
-const char BANNER_REPACK_TEST_FILE[] = GTASA_3DS_USER_PATH "/banner-repack-test";
+const char BANNER_REPACK_TEST_FILE[] = "banner-repack-test";
 #endif
 const size_t MAX_CACHED_DIRECTORIES = 64;
 const size_t MAX_CACHED_DIRECTORY_ENTRIES = 2048;
@@ -518,12 +516,23 @@ size_t userFileCount;
 char userFileArena[USER_FILE_ARENA_BYTES];
 // 0 not tried, 1 listed, -1 not listed
 int userListing;
+char userListedDir[96];
 
-// A file's name in user/, or NULL
+void UserFilePath(char *out, size_t outSize, const char *name)
+{
+    snprintf(out, outSize, "%s/%s", PortDataUserPath(), name);
+}
+
+// Extract the filename inside the active user directory, or accept a bare filename.
 const char *UserFileName(const char *path)
 {
-    size_t folder = strlen(USER_DIRECTORY);
-    if (strncmp(path, USER_DIRECTORY, folder) != 0 || path[folder] != '/')
+    if (!path || !path[0])
+        return NULL;
+    if (strchr(path, '/') == NULL && strchr(path, '\\') == NULL)
+        return path;
+    const char *userDir = PortDataUserPath();
+    size_t folder = strlen(userDir);
+    if (strncmp(path, userDir, folder) != 0 || path[folder] != '/')
         return NULL;
     return path + folder + 1;
 }
@@ -534,10 +543,16 @@ bool UserFileMayExist(const char *path)
     const char *name = UserFileName(path);
     if (!name)
         return true;
+    const char *userDir = PortDataUserPath();
     PathCacheLock lock;
+    if (userListing != 0 && strcmp(userListedDir, userDir) != 0) {
+        userListing = 0;
+        userFileCount = 0;
+    }
     if (userListing == 0) {
+        CopyStringBounded(userListedDir, sizeof(userListedDir), userDir, strlen(userDir));
         userListing = -1;
-        if (DIR *dir = opendir(USER_DIRECTORY)) {
+        if (DIR *dir = opendir(userDir)) {
             size_t count = 0;
             size_t arenaUsed = 0;
             bool overflow = false;
@@ -571,18 +586,36 @@ bool UserFileMayExist(const char *path)
 }
 
 // Check marker existence against the cached user directory listing before falling back to access.
-bool UserFileExists(const char *path)
+bool UserFileExists(const char *name)
 {
-    if (!UserFileMayExist(path))
+    if (!UserFileMayExist(name))
         return false;
     bool listed = false;
     {
         PathCacheLock lock;
         listed = userListing == 1;
     }
-    if (listed && UserFileName(path))
+    if (listed && UserFileName(name))
         return true;
-    return access(path, F_OK) == 0;
+    char full[128];
+    UserFilePath(full, sizeof(full), name);
+    return access(full, F_OK) == 0;
+}
+
+bool UserFileAccess(const char *name)
+{
+    char full[128];
+    UserFilePath(full, sizeof(full), name);
+    return access(full, F_OK) == 0;
+}
+
+FILE *OpenUserFile(const char *name)
+{
+    if (!UserFileMayExist(name))
+        return NULL;
+    char full[128];
+    UserFilePath(full, sizeof(full), name);
+    return fopen(full, "rb");
 }
 #endif
 
@@ -634,28 +667,29 @@ FILE *PortOpenPath(const char *path, const char *mode)
 
 const char *PortGameUserDirectory()
 {
-    return USER_DIRECTORY;
+    return PortDataUserPath();
 }
 
 const char *PortUserDirectory()
 {
-    return USER_DIRECTORY;
+    return PortDataUserPath();
 }
 
 bool PortSelectDataDirectory(int *, char **)
 {
+    const char *dataDirectory = PortDataRootPath();
     // Clear cached working folder so the next chdir refreshes it.
     {
         PathCacheLock lock;
         currentFolder[0] = '\0';
     }
-    if (chdir(DATA_DIRECTORY) != 0) {
-        PortDiagFailure("data chdir", DATA_DIRECTORY, errno);
+    if (chdir(dataDirectory) != 0) {
+        PortDiagFailure("data chdir", dataDirectory, errno);
         return false;
     }
     {
         PathCacheLock lock;
-        CopyStringBounded(currentFolder, sizeof(currentFolder), DATA_DIRECTORY, strlen(DATA_DIRECTORY));
+        CopyStringBounded(currentFolder, sizeof(currentFolder), dataDirectory, strlen(dataDirectory));
     }
     bool imageReady = FoundReadable("models\\gta3.img");
     if (!imageReady)
@@ -760,9 +794,7 @@ bool PortTestNewGameRequested()
 // Read scripted input file into buffer, returning bytes read or -1 when absent.
 int PortReadTestInputScript(char *text, unsigned size)
 {
-    if (!UserFileMayExist(TEST_INPUT_SCRIPT))
-        return -1;
-    FILE *file = fopen(TEST_INPUT_SCRIPT, "rb");
+    FILE *file = OpenUserFile(TEST_INPUT_SCRIPT);
     if (!file)
         return -1;
     size_t length = fread(text, 1, size - 1, file);
@@ -774,9 +806,7 @@ int PortReadTestInputScript(char *text, unsigned size)
 // Read mock updater configuration into buffer, returning bytes read or -1 when absent.
 int PortReadTestUpdateMock(char *text, unsigned size)
 {
-    if (!UserFileMayExist(TEST_UPDATE_MOCK))
-        return -1;
-    FILE *file = fopen(TEST_UPDATE_MOCK, "rb");
+    FILE *file = OpenUserFile(TEST_UPDATE_MOCK);
     if (!file)
         return -1;
     size_t length = fread(text, 1, size - 1, file);
@@ -788,16 +818,16 @@ int PortReadTestUpdateMock(char *text, unsigned size)
 // Read and remove one-shot banner self-repack test marker so restart will not loop.
 int PortConsumeTestBannerRepack(char *text, unsigned size)
 {
-    if (!UserFileMayExist(BANNER_REPACK_TEST_FILE))
-        return -1;
-    FILE *file = fopen(BANNER_REPACK_TEST_FILE, "rb");
+    FILE *file = OpenUserFile(BANNER_REPACK_TEST_FILE);
     if (!file)
         return -1;
     size_t length = size > 1 ? fread(text, 1, size - 1, file) : 0;
     fclose(file);
     if (size > 0)
         text[length] = '\0';
-    unlink(BANNER_REPACK_TEST_FILE);
+    char full[128];
+    UserFilePath(full, sizeof(full), BANNER_REPACK_TEST_FILE);
+    unlink(full);
     return (int)length;
 }
 
@@ -833,12 +863,12 @@ bool PortTestIm2DCompareRequested()
 
 bool PortTestCommandWholeRequested()
 {
-    return access(COMMAND_WHOLE_MARKER, F_OK) == 0;
+    return UserFileAccess(COMMAND_WHOLE_MARKER);
 }
 
 bool PortTestPartsCompareRequested()
 {
-    return access(PARTS_COMPARE_MARKER, F_OK) == 0;
+    return UserFileAccess(PARTS_COMPARE_MARKER);
 }
 
 bool PortTestStreamLegacyRequested()
@@ -934,9 +964,7 @@ bool PortPcLogosRequested()
 // Read custom draw distance file into buffer, returning bytes read or -1 when absent.
 int PortReadDrawDistanceFile(char *text, unsigned size)
 {
-    if (!UserFileMayExist(DRAW_DISTANCE_FILE))
-        return -1;
-    FILE *file = fopen(DRAW_DISTANCE_FILE, "rb");
+    FILE *file = OpenUserFile(DRAW_DISTANCE_FILE);
     if (!file)
         return -1;
     size_t length = fread(text, 1, size - 1, file);
@@ -948,9 +976,7 @@ int PortReadDrawDistanceFile(char *text, unsigned size)
 // Read custom vehicle LOD scale file into buffer, returning bytes read or -1 when absent.
 int PortReadVehicleLodFile(char *text, unsigned size)
 {
-    if (!UserFileMayExist(VEHICLE_LOD_FILE))
-        return -1;
-    FILE *file = fopen(VEHICLE_LOD_FILE, "rb");
+    FILE *file = OpenUserFile(VEHICLE_LOD_FILE);
     if (!file)
         return -1;
     size_t length = fread(text, 1, size - 1, file);
@@ -962,9 +988,7 @@ int PortReadVehicleLodFile(char *text, unsigned size)
 // Read custom memory caps file into buffer, returning bytes read or -1 when absent.
 int PortReadMemoryCapsFile(char *text, unsigned size)
 {
-    if (!UserFileMayExist(MEMORY_CAPS_FILE))
-        return -1;
-    FILE *file = fopen(MEMORY_CAPS_FILE, "rb");
+    FILE *file = OpenUserFile(MEMORY_CAPS_FILE);
     if (!file)
         return -1;
     size_t length = fread(text, 1, size - 1, file);
@@ -978,6 +1002,7 @@ void PortResetUserFileCache()
     PathCacheLock lock;
     userListing = 0;
     userFileCount = 0;
+    userListedDir[0] = '\0';
 }
 #else
 bool PortTestNewGameRequested() { return false; }
@@ -1017,7 +1042,11 @@ int PortReadMemoryCapsFile(char *, unsigned) { return -1; }
 
 void PortMakeUserDirectories()
 {
-    MakeDirectory(USER_DIRECTORY);
-    MakeDirectory(GTASA_3DS_USER_PATH "/Gallery");
-    MakeDirectory(GTASA_3DS_USER_PATH "/User Tracks");
+    const char *userDir = PortDataUserPath();
+    MakeDirectory(userDir);
+    char subDir[128];
+    snprintf(subDir, sizeof(subDir), "%s/Gallery", userDir);
+    MakeDirectory(subDir);
+    snprintf(subDir, sizeof(subDir), "%s/User Tracks", userDir);
+    MakeDirectory(subDir);
 }

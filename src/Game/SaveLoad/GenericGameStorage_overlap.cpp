@@ -44,6 +44,7 @@
 #include <string.h>
 #ifdef PLATFORM_3DS
 #include "../Control/commands.h"
+#include "../Core/Game.h"
 #include "bottom_ui_3ds.h"
 #include "memory_3ds.h"
 #include "mission_retry_3ds.h"
@@ -144,6 +145,301 @@ static bool RewindMissionRetryStarter(const PortMissionRetryHeader &header) {
 
 bool CGenericGameStorage::IsSavingMissionRetry() {
   return s_SavingMissionRetry;
+}
+
+static_assert(sizeof(script_brain_struct) == 20,
+              "script_brain_struct save size must remain 20 bytes");
+static_assert(sizeof(connect_lods_objects) == 8,
+              "connect_lods_objects save size must remain 8 bytes");
+static_assert(sizeof(anim_group_attached_to_char) == 20,
+              "anim_group_attached_to_char save size must remain 20 bytes");
+
+// Fixed byte span in BLOCK_SCRIPTS between global variables and the five header fields.
+static const UInt32 kSavedScriptTablesBytes =
+    NUM_SCRIPT_BRAINS * (UInt32)sizeof(script_brain_struct) +
+    (UInt32)sizeof(CTheScripts::OnAMissionFlag) +
+    (UInt32)sizeof(CTheScripts::LastMissionPassedTime) +
+    NUM_BUILDING_SWAPS * ((UInt32)sizeof(UInt32) + (UInt32)sizeof(UInt32) +
+                          (UInt32)sizeof(Int32) + (UInt32)sizeof(Int32)) +
+    NUM_INVISIBILITY_SETTINGS *
+        ((UInt32)sizeof(UInt32) + (UInt32)sizeof(UInt32)) +
+    NUM_VEHICLE_MODELS_BLOCKED_BY_SCRIPT * (UInt32)sizeof(Int32) +
+    NUM_CONNECT_LODS_OBJECTS * (UInt32)sizeof(connect_lods_objects) +
+    NUM_ATTACHED_ANIM_GROUPS * (UInt32)sizeof(anim_group_attached_to_char) +
+    (UInt32)sizeof(CTheScripts::bUsingAMultiScriptFile) +
+    (UInt32)sizeof(CTheScripts::bPlayerHasMetDebbieHarry);
+
+static_assert(kSavedScriptTablesBytes == 2290,
+              "BLOCK_SCRIPTS fixed table span must remain 2290 bytes");
+
+static bool ReadExactSaveBytes(s_native file, UInt32 offset, void *pDst,
+                               int32 size) {
+  for (int attempt = 1; attempt <= SAVE_READ_ATTEMPTS; attempt++) {
+    if (attempt > 1) {
+      clearerr((FILE *)((u_native)file << 1));
+      usleep(SAVE_READ_RETRY_US);
+    }
+    if (CFileMgr::Seek(file, (int32)offset, SEEK_SET) != 0)
+      continue;
+    int32 got = CFileMgr::Read(file, (char *)pDst, size);
+    if (!CFileMgr::GetErrorReadWrite(file) && got == size)
+      return true;
+  }
+  return false;
+}
+
+struct ExpectedScriptHeader {
+  Int32 globalsBytes;
+  UInt32 mainSize;
+  UInt32 largestMissionSize;
+  Int16 numMissions;
+  Int16 numExclusiveMissions;
+  UInt32 largestMissionLocals;
+};
+
+// Walk main.scm header segments on disk without mutating CTheScripts globals.
+static bool ReadMainScriptHeaderFromDisk(ExpectedScriptHeader *pOut) {
+  if (!pOut)
+    return false;
+  const char *rootDir = CFileMgr::GetRootDirectory();
+  char mainScmPath[FILEMGR_DIR_NAME_SIZE + 32];
+  if (rootDir && rootDir[0]) {
+    const size_t rootLen = strlen(rootDir);
+    const bool hasSep =
+        rootDir[rootLen - 1] == '/' || rootDir[rootLen - 1] == '\\';
+    snprintf(mainScmPath, sizeof(mainScmPath),
+             hasSep ? "%sdata/script/main.scm" : "%s/data/script/main.scm",
+             rootDir);
+  } else {
+    snprintf(mainScmPath, sizeof(mainScmPath), "data/script/main.scm");
+  }
+
+  s_native file = 0;
+  for (int attempt = 1; attempt <= SAVE_READ_ATTEMPTS; attempt++) {
+    errno = 0;
+    file = CFileMgr::OpenFile(mainScmPath, "rb");
+    if (file != 0 || errno == ENOENT || attempt == SAVE_READ_ATTEMPTS)
+      break;
+    usleep(SAVE_READ_RETRY_US);
+  }
+  if (file == 0)
+    return false;
+
+  const int32 totalSize = CFileMgr::GetTotalSize(file);
+  if (totalSize < 7) {
+    CFileMgr::CloseFile(file);
+    return false;
+  }
+  const UInt32 fileBytes = (UInt32)totalSize;
+
+  UInt32 offset = 0;
+  Int32 expectedGlobals = 0;
+  UInt32 multiScriptOffset = 0;
+  UInt32 multiScriptEnd = 0;
+  for (Int32 segment = 0; segment < NUM_MAIN_SCRIPT_HEADER_SEGMENTS;
+       segment++) {
+    if (offset + 7u > fileBytes || offset + 7u > SIZE_MAIN_SCRIPT) {
+      CFileMgr::CloseFile(file);
+      return false;
+    }
+    uint8 jumpHeader[7];
+    if (!ReadExactSaveBytes(file, offset, jumpHeader,
+                            (int32)sizeof(jumpHeader))) {
+      CFileMgr::CloseFile(file);
+      return false;
+    }
+    if (jumpHeader[0] != 0x02u || jumpHeader[1] != 0x00u ||
+        jumpHeader[2] != 0x01u) {
+      CFileMgr::CloseFile(file);
+      return false;
+    }
+    Int32 jumpTo = 0;
+    memcpy(&jumpTo, &jumpHeader[3], sizeof(jumpTo));
+    if (jumpTo <= (Int32)offset || jumpTo >= SIZE_MAIN_SCRIPT ||
+        (UInt32)jumpTo > fileBytes) {
+      CFileMgr::CloseFile(file);
+      return false;
+    }
+    if (segment == 0) {
+      expectedGlobals = jumpTo;
+    } else if (segment == 2) {
+      multiScriptOffset = offset;
+      multiScriptEnd = (UInt32)jumpTo;
+    }
+    offset = (UInt32)jumpTo;
+  }
+
+  const UInt32 fieldsOffset = multiScriptOffset + 8u;
+  if (fieldsOffset + 16u > multiScriptEnd || fieldsOffset + 16u > fileBytes ||
+      fieldsOffset + 16u > SIZE_MAIN_SCRIPT) {
+    CFileMgr::CloseFile(file);
+    return false;
+  }
+  uint8 fields[16];
+  if (!ReadExactSaveBytes(file, fieldsOffset, fields, (int32)sizeof(fields))) {
+    CFileMgr::CloseFile(file);
+    return false;
+  }
+  CFileMgr::CloseFile(file);
+
+  pOut->globalsBytes = expectedGlobals;
+  memcpy(&pOut->mainSize, &fields[0], sizeof(pOut->mainSize));
+  memcpy(&pOut->largestMissionSize, &fields[4],
+         sizeof(pOut->largestMissionSize));
+  memcpy(&pOut->numMissions, &fields[8], sizeof(pOut->numMissions));
+  memcpy(&pOut->numExclusiveMissions, &fields[10],
+         sizeof(pOut->numExclusiveMissions));
+  memcpy(&pOut->largestMissionLocals, &fields[12],
+         sizeof(pOut->largestMissionLocals));
+  return pOut->mainSize > 0;
+}
+
+// Verify BLOCK_SCRIPTS header fields match the active script before clearing world state.
+static bool CheckSavedScriptMatchesLoaded(const char *fileName) {
+  ExpectedScriptHeader expected;
+  const bool fromDisk = (CTheScripts::MainScriptSize == 0);
+  if (!fromDisk) {
+    expected.globalsBytes = CTheScripts::GetExpectedGlobalVariablesSize();
+    expected.mainSize = CTheScripts::MainScriptSize;
+    expected.largestMissionSize = CTheScripts::LargestMissionScriptSize;
+    expected.numMissions = CTheScripts::NumberOfMissionScripts;
+    expected.numExclusiveMissions =
+        CTheScripts::NumberOfExclusiveMissionScripts;
+    expected.largestMissionLocals =
+        CTheScripts::LargestNumberOfMissionScriptLocalVariables;
+  } else if (!ReadMainScriptHeaderFromDisk(&expected)) {
+    return true;
+  }
+
+  s_native file = 0;
+  for (int attempt = 1; attempt <= SAVE_READ_ATTEMPTS; attempt++) {
+    errno = 0;
+    file = CFileMgr::OpenFile(fileName, "rb");
+    if (file != 0 || errno == ENOENT || attempt == SAVE_READ_ATTEMPTS)
+      break;
+    usleep(SAVE_READ_RETRY_US);
+  }
+  if (file == 0) {
+    PcSaveHelper.SetErrorCode(LOAD_NOT_SUCCESS_OPEN_ERR);
+    return false;
+  }
+
+  const int32 totalSize = CFileMgr::GetTotalSize(file);
+  const UInt32 scriptGlobalsOffset =
+      SAVE_BLOCK_TAG_LENGTH + (UInt32)sizeof(CSimpleVariablesSaveStructure) +
+      SAVE_BLOCK_TAG_LENGTH;
+  if (totalSize < 0) {
+    CFileMgr::CloseFile(file);
+    PcSaveHelper.SetErrorCode(LOAD_NOT_SUCCESS_READ_ERR);
+    return false;
+  }
+  if ((UInt32)totalSize < scriptGlobalsOffset + (UInt32)sizeof(Int32)) {
+    CFileMgr::CloseFile(file);
+    PcSaveHelper.SetErrorCode(LOAD_NOT_SUCCESS_FILE_CORRUPT);
+    return false;
+  }
+
+  char tag[SAVE_BLOCK_TAG_LENGTH];
+  if (!ReadExactSaveBytes(file, 0, tag, SAVE_BLOCK_TAG_LENGTH)) {
+    CFileMgr::CloseFile(file);
+    PcSaveHelper.SetErrorCode(LOAD_NOT_SUCCESS_READ_ERR);
+    return false;
+  }
+  if (memcmp(tag, "BLOCK", SAVE_BLOCK_TAG_LENGTH) != 0) {
+    CFileMgr::CloseFile(file);
+    PcSaveHelper.SetErrorCode(LOAD_NOT_SUCCESS_FILE_CORRUPT);
+    return false;
+  }
+
+  CSimpleVariablesSaveStructure simpleVars;
+  if (!ReadExactSaveBytes(file, SAVE_BLOCK_TAG_LENGTH, &simpleVars,
+                          (int32)sizeof(simpleVars))) {
+    CFileMgr::CloseFile(file);
+    PcSaveHelper.SetErrorCode(LOAD_NOT_SUCCESS_READ_ERR);
+    return false;
+  }
+
+  // Defer validation to CTheScripts::Load when switching mission packs.
+  if (fromDisk ? (simpleVars.m_MissionPackGame != 0)
+               : (simpleVars.m_MissionPackGame != CGame::bMissionPackGame)) {
+    CFileMgr::CloseFile(file);
+    return true;
+  }
+
+  const UInt32 scriptTagOffset =
+      SAVE_BLOCK_TAG_LENGTH + (UInt32)sizeof(CSimpleVariablesSaveStructure);
+  if (!ReadExactSaveBytes(file, scriptTagOffset, tag, SAVE_BLOCK_TAG_LENGTH)) {
+    CFileMgr::CloseFile(file);
+    PcSaveHelper.SetErrorCode(LOAD_NOT_SUCCESS_READ_ERR);
+    return false;
+  }
+  if (memcmp(tag, "BLOCK", SAVE_BLOCK_TAG_LENGTH) != 0) {
+    CFileMgr::CloseFile(file);
+    PcSaveHelper.SetErrorCode(LOAD_NOT_SUCCESS_FILE_CORRUPT);
+    return false;
+  }
+
+  Int32 savedGlobalsBytes = 0;
+  if (!ReadExactSaveBytes(file, scriptGlobalsOffset, &savedGlobalsBytes,
+                          (int32)sizeof(savedGlobalsBytes))) {
+    CFileMgr::CloseFile(file);
+    PcSaveHelper.SetErrorCode(LOAD_NOT_SUCCESS_READ_ERR);
+    return false;
+  }
+
+  if (savedGlobalsBytes < 0 || savedGlobalsBytes != expected.globalsBytes) {
+    CFileMgr::CloseFile(file);
+    PcSaveHelper.SetErrorCode(LOAD_NOT_SUCCESS_WRONG_DATA_SET);
+    return false;
+  }
+
+  const UInt32 savedGlobalsU32 = (UInt32)savedGlobalsBytes;
+  const UInt32 headerFieldBytes = 16u;
+  if (savedGlobalsU32 > (UInt32)totalSize ||
+      (UInt32)totalSize - savedGlobalsU32 <
+          scriptGlobalsOffset + (UInt32)sizeof(Int32) +
+              kSavedScriptTablesBytes + headerFieldBytes) {
+    CFileMgr::CloseFile(file);
+    PcSaveHelper.SetErrorCode(LOAD_NOT_SUCCESS_FILE_CORRUPT);
+    return false;
+  }
+
+  const UInt32 headerOffset = scriptGlobalsOffset + (UInt32)sizeof(Int32) +
+                              savedGlobalsU32 + kSavedScriptTablesBytes;
+  uint8 headerBytes[16];
+  if (!ReadExactSaveBytes(file, headerOffset, headerBytes,
+                          (int32)sizeof(headerBytes))) {
+    CFileMgr::CloseFile(file);
+    PcSaveHelper.SetErrorCode(LOAD_NOT_SUCCESS_READ_ERR);
+    return false;
+  }
+  CFileMgr::CloseFile(file);
+
+  UInt32 savedMainSize = 0;
+  UInt32 savedLargestMissionSize = 0;
+  Int16 savedNumMissions = 0;
+  Int16 savedNumExclusiveMissions = 0;
+  UInt32 savedLargestMissionLocals = 0;
+  memcpy(&savedMainSize, &headerBytes[0], sizeof(savedMainSize));
+  memcpy(&savedLargestMissionSize, &headerBytes[4],
+         sizeof(savedLargestMissionSize));
+  memcpy(&savedNumMissions, &headerBytes[8], sizeof(savedNumMissions));
+  memcpy(&savedNumExclusiveMissions, &headerBytes[10],
+         sizeof(savedNumExclusiveMissions));
+  memcpy(&savedLargestMissionLocals, &headerBytes[12],
+         sizeof(savedLargestMissionLocals));
+
+  if (savedGlobalsBytes != expected.globalsBytes ||
+      savedMainSize != expected.mainSize ||
+      savedLargestMissionSize != expected.largestMissionSize ||
+      savedNumMissions != expected.numMissions ||
+      savedNumExclusiveMissions != expected.numExclusiveMissions ||
+      savedLargestMissionLocals != expected.largestMissionLocals) {
+    PcSaveHelper.SetErrorCode(LOAD_NOT_SUCCESS_WRONG_DATA_SET);
+    return false;
+  }
+
+  return true;
 }
 #endif
 
@@ -798,6 +1094,15 @@ bool CGenericGameStorage::GenericLoad(bool &bWrongVersion) {
 
     if (ms_bFailed) {
       ReportError((eBlocks)block, SLERROR_LOAD);
+#ifdef PLATFORM_3DS
+      if (PcSaveHelper.GetErrorCode() == LOAD_NOT_SUCCESS_WRONG_DATA_SET) {
+        bWrongVersion = true;
+        if (block > BLOCK_SIMPLE_VARIABLES) {
+          CCheat::ResetCheats();
+          simpleVarsCurrent.Extract(versionNum);
+        }
+      }
+#endif
       CloseFile();
       ms_bLoading = false;
 #ifdef PLATFORM_3DS
@@ -1323,6 +1628,10 @@ bool CGenericGameStorage::CheckSlotDataValid(int SlotNumber) {
   PcSaveHelper.GenerateGameFilename(SlotNumber, fileName);
 
   if (CheckDataNotCorrupt(SlotNumber, fileName)) {
+#ifdef PLATFORM_3DS
+    if (!CheckSavedScriptMatchesLoaded(fileName))
+      return false;
+#endif
     CStreaming::DeleteAllRwObjects();
     return true;
   }

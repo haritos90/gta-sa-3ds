@@ -1039,8 +1039,14 @@ bool CPickup::PickUpShouldBeInvisible() {
       return true;
   }
 
+#ifdef PLATFORM_3DS
+  // Hide two-player co-op pickups since the console has no second controller.
+  if (Type == PICKUP_2P)
+    return true;
+#else
   if (Type == PICKUP_2P && FindPlayerPed(1))
     return true;
+#endif
 
   if (MI == MI_PICKUP_2P_KILLFRENZY && CLocalisation::GermanGame()) {
     if ((GetCoors() - CVector(1479.0f, -1658.0f, 0.0f)).Magnitude2D() < 10.0f)

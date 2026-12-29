@@ -25,6 +25,18 @@
 #include "PC/SoundBankSlots.h"
 #include "PC/SoundBanks.h"
 #include "PC/Sounds.h"
+#ifdef PLATFORM_3DS
+#include "AEPS2Adpcm.h"
+
+static inline Int16 ResolveScannerBank(Int16 pcBank) {
+  if (AEPS2AudioActive())
+    return (Int16)(AEPS2ScannerBankBase() +
+                   (pcBank - SND_BANK_SCRIPT_SCANNER_AREAS));
+  return pcBank;
+}
+#else
+static inline Int16 ResolveScannerBank(Int16 pcBank) { return pcBank; }
+#endif
 
 // The numbers left bare in this file (#4452) are Android's literals too: a
 // zone's quarters (0.25f) that pick the direction said with its name, the
@@ -700,7 +712,7 @@ void CAEPoliceScannerAudioEntity::AddAudioEvent(tAudioEvent AudioEvent,
     return;
 
   CrimeSlots[AE_PS_INSTRUCTION_SLOT].BankID =
-      SND_BANK_SCRIPT_SCANNER_INSTRUCTIONS;
+      ResolveScannerBank(SND_BANK_SCRIPT_SCANNER_INSTRUCTIONS);
   // A fix of PC's own read past the array (#4427, GTA_FIXES: the wiki's Fixes
   // page). CAEAudioUtility's GetRandomNumberInRange includes its maximum, so
   // PC's 0 to 3 picks index 3 one report in four: on PC that's the array's two
@@ -709,7 +721,8 @@ void CAEPoliceScannerAudioEntity::AddAudioEvent(tAudioEvent AudioEvent,
   CrimeSlots[AE_PS_INSTRUCTION_SLOT].SoundID =
       gnCrimeInstructions[CAEAudioUtility::GetRandomNumberInRange(
           0, AE_PS_NUM_CRIME_INSTRUCTIONS - 1)];
-  CrimeSlots[AE_PS_NUMBER_SLOT].BankID = SND_BANK_SCRIPT_SCANNER_NUMBERS;
+  CrimeSlots[AE_PS_NUMBER_SLOT].BankID =
+      ResolveScannerBank(SND_BANK_SCRIPT_SCANNER_NUMBERS);
   CrimeSlots[AE_PS_NUMBER_SLOT].SoundID = gnCrimeNumberLookup[CrimeType];
 
   pZone = CTheZones::FindSmallestZoneForPosition(&vPosition, true);
@@ -729,13 +742,13 @@ void CAEPoliceScannerAudioEntity::AddAudioEvent(tAudioEvent AudioEvent,
 
         if (vPosition.y > fCentreY + fNorthSouthSegmentSize) {
           CrimeSlots[AE_PS_DIRECTION_SLOT1].BankID =
-              SND_BANK_SCRIPT_SCANNER_DIRECTIONS;
+              ResolveScannerBank(SND_BANK_SCRIPT_SCANNER_DIRECTIONS);
           CrimeSlots[AE_PS_DIRECTION_SLOT1].SoundID =
               SND_SCRIPT_SCANNER_DIRECTIONS_NORTH;
           bNorthOrSouthUsed = true;
         } else if (vPosition.y < fCentreY - fNorthSouthSegmentSize) {
           CrimeSlots[AE_PS_DIRECTION_SLOT1].BankID =
-              SND_BANK_SCRIPT_SCANNER_DIRECTIONS;
+              ResolveScannerBank(SND_BANK_SCRIPT_SCANNER_DIRECTIONS);
           CrimeSlots[AE_PS_DIRECTION_SLOT1].SoundID =
               SND_SCRIPT_SCANNER_DIRECTIONS_SOUTH;
           bNorthOrSouthUsed = true;
@@ -743,23 +756,24 @@ void CAEPoliceScannerAudioEntity::AddAudioEvent(tAudioEvent AudioEvent,
 
         if (vPosition.x > fCentreX + fEastWestSegmentSize) {
           CrimeSlots[AE_PS_DIRECTION_SLOT2].BankID =
-              SND_BANK_SCRIPT_SCANNER_DIRECTIONS;
+              ResolveScannerBank(SND_BANK_SCRIPT_SCANNER_DIRECTIONS);
           CrimeSlots[AE_PS_DIRECTION_SLOT2].SoundID =
               SND_SCRIPT_SCANNER_DIRECTIONS_EAST;
         } else if (vPosition.x < fCentreX - fEastWestSegmentSize) {
           CrimeSlots[AE_PS_DIRECTION_SLOT2].BankID =
-              SND_BANK_SCRIPT_SCANNER_DIRECTIONS;
+              ResolveScannerBank(SND_BANK_SCRIPT_SCANNER_DIRECTIONS);
           CrimeSlots[AE_PS_DIRECTION_SLOT2].SoundID =
               SND_SCRIPT_SCANNER_DIRECTIONS_WEST;
         } else if (!bNorthOrSouthUsed) {
           CrimeSlots[AE_PS_DIRECTION_SLOT2].BankID =
-              SND_BANK_SCRIPT_SCANNER_DIRECTIONS;
+              ResolveScannerBank(SND_BANK_SCRIPT_SCANNER_DIRECTIONS);
           CrimeSlots[AE_PS_DIRECTION_SLOT2].SoundID =
               SND_SCRIPT_SCANNER_DIRECTIONS_CENTRAL;
         }
       }
 
-      CrimeSlots[AE_PS_AREA_SLOT].BankID = SND_BANK_SCRIPT_SCANNER_AREAS;
+      CrimeSlots[AE_PS_AREA_SLOT].BankID =
+          ResolveScannerBank(SND_BANK_SCRIPT_SCANNER_AREAS);
       CrimeSlots[AE_PS_AREA_SLOT].SoundID = gnCrimeAreaSoundLookup[i];
 
       // PC takes the member's address with no test of the pointer: with no
@@ -785,11 +799,11 @@ void CAEPoliceScannerAudioEntity::AddAudioEvent(tAudioEvent AudioEvent,
             if (PlayerVehicleType >= 0 && PlayerVehicleType < AE_VAT_END &&
                 gnPlayerVehicleTypeLookup[PlayerVehicleType] >= 0) {
               LastSeenSlots[AE_PS_LAST_SEEN_SLOT].BankID =
-                  SND_BANK_SCRIPT_SCANNER_INSTRUCTIONS;
+                  ResolveScannerBank(SND_BANK_SCRIPT_SCANNER_INSTRUCTIONS);
               LastSeenSlots[AE_PS_LAST_SEEN_SLOT].SoundID =
                   SND_SCRIPT_SCANNER_INSTRUCTIONS_SUSPECT_LAST_SEEN;
               LastSeenSlots[AE_PS_IN_A_SLOT].BankID =
-                  SND_BANK_SCRIPT_SCANNER_INSTRUCTIONS;
+                  ResolveScannerBank(SND_BANK_SCRIPT_SCANNER_INSTRUCTIONS);
 
               if (PlayerVehicleType == AE_VAT_MOPED ||
                   PlayerVehicleType == AE_VAT_BIKE ||
@@ -806,7 +820,7 @@ void CAEPoliceScannerAudioEntity::AddAudioEvent(tAudioEvent AudioEvent,
               if (gbColouredVehicleTypeLookup[PlayerVehicleType]) {
                 if (pPlayerVehicle->GetRemapIndex() != -1) {
                   LastSeenSlots[AE_PS_COLOUR_SLOT].BankID =
-                      SND_BANK_SCRIPT_SCANNER_COLOURS;
+                      ResolveScannerBank(SND_BANK_SCRIPT_SCANNER_COLOURS);
                   LastSeenSlots[AE_PS_COLOUR_SLOT].SoundID =
                       SND_SCRIPT_SCANNER_COLOURS_CUSTOM;
                 } else if (pPlayerVehicle->m_colour1 > 0 &&
@@ -814,34 +828,34 @@ void CAEPoliceScannerAudioEntity::AddAudioEvent(tAudioEvent AudioEvent,
                            gnPlayerVehicleColourLookup[pPlayerVehicle
                                                            ->m_colour1] >= 0) {
                   LastSeenSlots[AE_PS_COLOUR_SLOT].BankID =
-                      SND_BANK_SCRIPT_SCANNER_COLOURS;
+                      ResolveScannerBank(SND_BANK_SCRIPT_SCANNER_COLOURS);
                   LastSeenSlots[AE_PS_COLOUR_SLOT].SoundID =
                       gnPlayerVehicleColourLookup[pPlayerVehicle->m_colour1];
                 }
               }
 
               LastSeenSlots[AE_PS_VEHICLE_SLOT].BankID =
-                  SND_BANK_SCRIPT_SCANNER_VEHICLES;
+                  ResolveScannerBank(SND_BANK_SCRIPT_SCANNER_VEHICLES);
               LastSeenSlots[AE_PS_VEHICLE_SLOT].SoundID =
                   gnPlayerVehicleTypeLookup[PlayerVehicleType];
             }
           }
         } else if (pPlayerPed->GetPedIntelligence()->GetTaskSwim()) {
           LastSeenSlots[AE_PS_LAST_SEEN_SLOT].BankID =
-              SND_BANK_SCRIPT_SCANNER_INSTRUCTIONS;
+              ResolveScannerBank(SND_BANK_SCRIPT_SCANNER_INSTRUCTIONS);
           LastSeenSlots[AE_PS_LAST_SEEN_SLOT].SoundID =
               SND_SCRIPT_SCANNER_INSTRUCTIONS_SUSPECT_LAST_SEEN;
           LastSeenSlots[AE_PS_VEHICLE_SLOT].BankID =
-              SND_BANK_SCRIPT_SCANNER_INSTRUCTIONS;
+              ResolveScannerBank(SND_BANK_SCRIPT_SCANNER_INSTRUCTIONS);
           LastSeenSlots[AE_PS_VEHICLE_SLOT].SoundID =
               SND_SCRIPT_SCANNER_INSTRUCTIONS_IN_WATER;
         } else if (!pPlayerPed->GetPedIntelligence()->GetTaskJetPack()) {
           LastSeenSlots[AE_PS_LAST_SEEN_SLOT].BankID =
-              SND_BANK_SCRIPT_SCANNER_INSTRUCTIONS;
+              ResolveScannerBank(SND_BANK_SCRIPT_SCANNER_INSTRUCTIONS);
           LastSeenSlots[AE_PS_LAST_SEEN_SLOT].SoundID =
               SND_SCRIPT_SCANNER_INSTRUCTIONS_SUSPECT_LAST_SEEN;
           LastSeenSlots[AE_PS_VEHICLE_SLOT].BankID =
-              SND_BANK_SCRIPT_SCANNER_INSTRUCTIONS;
+              ResolveScannerBank(SND_BANK_SCRIPT_SCANNER_INSTRUCTIONS);
           LastSeenSlots[AE_PS_VEHICLE_SLOT].SoundID =
               SND_SCRIPT_SCANNER_INSTRUCTIONS_ON_FOOT;
         }

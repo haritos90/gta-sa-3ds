@@ -43,7 +43,6 @@ namespace {
 
 const char RELEASES_LATEST_URL[] = "https://api.github.com/repos/haritos90/gta-sa-3ds/releases/latest";
 const char RELEASES_LIST_URL[] = "https://api.github.com/repos/haritos90/gta-sa-3ds/releases?per_page=10";
-const char EXTRA_CA_PATH[] = GTASA_3DS_USER_PATH "/cacert.pem";
 const char STAGED_CIA_DIR[] = "sdmc:/cias";
 const size_t UPDATER_STACK_SIZE = 96 * 1024;
 const size_t DOWNLOAD_FILE_BUFFER_BYTES = 64 * 1024;
@@ -412,8 +411,10 @@ bool FetchHttps(const char *startUrl, const char *accept, PortUpdateChunkSink si
         ctx.sinkUser = sinkUser;
         ctx.fileSink = fileSink;
 
+        char extraCaPath[128];
+        snprintf(extraCaPath, sizeof(extraCaPath), "%s/cacert.pem", PortGameUserDirectory());
         int rc = PortUpdateNetHttpsRequest(parsed.host, parsed.port, parsed.path, userAgent, accept,
-                                           EXTRA_CA_PATH, OnHttpHeader, OnHttpBody, CheckCancelled, &ctx,
+                                           extraCaPath, OnHttpHeader, OnHttpBody, CheckCancelled, &ctx,
                                            errorOut, errorSize);
         if (rc != 0)
             return false;
@@ -1491,7 +1492,21 @@ extern "C" void PortUpdateRequestRestart()
 {
     FlushPendingBannerPreset();
     restartPending = true;
-    PortUpdateWriteRestartSkipMarker(PortGameUserDirectory());
+    const char *markerUserDir = PortGameUserDirectory();
+    // Preserve an explicit edition switch or pin the current edition across self-restart.
+    if (PortDataBothAvailable()) {
+        PortDataLauncherConfig cfg;
+        if (!PortDataLoadLauncherConfig(&cfg) || cfg.oneShot == PORT_DATA_CHOICE_NONE) {
+            PortDataWriteOneShotChoice(PortDataIsPs2() ? PORT_DATA_CHOICE_PS2 : PORT_DATA_CHOICE_PC);
+        } else {
+            const PortDataRootChoice current = PortDataIsPs2() ? PORT_DATA_CHOICE_PS2 : PORT_DATA_CHOICE_PC;
+            if (cfg.oneShot != current) {
+                markerUserDir =
+                    (cfg.oneShot == PORT_DATA_CHOICE_PS2) ? GTASA_3DS_PS2_USER_PATH : GTASA_3DS_USER_PATH;
+            }
+        }
+    }
+    PortUpdateWriteRestartSkipMarker(markerUserDir);
 }
 
 extern "C" void PortUpdateMarkRestartSkip()

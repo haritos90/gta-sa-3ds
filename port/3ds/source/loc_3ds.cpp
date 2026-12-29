@@ -67,13 +67,102 @@ PortLocLanguage g_gameLanguage = PORT_LOC_EN;
 PortLocLanguage g_activeLanguage = PORT_LOC_EN;
 uint32_t g_revision = 1;
 
-#if defined(PLATFORM_3DS) && !defined(GTASA_3DS_HOST_TEST)
-std::string g_overrideDir = GTASA_3DS_ROOT_PATH "/lang";
-#else
+bool g_overrideDirCustom = false;
 std::string g_overrideDir;
-#endif
 // Retain loaded overrides per language so active pointers stay valid across switches.
 LanguageOverrides g_overridesByLang[PORT_LOC_LANGUAGE_COUNT];
+
+// Stable per-(key, language) buffers for strings rewritten to the active runtime data root.
+const int MAX_ROOT_REWRITE_SLOTS = 80;
+struct RootRewriteSlot {
+    int entryIndex;
+    int langIdx;
+    char text[320];
+};
+RootRewriteSlot g_rootRewrites[MAX_ROOT_REWRITE_SLOTS];
+int g_rootRewriteCount = 0;
+char g_rootRewriteFor[48];
+
+void SyncDefaultOverrideDirLocked()
+{
+#if defined(PLATFORM_3DS) && !defined(GTASA_3DS_HOST_TEST)
+    if (!g_overrideDirCustom)
+        g_overrideDir = std::string(PortDataRootPath()) + "/lang";
+#endif
+}
+
+bool IsRootNameContinuation(char c)
+{
+    return c == '-' || c == '_' || (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z');
+}
+
+const char *RewriteRootPathLocked(int entryIndex, int langIdx, const char *raw)
+{
+    if (!raw || !raw[0])
+        return raw;
+    const char *activeRoot = PortDataRoot();
+    if (!activeRoot || strcmp(activeRoot, GTASA_3DS_ROOT) == 0)
+        return raw;
+    const size_t needleLen = strlen(GTASA_3DS_ROOT);
+    bool hasMatch = false;
+    for (const char *scan = raw; (scan = strstr(scan, GTASA_3DS_ROOT)) != NULL; scan += needleLen) {
+        if (!IsRootNameContinuation(scan[needleLen])) {
+            hasMatch = true;
+            break;
+        }
+    }
+    if (!hasMatch)
+        return raw;
+
+    if (strcmp(g_rootRewriteFor, activeRoot) != 0) {
+        g_rootRewriteCount = 0;
+        snprintf(g_rootRewriteFor, sizeof(g_rootRewriteFor), "%s", activeRoot);
+    }
+    for (int i = 0; i < g_rootRewriteCount; i++) {
+        if (g_rootRewrites[i].entryIndex == entryIndex && g_rootRewrites[i].langIdx == langIdx)
+            return g_rootRewrites[i].text;
+    }
+    if (g_rootRewriteCount >= MAX_ROOT_REWRITE_SLOTS)
+        return raw;
+
+    RootRewriteSlot &slot = g_rootRewrites[g_rootRewriteCount++];
+    slot.entryIndex = entryIndex;
+    slot.langIdx = langIdx;
+
+    const size_t replLen = strlen(activeRoot);
+    size_t outPos = 0;
+    const char *src = raw;
+    while (*src && outPos + 1 < sizeof(slot.text)) {
+        const char *next = strstr(src, GTASA_3DS_ROOT);
+        if (!next) {
+            size_t tail = strlen(src);
+            if (tail > sizeof(slot.text) - 1 - outPos)
+                tail = sizeof(slot.text) - 1 - outPos;
+            memcpy(slot.text + outPos, src, tail);
+            outPos += tail;
+            break;
+        }
+        size_t chunk = (size_t)(next - src);
+        if (chunk > sizeof(slot.text) - 1 - outPos)
+            chunk = sizeof(slot.text) - 1 - outPos;
+        if (chunk > 0) {
+            memcpy(slot.text + outPos, src, chunk);
+            outPos += chunk;
+        }
+        const bool boundaryOk = !IsRootNameContinuation(next[needleLen]);
+        const char *insert = boundaryOk ? activeRoot : next;
+        size_t copyLen = boundaryOk ? replLen : needleLen;
+        if (copyLen > sizeof(slot.text) - 1 - outPos)
+            copyLen = sizeof(slot.text) - 1 - outPos;
+        if (copyLen > 0) {
+            memcpy(slot.text + outPos, insert, copyLen);
+            outPos += copyLen;
+        }
+        src = next + needleLen;
+    }
+    slot.text[outPos] = '\0';
+    return slot.text;
+}
 
 #ifdef GTASA_3DS_HOST_TEST
 int g_testMaskedLang = -1;
@@ -303,6 +392,7 @@ void EnsureOverridesLoadedLocked(int langIdx)
     if (slot.loaded)
         return;
     slot.loaded = true;
+    SyncDefaultOverrideDirLocked();
     if (g_overrideDir.empty())
         return;
     std::string path = g_overrideDir;
@@ -366,14 +456,14 @@ const char *GetForLanguageLocked(PortLocLanguage lang, const char *key)
             activeVal = NULL;
 #endif
         if (activeVal && activeVal[0])
-            return activeVal;
+            return RewriteRootPathLocked(entryIndex, langIdx, activeVal);
         const char *enVal = kLocTable[entryIndex].text[PORT_LOC_EN];
 #ifdef GTASA_3DS_HOST_TEST
         if (PORT_LOC_EN == g_testMaskedLang && !g_testMaskedKey.empty() && strcmp(g_testMaskedKey.c_str(), key) == 0)
             enVal = NULL;
 #endif
         if (enVal && enVal[0])
-            return enVal;
+            return RewriteRootPathLocked(entryIndex, (int)PORT_LOC_EN, enVal);
     }
     return key;
 }
@@ -496,6 +586,7 @@ uint32_t PortLocRevision()
 void PortLocSetOverrideDir(const char *dir)
 {
     LocLockGuard guard;
+    g_overrideDirCustom = true;
     g_overrideDir = (dir && dir[0]) ? std::string(dir) : std::string();
     RefreshActiveLanguageLocked(true);
 }
@@ -503,7 +594,21 @@ void PortLocSetOverrideDir(const char *dir)
 const char *PortLocGetOverrideDir()
 {
     LocLockGuard guard;
+    SyncDefaultOverrideDirLocked();
     return g_overrideDir.c_str();
+}
+
+void PortLocRefreshDataRoot()
+{
+    LocLockGuard guard;
+    g_rootRewriteCount = 0;
+    g_rootRewriteFor[0] = '\0';
+    if (!g_overrideDirCustom) {
+        SyncDefaultOverrideDirLocked();
+        RefreshActiveLanguageLocked(true);
+    } else {
+        g_revision++;
+    }
 }
 
 void PortLocClearOverrides()
@@ -564,8 +669,9 @@ const char *PortLocBuiltIn(PortLocLanguage lang, int index)
 {
     if (index < 0 || index >= LOC_KEY_COUNT || lang < 0 || lang >= PORT_LOC_LANGUAGE_COUNT)
         return "";
+    LocLockGuard guard;
     const char *val = kLocTable[index].text[lang];
-    return val ? val : "";
+    return val ? RewriteRootPathLocked(index, (int)lang, val) : "";
 }
 
 const char *PortLocBuiltInByKey(PortLocLanguage lang, const char *key)
@@ -577,7 +683,7 @@ const char *PortLocBuiltInByKey(PortLocLanguage lang, const char *key)
     if (idx < 0)
         return "";
     const char *val = kLocTable[idx].text[lang];
-    return val ? val : "";
+    return val ? RewriteRootPathLocked(idx, (int)lang, val) : "";
 }
 
 #ifdef GTASA_3DS_HOST_TEST

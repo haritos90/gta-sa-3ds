@@ -13,6 +13,10 @@
 #define GTASA_3DS_COLCACHE_DIR GTASA_3DS_ROOT_PATH "/cache"
 #define GTASA_3DS_COLCACHE_PATH GTASA_3DS_ROOT_PATH "/cache/collision.cache"
 
+// Runtime collision cache directory and file paths for the active data root.
+const char *PortColCacheDir();
+const char *PortColCachePath();
+
 #define GTASA_3DS_COLCACHE_MAJOR 1
 #define GTASA_3DS_COLCACHE_MINOR 0
 #define GTASA_3DS_COLCACHE_PATCH 0

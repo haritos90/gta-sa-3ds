@@ -3,6 +3,7 @@
 #include "AEStaticChannel.h"
 #include <string.h>
 #ifdef PLATFORM_3DS
+#include "AEPS2Adpcm.h"
 #include "audio_hooks_3ds.h"
 #include "memory_3ds.h"
 
@@ -171,9 +172,34 @@ Bool8 CAEStaticChannel::SetAudioData(void *buffer, UInt32 numBytes,
   DWORD dwAudioBytes;
   UInt32 offset = 0, minSize;
 
-  numBytes &= ~1u;
-  if (!numBytes || !SampleRate)
-    return false;
+#ifdef PLATFORM_3DS
+  const bool useAdpcm = AEPS2AudioUsesAdpcmSfx();
+  const uint8_t *adpcmSrc = (const uint8_t *)buffer;
+  UInt32 adpcmSrcBytes = numBytes;
+  UInt32 adpcmLoopOffset = 0u;
+  int effectiveLoop = loopStartOffset;
+  if (useAdpcm) {
+    if (!buffer || !SampleRate)
+      return false;
+    // Skip Sony SPU silent lead-in blocks so full loops avoid pre-loop copies.
+    if (effectiveLoop == 16 && adpcmSrcBytes >= 32u) {
+      static const uint8_t kZeroBlock[16] = {};
+      if (memcmp(adpcmSrc, kZeroBlock, sizeof(kZeroBlock)) == 0) {
+        adpcmSrc += 16u;
+        adpcmSrcBytes -= 16u;
+        effectiveLoop = 0;
+      }
+    }
+    numBytes = (UInt32)AEPS2AdpcmToPcmBytes(adpcmSrcBytes);
+    if (!numBytes)
+      return false;
+  } else
+#endif
+  {
+    numBytes &= ~1u;
+    if (!numBytes || !SampleRate)
+      return false;
+  }
 
   if (m_pDirectSoundBuffer)
     DecrementSoundChannelsUsed();
@@ -211,6 +237,20 @@ Bool8 CAEStaticChannel::SetAudioData(void *buffer, UInt32 numBytes,
   m_soundID = SoundID;
   m_bankSlotID = BankSlotID;
 
+#ifdef PLATFORM_3DS
+  if (useAdpcm) {
+    if (effectiveLoop >= 0) {
+      adpcmLoopOffset = (UInt32)effectiveLoop & ~15u;
+      const UInt64 loopStartBytes =
+          (UInt64)AEPS2AdpcmToPcmBytes(adpcmLoopOffset);
+      if (loopStartBytes < numBytes) {
+        m_bLooping = true;
+        m_dwLoopStart = (UInt32)loopStartBytes;
+        m_dwLoopEnd = numBytes;
+      }
+    }
+  } else
+#endif
   if (loopStartOffset >= 0) {
     const UInt64 loopStartBytes = (UInt64)(UInt32)loopStartOffset * 2u;
     if (loopStartBytes < numBytes) {
@@ -324,7 +364,15 @@ Bool8 CAEStaticChannel::SetAudioData(void *buffer, UInt32 numBytes,
 
     if (!m_dwLoopStart) {
       const DWORD copyBytes = numBytes < dwAudioBytes ? numBytes : dwAudioBytes;
-      memcpy(pAudioPtr, m_pAudioData, copyBytes);
+#ifdef PLATFORM_3DS
+      if (useAdpcm) {
+        AEPS2DecodeAdpcmMono(adpcmSrc, adpcmSrcBytes, (int16_t *)pAudioPtr,
+                             (size_t)(copyBytes / 2u));
+      } else
+#endif
+      {
+        memcpy(pAudioPtr, m_pAudioData, copyBytes);
+      }
       if (copyBytes < dwAudioBytes)
         memset((void *)((u_native)pAudioPtr + copyBytes), 0,
                dwAudioBytes - copyBytes);
@@ -332,21 +380,42 @@ Bool8 CAEStaticChannel::SetAudioData(void *buffer, UInt32 numBytes,
     } else {
       offset = m_dwTotalBufferBytes - m_dwLoopStart;
 
-      memcpy((void *)((u_native)pAudioPtr + offset), m_pAudioData,
-             m_dwLoopStart);
-
       m_preLoopSlots = m_dwLoopStart / m_dwLoopLength + 1;
       m_plOffset = m_dwTotalBufferBytes - m_preLoopSlots * m_dwLoopLength;
 #ifdef PLATFORM_3DS
       // Zero the pre-loop gap before the head that Service populates later.
       memset((void *)((u_native)pAudioPtr + m_plOffset), 0,
              offset - m_plOffset);
-#endif
 
-      for (UInt32 c = 0; c < m_dwLoopSlots - m_preLoopSlots; c++)
-        memcpy((void *)((u_native)pAudioPtr + c * m_dwLoopLength),
-               (void *)((u_native)m_pAudioData + m_dwLoopStart),
-               m_dwLoopLength);
+      if (useAdpcm) {
+        int32_t s1 = 0;
+        int32_t s2 = 0;
+        AEPS2DecodeAdpcmMono(adpcmSrc, adpcmLoopOffset,
+                             (int16_t *)((u_native)pAudioPtr + offset),
+                             (size_t)(m_dwLoopStart / 2u), &s1, &s2);
+        const UInt32 loopAdpcmBytes = adpcmSrcBytes > adpcmLoopOffset
+                                          ? adpcmSrcBytes - adpcmLoopOffset
+                                          : 0u;
+        const UInt32 loopSlotsReady = m_dwLoopSlots - m_preLoopSlots;
+        if (loopSlotsReady > 0u) {
+          AEPS2DecodeAdpcmMono(adpcmSrc + adpcmLoopOffset, loopAdpcmBytes,
+                               (int16_t *)pAudioPtr,
+                               (size_t)(m_dwLoopLength / 2u), &s1, &s2);
+          for (UInt32 c = 1; c < loopSlotsReady; c++)
+            memcpy((void *)((u_native)pAudioPtr + c * m_dwLoopLength),
+                   pAudioPtr, m_dwLoopLength);
+        }
+      } else
+#endif
+      {
+        memcpy((void *)((u_native)pAudioPtr + offset), m_pAudioData,
+               m_dwLoopStart);
+
+        for (UInt32 c = 0; c < m_dwLoopSlots - m_preLoopSlots; c++)
+          memcpy((void *)((u_native)pAudioPtr + c * m_dwLoopLength),
+                 (void *)((u_native)m_pAudioData + m_dwLoopStart),
+                 m_dwLoopLength);
+      }
 
       m_dwPreLoopTime = ConvertFromBytesToMS(m_dwLoopStart);
       m_bNeedData = true;
@@ -468,6 +537,25 @@ void CAEStaticChannel::Service() {
     if (m_bNeedData) {
       if (CTimer::GetTimeInMilliseconds() - m_dwPlayStartTime >
           m_dwPreLoopTime) {
+#ifdef PLATFORM_3DS
+        if (AEPS2AudioUsesAdpcmSfx()) {
+          // Replicate the decoded loop body from slot zero into the tail.
+          if (m_pDirectSoundBuffer->Lock(0, 0, &pAudioPtr, &dwAudioBytes,
+                                         nullptr, nullptr,
+                                         DSBLOCK_ENTIREBUFFER) >= 0) {
+            const DWORD needed = m_plOffset + m_preLoopSlots * m_dwLoopLength;
+            if (m_plOffset >= m_dwLoopLength && dwAudioBytes >= needed) {
+              for (UInt32 c = 0; c < m_preLoopSlots; c++)
+                memcpy((void *)((u_native)pAudioPtr + m_plOffset +
+                                c * m_dwLoopLength),
+                       pAudioPtr, m_dwLoopLength);
+            }
+            m_pDirectSoundBuffer->Unlock(
+                (void *)((u_native)pAudioPtr + m_plOffset),
+                m_preLoopSlots * m_dwLoopLength, nullptr, 0);
+          }
+        } else
+#endif
         if (m_pDirectSoundBuffer->Lock(m_plOffset,
                                        m_preLoopSlots * m_dwLoopLength,
                                        &pAudioPtr, &dwAudioBytes, nullptr,

@@ -495,6 +495,9 @@ const UserSettingsKey UserSettingsKeys[] = {
     {"Controls", "FootCamera",
      "On foot: 0 swings back behind the player (the default), 1 stays where it "
      "is turned"},
+    {"Controls", "SwapCStickDpad",
+     "1 swaps the physical C-Stick and D-Pad in gameplay (Old 3DS bottom "
+     "screen uses a compact touch D-Pad), 0 off (the default)"},
     {"Controls", "GyroAim",
      "0 off (New 3DS default), 1 on foot and in turret vehicles, 2 on foot only (Old 3DS default)"},
     {"Controls", "GyroSensitivityPercent",
@@ -1617,6 +1620,8 @@ const NamedKey NamedKeys[] = {
      2, "0"},
     {"FootCamera", "Controls", "FootCamera", false, NamedKey::NUMBER, 0, 1,
      "0"},
+    {"SwapCStickDpad", "Controls", "SwapCStickDpad", false, NamedKey::BOOL, 0,
+     1, "0"},
     {"GyroAim", "Controls", "GyroAim", false, NamedKey::NUMBER, 0, 2, nullptr},
     {"GyroSensitivityPercent", "Controls", "GyroSensitivityPercent", false,
      NamedKey::CLAMPED, 10, 300, "50"},

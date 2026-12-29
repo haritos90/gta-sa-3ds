@@ -43,6 +43,9 @@
 #include "AEUserRadioTrackManager.h"
 
 #include "PC/ModelToVoice.h"
+#ifdef PLATFORM_3DS
+#include "AEPS2Adpcm.h"
+#endif
 
 #define AUDIO_EVENT_VOLUMES_SIZE 45401
 
@@ -449,6 +452,17 @@ Bool8 CAudioEngine::Initialise() {
 
   CLoadingScreen::Pause();
 
+#ifdef PLATFORM_3DS
+  AEPS2AudioLoad("AUDIO\\CONFIG\\PS2AUDIO.DAT");
+  struct PS2AudioInitRollback {
+    bool committed;
+    ~PS2AudioInitRollback() {
+      if (!committed)
+        AEPS2AudioShutdown();
+    }
+  } ps2Rollback = {false};
+#endif
+
   if (!AEAudioHardware.Initialise())
     return false;
 
@@ -507,5 +521,8 @@ Bool8 CAudioEngine::Initialise() {
 
   CLoadingScreen::Continue();
 
+#ifdef PLATFORM_3DS
+  ps2Rollback.committed = true;
+#endif
   return true;
 }

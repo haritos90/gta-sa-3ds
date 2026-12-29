@@ -48,6 +48,7 @@ enum PortBottomUiView {
     PORT_BOTTOM_VIEW_EXPANDED_MAP,
     PORT_BOTTOM_VIEW_TOUCH_STICKS,
     PORT_BOTTOM_VIEW_OLD_3DS,
+    PORT_BOTTOM_VIEW_OLD_3DS_DPAD,
     PORT_BOTTOM_VIEW_POOL
 };
 
@@ -96,6 +97,9 @@ enum PortBottomMenuItemId {
     PORT_MENU_ITEM_OPT_BANNER,
     PORT_MENU_ITEM_BANNER_PRESET,
     PORT_MENU_ITEM_BANNER_APPLY,
+    PORT_MENU_ITEM_OPT_EDITION,
+    PORT_MENU_ITEM_EDITION_REMEMBER,
+    PORT_MENU_ITEM_EDITION_SWITCH,
     PORT_MENU_ITEM_DISPLAY_TOP_BRIGHTNESS,
     PORT_MENU_ITEM_DISPLAY_BOTTOM_BRIGHTNESS,
     PORT_MENU_ITEM_DISPLAY_LEGEND,
@@ -150,6 +154,7 @@ enum PortBottomMenuItemId {
     PORT_MENU_ITEM_USER_AUTO_SCAN,
     PORT_MENU_ITEM_USER_SCAN,
     PORT_MENU_ITEM_CTRL_JOYPAD,
+    PORT_MENU_ITEM_CTRL_SWAP_CSTICK_DPAD,
     PORT_MENU_ITEM_CTRL_DEFAULTS,
     PORT_MENU_ITEM_CTRL_CPAD_SENS,
     PORT_MENU_ITEM_CTRL_CSTICK_SENS,
@@ -333,6 +338,8 @@ struct PortBottomUiState {
     bool oldLayoutPauseMap;
     // True on Old 3DS hardware, which shows Pause Map touch zoom regardless of gameplay layout.
     bool oldConsole;
+    // True when Swap C-Stick & D-Pad is enabled, switching Old 3DS layout to touch D-Pad.
+    bool swapCStickDpad;
     // Page active when the current Old 3DS touch began.
     PortOldLayoutPage oldLayoutStartPage;
 };

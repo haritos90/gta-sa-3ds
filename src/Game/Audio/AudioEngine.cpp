@@ -53,6 +53,7 @@
 #include "../win/osw.h"
 #ifdef PLATFORM_3DS
 #include "../skeleton/skeleton.h"
+#include "AEPS2Adpcm.h"
 #include "audio_stats_3ds.h"
 #include "suspend_3ds.h"
 #include "update_stage_3ds.h"
@@ -374,6 +375,9 @@ void CAudioEngine::Shutdown() {
   CAEAudioEntity::m_pAudioEventVolumes = nullptr;
 
   AEUserRadioTrackManager.Shutdown();
+#ifdef PLATFORM_3DS
+  AEPS2AudioShutdown();
+#endif
 }
 
 void CAudioEngine::SetMusicMasterVolume(Int8 Volume) {

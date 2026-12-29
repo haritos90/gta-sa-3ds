@@ -542,6 +542,7 @@ void CMenuManager::DrawBackground() {
   case SCR_UPDATE:
   case SCR_3DS_CHEATS:
   case SCR_3DS_BANNER:
+  case SCR_3DS_EDITION:
 #endif
     backgroundToDraw = SPRITEI_MENU_BACKGROUND3;
     break;
@@ -1953,6 +1954,7 @@ void CMenuManager::DrawStandardMenus(bool8 DrawingCurrentScreen) {
   case SCR_3DS_PERF:
   case SCR_3DS_STICK_MAP:
   case SCR_3DS_BANNER:
+  case SCR_3DS_EDITION:
   case SCR_LANGUAGE:
   case SCR_DEFAULT_DISPLAY:
   case SCR_DEFAULT_GRAPHICS:
@@ -4141,6 +4143,8 @@ void CMenuManager::ProcessFileActions() {
             err == LOAD_NOT_SUCCESS_READ_ERR ||
             err == LOAD_NOT_SUCCESS_CLOSE_ERR)
           JumpToGenericMessageScreen(SCR_LOAD_INFO, "FET_LG", "3DS_LRD");
+        else if (err == LOAD_NOT_SUCCESS_WRONG_DATA_SET)
+          JumpToGenericMessageScreen(SCR_LOAD_INFO, "FET_LG", "3DS_LSV");
         else
           JumpToGenericMessageScreen(SCR_LOAD_INFO, "FET_LG", "FES_LCE");
       }

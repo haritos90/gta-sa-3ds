@@ -28,11 +28,11 @@ namespace {
 const unsigned int LOG_SIZE_LIMIT = GTASA_3DS_LOG_SIZE_LIMIT;
 const unsigned int MAX_FAILURE_DETAILS = 48;
 const unsigned int RECENT_FAILURE_COUNT = 16;
-const char LOG_PATH[] = GTASA_3DS_USER_PATH "/headless.log";
-const char PREVIOUS_LOG_PATH[] = GTASA_3DS_USER_PATH "/headless.prev.log";
+const char LOG_FILE[] = "headless.log";
+const char PREVIOUS_LOG_FILE[] = "headless.prev.log";
 #ifdef GTASA_3DS_TEST_HARNESS
-// Measurement log path for scripted runs that never rotates across intervals.
-const char MEASURE_PATH[] = GTASA_3DS_USER_PATH "/measure.log";
+// Measurement log filename for scripted runs that never rotates across intervals.
+const char MEASURE_FILE[] = "measure.log";
 const size_t MEASURE_LIMIT = 2 * 1024 * 1024;
 // Reserve trailing bytes for the line noting that the limit was reached.
 const size_t MEASURE_RESERVE = 128;
@@ -108,10 +108,15 @@ bool pendingSync;
 // Reentrancy depth tracking whether the current thread runs inside diagnostic logging.
 __thread int diagnosticDepth;
 
+void FormatDiagUserPath(char *out, size_t size, const char *fileName)
+{
+    snprintf(out, size, "%s/%s", PortGameUserDirectory(), fileName);
+}
+
 void EnsureUserDirectory()
 {
     mkdir("sdmc:/3ds", 0755);
-    mkdir(GTASA_3DS_ROOT_PATH, 0755);
+    mkdir(PortDataRootPath(), 0755);
     mkdir(PortGameUserDirectory(), 0755);
 }
 
@@ -119,10 +124,12 @@ bool OpenLog()
 {
     if (logFile >= 0)
         return true;
-    logFile = open(LOG_PATH, LOG_FLAGS, 0644);
+    char logPath[128];
+    FormatDiagUserPath(logPath, sizeof(logPath), LOG_FILE);
+    logFile = open(logPath, LOG_FLAGS, 0644);
     if (logFile < 0) {
         EnsureUserDirectory();
-        logFile = open(LOG_PATH, LOG_FLAGS, 0644);
+        logFile = open(logPath, LOG_FLAGS, 0644);
     }
     if (logFile < 0)
         return false;
@@ -152,9 +159,13 @@ void RotateLog()
     u64 start = svcGetSystemTick();
     close(logFile);
     logFile = -1;
-    remove(PREVIOUS_LOG_PATH);
-    if (rename(LOG_PATH, PREVIOUS_LOG_PATH) != 0)
-        remove(LOG_PATH);
+    char logPath[128];
+    char prevPath[128];
+    FormatDiagUserPath(logPath, sizeof(logPath), LOG_FILE);
+    FormatDiagUserPath(prevPath, sizeof(prevPath), PREVIOUS_LOG_FILE);
+    remove(prevPath);
+    if (rename(logPath, prevPath) != 0)
+        remove(logPath);
     OpenLog();
     jobRotated = true;
     rotationUs = (unsigned)((svcGetSystemTick() - start) / (SYSCLOCK_ARM11 / 1000000));
@@ -685,8 +696,10 @@ void PortDiagMeasureBegin(const char *families)
     measureUsed = 0;
     measureFull = false;
     EnsureUserDirectory();
-    remove(MEASURE_PATH);
-    measureFile = open(MEASURE_PATH, LOG_FLAGS, 0644);
+    char measurePath[128];
+    FormatDiagUserPath(measurePath, sizeof(measurePath), MEASURE_FILE);
+    remove(measurePath);
+    measureFile = open(measurePath, LOG_FLAGS, 0644);
     if (measureFile < 0) {
         char text[64];
         snprintf(text, sizeof(text), "measure log failed errno=%d", errno);

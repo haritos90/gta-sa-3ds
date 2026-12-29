@@ -43,7 +43,7 @@
 namespace {
 
 const char CACHE_PATH_LONGEST[] = GTASA_3DS_ROOT_PATH "/texcache/textures.cache";
-const char DATA_PREFIX[] = GTASA_3DS_ROOT_PATH "/";
+const char CACHE_PATH_PS2_LONGEST[] = GTASA_3DS_PS2_ROOT_PATH "/texcache/textures.cache";
 const unsigned MAX_REPORTS = 64;
 const u64 PROGRESS_INTERVAL_MS = 10000;
 const uint32_t MAX_SECTIONS = 4096;
@@ -51,9 +51,16 @@ const int REFILL_CHANNEL = 2;
 const unsigned TXD_STACK_MAX = 4;
 const int TXD_PARENTS_MAX = 8;
 
-// ms_files keeps the image name
+// Verify both compiled root and PS2 texture cache paths fit inside CStreamingFile::m_name.
 typedef char CachePathFits[sizeof(CACHE_PATH_LONGEST) <= sizeof(((CStreamingFile *)0)->m_name) ? 1 : -1]
     __attribute__((unused));
+typedef char CachePathPs2Fits[sizeof(CACHE_PATH_PS2_LONGEST) <= sizeof(((CStreamingFile *)0)->m_name) ? 1 : -1]
+    __attribute__((unused));
+
+void BuildDataPrefix(char *out, size_t outSize)
+{
+    snprintf(out, outSize, "%s/", PortDataRootPath());
+}
 
 bool tablesSuspended;
 bool tablesTried;
@@ -533,8 +540,10 @@ RwStream *OpenCachedTxd(const char *path, bool *missed)
     JoinCurrentDirectory(path, full, sizeof(full));
     char normalized[256];
     NormalizeSource(full, normalized, sizeof(normalized));
-    size_t prefix = sizeof(DATA_PREFIX) - 1;
-    if (strncmp(normalized, DATA_PREFIX, prefix) != 0) {
+    char dataPrefix[96];
+    BuildDataPrefix(dataPrefix, sizeof(dataPrefix));
+    size_t prefix = strlen(dataPrefix);
+    if (strncmp(normalized, dataPrefix, prefix) != 0) {
         LooseFallback(normalized, "outside the data directory");
         return NULL;
     }
@@ -1065,14 +1074,16 @@ bool PortTexCacheHoldsFile(const char *path)
         return false;
     char normalized[256];
     NormalizeSource(path, normalized, sizeof(normalized));
-    size_t prefix = sizeof(DATA_PREFIX) - 1;
+    char dataPrefix[96];
+    BuildDataPrefix(dataPrefix, sizeof(dataPrefix));
+    size_t prefix = strlen(dataPrefix);
     const char *relative = normalized;
     char full[384];
-    if (strncmp(normalized, DATA_PREFIX, prefix) == 0) {
+    if (strncmp(normalized, dataPrefix, prefix) == 0) {
         relative = normalized + prefix;
         snprintf(full, sizeof(full), "%s", normalized);
     } else {
-        snprintf(full, sizeof(full), "%s%s", DATA_PREFIX, relative);
+        snprintf(full, sizeof(full), "%s%s", dataPrefix, relative);
     }
     if (TexCache::IsExcludedSource(relative) || strcmp(relative, "models/fonts.txd") == 0)
         return false;

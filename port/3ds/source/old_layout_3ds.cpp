@@ -3,6 +3,7 @@
 #include <math.h>
 
 #include "gyro_3ds.h"
+#include "input_3ds.h"
 #include "touch_sticks_3ds.h"
 
 namespace {
@@ -43,18 +44,34 @@ int ToRaw(float share)
 
 bool PortOldLayoutRect(PortOldLayoutPage page, PortOldLayoutControl control, PortBottomRect *outRect)
 {
-    if (page == PORT_OLD_LAYOUT_PAGE_PLAY) {
+    if (page == PORT_OLD_LAYOUT_PAGE_PLAY || page == PORT_OLD_LAYOUT_PAGE_PLAY_DPAD) {
         if (control == PORT_OLD_LAYOUT_ZL)
             *outRect = Rect(0, 0, 107, PORT_OLD_LAYOUT_STRIP_BOTTOM);
         else if (control == PORT_OLD_LAYOUT_BACK)
             *outRect = Rect(107, 0, 213, PORT_OLD_LAYOUT_STRIP_BOTTOM);
         else if (control == PORT_OLD_LAYOUT_ZR)
             *outRect = Rect(213, 0, PORT_BOTTOM_SCREEN_WIDTH, PORT_OLD_LAYOUT_STRIP_BOTTOM);
-        else if (control == PORT_OLD_LAYOUT_STICK)
+        else if (page == PORT_OLD_LAYOUT_PAGE_PLAY && control == PORT_OLD_LAYOUT_STICK)
             *outRect = Rect(PORT_OLD_LAYOUT_MAP_SIDE, PORT_OLD_LAYOUT_HUD_BOTTOM, PORT_BOTTOM_SCREEN_WIDTH,
                             PORT_BOTTOM_SCREEN_HEIGHT);
-        else
+        else if (page == PORT_OLD_LAYOUT_PAGE_PLAY_DPAD) {
+            const int half = PORT_OLD_LAYOUT_DPAD_ARM / 2;
+            const int outer = half + PORT_OLD_LAYOUT_DPAD_ARM;
+            const int cx = PORT_OLD_LAYOUT_DPAD_X;
+            const int cy = PORT_OLD_LAYOUT_DPAD_Y;
+            if (control == PORT_OLD_LAYOUT_DPAD_UP)
+                *outRect = Rect(cx - half, cy - outer, cx + half, cy - half);
+            else if (control == PORT_OLD_LAYOUT_DPAD_DOWN)
+                *outRect = Rect(cx - half, cy + half, cx + half, cy + outer);
+            else if (control == PORT_OLD_LAYOUT_DPAD_LEFT)
+                *outRect = Rect(cx - outer, cy - half, cx - half, cy + half);
+            else if (control == PORT_OLD_LAYOUT_DPAD_RIGHT)
+                *outRect = Rect(cx + half, cy - half, cx + outer, cy + half);
+            else
+                return false;
+        } else {
             return false;
+        }
         return true;
     }
     if (page == PORT_OLD_LAYOUT_PAGE_PAUSE_MAP) {
@@ -73,13 +90,29 @@ bool PortOldLayoutRect(PortOldLayoutPage page, PortOldLayoutControl control, Por
 
 PortOldLayoutControl PortOldLayoutAt(PortOldLayoutPage page, int x, int y)
 {
-    for (int control = PORT_OLD_LAYOUT_ZL; control <= PORT_OLD_LAYOUT_STICK; control++) {
+    for (int control = PORT_OLD_LAYOUT_ZL; control <= PORT_OLD_LAYOUT_DPAD_RIGHT; control++) {
         PortBottomRect rect;
         if (PortOldLayoutRect(page, (PortOldLayoutControl)control, &rect) && x >= rect.x0 && x < rect.x1 &&
             y >= rect.y0 && y < rect.y1)
             return (PortOldLayoutControl)control;
     }
     return PORT_OLD_LAYOUT_NONE;
+}
+
+unsigned PortOldLayoutDpadButton(PortOldLayoutControl control)
+{
+    switch (control) {
+    case PORT_OLD_LAYOUT_DPAD_UP:
+        return PORT3DS_BUTTON_DPAD_UP;
+    case PORT_OLD_LAYOUT_DPAD_DOWN:
+        return PORT3DS_BUTTON_DPAD_DOWN;
+    case PORT_OLD_LAYOUT_DPAD_LEFT:
+        return PORT3DS_BUTTON_DPAD_LEFT;
+    case PORT_OLD_LAYOUT_DPAD_RIGHT:
+        return PORT3DS_BUTTON_DPAD_RIGHT;
+    default:
+        return 0;
+    }
 }
 
 void PortOldLayoutDeflection(int startX, int startY, int x, int y, float *outX, float *outY)

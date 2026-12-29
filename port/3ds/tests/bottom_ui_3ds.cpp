@@ -1,5 +1,6 @@
 #include "bottom_ui_state_3ds.h"
 #include "gyro_3ds.h"
+#include "loc_3ds.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -247,6 +248,34 @@ void CheckLayouts()
             }
         }
     }
+    // Verify Old 3DS default and swapped D-Pad taller minimaps and aircraft card clearance.
+    PortBottomLayout oldStickLayout;
+    PortBottomGetLayout(PORT_BOTTOM_VIEW_OLD_3DS, true, true, true, &oldStickLayout);
+    CHECK(RectEquals(oldStickLayout.mapViewport, 0, 74, 140, 240));
+    PortBottomRect oldStickAlt;
+    PortBottomRect oldStickHorizon;
+    CHECK(PortBottomGetAircraftCardRects(PORT_BOTTOM_VIEW_OLD_3DS, true, &oldStickAlt, &oldStickHorizon));
+    CHECK(RectEquals(oldStickAlt, 112, 82, 134, 232));
+    CHECK(RectEquals(oldStickHorizon, 6, 178, 68, 234));
+    CHECK(RectContainsRect(oldStickLayout.mapViewport, oldStickAlt));
+    CHECK(RectContainsRect(oldStickLayout.mapViewport, oldStickHorizon));
+    CHECK(!RectsOverlap(oldStickAlt, oldStickHorizon));
+    PortBottomRect oldStickArrow = {64, 151, 76, 163};
+    CHECK(!RectsOverlap(oldStickArrow, oldStickAlt) && !RectsOverlap(oldStickArrow, oldStickHorizon));
+
+    PortBottomLayout dpadLayout;
+    PortBottomGetLayout(PORT_BOTTOM_VIEW_OLD_3DS_DPAD, true, true, true, &dpadLayout);
+    CHECK(RectEquals(dpadLayout.mapViewport, 0, 74, 220, 240));
+    PortBottomRect dpadAlt;
+    PortBottomRect dpadHorizon;
+    CHECK(PortBottomGetAircraftCardRects(PORT_BOTTOM_VIEW_OLD_3DS_DPAD, true, &dpadAlt, &dpadHorizon));
+    CHECK(RectEquals(dpadAlt, 192, 82, 214, 232));
+    CHECK(RectEquals(dpadHorizon, 6, 178, 68, 234));
+    CHECK(RectContainsRect(dpadLayout.mapViewport, dpadAlt));
+    CHECK(RectContainsRect(dpadLayout.mapViewport, dpadHorizon));
+    CHECK(!RectsOverlap(dpadAlt, dpadHorizon));
+    PortBottomRect dpadArrow = {104, 151, 116, 163};
+    CHECK(!RectsOverlap(dpadArrow, dpadAlt) && !RectsOverlap(dpadArrow, dpadHorizon));
 }
 
 void CheckModesAndTopHudCoupling()
@@ -405,6 +434,8 @@ void CheckZoomAndCoordinates()
         PORT_BOTTOM_VIEW_PANORAMA,
         PORT_BOTTOM_VIEW_EXPANDED_MAP,
         PORT_BOTTOM_VIEW_TOUCH_STICKS,
+        PORT_BOTTOM_VIEW_OLD_3DS,
+        PORT_BOTTOM_VIEW_OLD_3DS_DPAD,
     };
     for (int v = 0; v < (int)(sizeof(mapViews) / sizeof(mapViews[0])); v++) {
         PortBottomLayout layout;
@@ -879,6 +910,10 @@ void CheckBezelMetricsAndRoundedRectClamp()
     PortBottomGetMapBezelMetrics(PORT_BOTTOM_VIEW_GROVE_SPLIT, &inset, &radius);
     CHECK(Near(inset, 5.0f, 0.001f) && Near(radius, 10.0f, 0.001f));
     PortBottomGetMapBezelMetrics(PORT_BOTTOM_VIEW_PANORAMA, &inset, &radius);
+    CHECK(Near(inset, 5.0f, 0.001f) && Near(radius, 10.0f, 0.001f));
+    PortBottomGetMapBezelMetrics(PORT_BOTTOM_VIEW_OLD_3DS, &inset, &radius);
+    CHECK(Near(inset, 5.0f, 0.001f) && Near(radius, 10.0f, 0.001f));
+    PortBottomGetMapBezelMetrics(PORT_BOTTOM_VIEW_OLD_3DS_DPAD, &inset, &radius);
     CHECK(Near(inset, 5.0f, 0.001f) && Near(radius, 10.0f, 0.001f));
     PortBottomGetMapBezelMetrics(PORT_BOTTOM_VIEW_MENU, &inset, &radius);
     CHECK(Near(inset, 0.0f, 0.001f) && Near(radius, 0.0f, 0.001f));
@@ -1600,6 +1635,11 @@ void CheckMenuDescriptionsAndWrap()
     CHECK(desc.hasContent && strcmp(desc.screenTitle, "CONTROLLER SETUP") == 0);
     PortBottomDescribeMenuOption(PORT_MENU_ITEM_CTRL_STICK_MAP, false, false, &desc);
     CHECK(desc.hasContent && strcmp(desc.screenTitle, "CONTROLLER SETUP") == 0);
+    PortBottomDescribeMenuOption(PORT_MENU_ITEM_CTRL_SWAP_CSTICK_DPAD, false, false, &desc);
+    CHECK(desc.hasContent && desc.badges == PORT_MENU_BADGE_NONE && desc.warning[0] == '\0');
+    CHECK(strcmp(desc.screenTitle, "CONTROLLER SETUP") == 0);
+    CHECK(strcmp(desc.optionTitle, "SWAP C-STICK & D-PAD") == 0);
+    CHECK(strstr(desc.body, "touch D-Pad") != NULL && strstr(desc.body, "larger minimap") != NULL);
 
     // Updater options omit custom-branding warning on stock builds and show it on custom builds.
     const PortBottomMenuItemId updaterItems[] = {
@@ -1692,6 +1732,17 @@ void CheckMenuDescriptionsAndWrap()
     CHECK(strcmp(desc.optionTitle, "APPLY BANNER") == 0 && desc.body[0] != '\0');
     CHECK((desc.badges & PORT_MENU_BADGE_RESTART) != 0 && desc.warning[0] != '\0');
 
+    // Game Edition option and submenu rows provide localized cards and restart warning.
+    PortBottomDescribeMenuOption(PORT_MENU_ITEM_OPT_EDITION, true, false, &desc);
+    CHECK(desc.hasContent && strcmp(desc.screenTitle, "OPTIONS") == 0);
+    CHECK(strcmp(desc.optionTitle, "GAME EDITION") == 0 && desc.body[0] != '\0');
+    PortBottomDescribeMenuOption(PORT_MENU_ITEM_EDITION_REMEMBER, true, false, &desc);
+    CHECK(desc.hasContent && strcmp(desc.screenTitle, "GAME EDITION") == 0);
+    CHECK(strcmp(desc.optionTitle, "REMEMBER EDITION") == 0 && desc.body[0] != '\0');
+    PortBottomDescribeMenuOption(PORT_MENU_ITEM_EDITION_SWITCH, true, false, &desc);
+    CHECK(desc.hasContent && strcmp(desc.screenTitle, "GAME EDITION") == 0);
+    CHECK((desc.badges & PORT_MENU_BADGE_RESTART) != 0 && desc.warning[0] != '\0');
+
     // Modes with extra touch controls display localized notes beneath the option card.
     PortBottomDescribeMenuOption(PORT_MENU_ITEM_VFX_BOTTOM_SCREEN, false, false, &desc);
     CHECK(strstr(desc.body, "Touch Sticks") != NULL && strstr(desc.body, "Old 3DS") != NULL &&
@@ -1699,6 +1750,14 @@ void CheckMenuDescriptionsAndWrap()
     CHECK(PortBottomModeNote(0)[0] == '\0');
     CHECK(strstr(PortBottomModeNote(PORT_BOTTOM_MODE_TOUCH_STICKS), "only one touch stick") != NULL);
     CHECK(strstr(PortBottomModeNote(PORT_BOTTOM_MODE_OLD_3DS), "Old 3DS") != NULL);
+    // Every built-in Old 3DS mode note stays concise enough for the 4-line warning box.
+    for (int lang = 0; lang < PORT_LOC_LANGUAGE_COUNT; lang++) {
+        const char *note = PortLocBuiltInByKey((PortLocLanguage)lang, "desc.mode_old_3ds_note");
+        CHECK(note != NULL && note[0] != '\0');
+        char noteLines[6][128];
+        const int noteWrapped = PortBottomWrapText(note, 42, 6, &noteLines[0][0], 128);
+        CHECK(noteWrapped >= 2 && noteWrapped <= 4);
+    }
 
     // Word wrapping splits on word boundaries, honors newlines, and breaks long tokens safely.
     char lines[6][64];

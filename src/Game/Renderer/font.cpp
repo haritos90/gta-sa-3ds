@@ -33,6 +33,7 @@
 #include "font_snap_3ds.h"
 #include "pixel_font_3ds.h"
 #include "render_hooks_3ds.h"
+#include "vfx_settings_3ds.h"
 
 static void FontSnapMetrics3ds(float *scaleX, float *edgeScaleX,
                                float *originX) {
@@ -1924,7 +1925,11 @@ uint8 CFont::FindSubFontCharacter(uint8 Character, uint8 subfont_type) {
   if (Character == 31)
     return 91;
   if (Character == 6)
+#ifdef PLATFORM_3DS
+    return PortVfxIsPs2Data() ? 59 : 10;
+#else
     return 10;
+#endif
   if (Character == 62)
     return 32;
 

@@ -166,6 +166,7 @@ int SettingsChild(const char *mode)
         PortSettingsSetInt("GTA:San Andreas", "StickCurve", PORT_3DS_STICK_CURVE_FINE);
         PortSettingsSetInt("GTA:San Andreas", "VehicleCamera", PORT_VEHICLE_CAMERA_FREE_TURRET);
         PortSettingsSetInt("GTA:San Andreas", "FootCamera", PORT_FOOT_CAMERA_FREE);
+        PortSettingsSetInt("GTA:San Andreas", "SwapCStickDpad", 1);
         PortSettingsSetInt("GTA:San Andreas", "GyroAim", PORT_GYRO_ON_FOOT);
         PortSettingsSetInt("GTA:San Andreas", "GyroSensitivityPercent", 150);
         PortSettingsSetInt("GTA:San Andreas", "GyroLockBreak", PORT_GYRO_LOCK_BREAK_LARGE);
@@ -196,7 +197,10 @@ int SettingsChild(const char *mode)
         ok = PortSettingsGetInt("GTA:San Andreas", "VehicleCamera", &vehicleCamera) && ok;
         int footCamera = -1;
         ok = PortSettingsGetInt("GTA:San Andreas", "FootCamera", &footCamera) && ok;
-        ok = vehicleCamera == PORT_VEHICLE_CAMERA_FREE_TURRET && footCamera == PORT_FOOT_CAMERA_FREE && ok;
+        int swapCStickDpad = -1;
+        ok = PortSettingsGetInt("GTA:San Andreas", "SwapCStickDpad", &swapCStickDpad) && ok;
+        ok = vehicleCamera == PORT_VEHICLE_CAMERA_FREE_TURRET && footCamera == PORT_FOOT_CAMERA_FREE &&
+             swapCStickDpad == 1 && ok;
         char gyroBias[48] = {0};
         ok = PortSettingsGetString("GTA:San Andreas", "GyroBias", gyroBias, sizeof(gyroBias)) && ok;
         if (!ok || cpadSens != 75 || cstickSens != 280 || cstickDeadzone != 25 ||
@@ -663,7 +667,8 @@ void CheckGalleryAndControlsSettings(const char *program)
     // Verify all 3DS control settings map into the [Controls] section.
     const char *controlKeys[] = {
         "CirclePadSensitivity", "CStickSensitivity", "CStickDeadzone", "StickCurve", "GyroAim",
-        "GyroSensitivityPercent", "GyroLockBreak", "GyroBias", "VehicleCamera", "FootCamera", "ControlMap",
+        "GyroSensitivityPercent", "GyroLockBreak", "GyroBias", "VehicleCamera", "FootCamera",
+        "SwapCStickDpad", "ControlMap",
     };
     for (size_t i = 0; i < sizeof(controlKeys) / sizeof(controlKeys[0]); i++) {
         const char *section = NULL;
@@ -700,6 +705,7 @@ void CheckGalleryAndControlsSettings(const char *program)
         CHECK(doc.Get("Controls", "StickCurve", &val) && val == "1");
         CHECK(doc.Get("Controls", "VehicleCamera", &val) && val == "0");
         CHECK(doc.Get("Controls", "FootCamera", &val) && val == "0");
+        CHECK(doc.Get("Controls", "SwapCStickDpad", &val) && val == "0");
         // Model-dependent defaults remain absent until the user chooses a value.
         CHECK(!doc.Has("Controls", "GyroAim"));
         CHECK(doc.Get("Controls", "GyroSensitivityPercent", &val) && val == "50");
@@ -741,6 +747,9 @@ void CheckGalleryAndControlsSettings(const char *program)
         const std::string ini = std::string("[Controls]\nFootCamera=") + footValues[i][0] + "\n";
         CHECK(WriteWholeFile(target, ini.c_str(), ini.size()));
         CHECK(RunChild(program, (std::string("--settings-choice=FootCamera=") + footValues[i][1]).c_str()));
+        const std::string swapIni = std::string("[Controls]\nSwapCStickDpad=") + footValues[i][0] + "\n";
+        CHECK(WriteWholeFile(target, swapIni.c_str(), swapIni.size()));
+        CHECK(RunChild(program, (std::string("--settings-choice=SwapCStickDpad=") + footValues[i][1]).c_str()));
     }
 
     // Verify the older gyroscope sensitivity is taken over once, as a level from 1 to 10 or as a percentage.

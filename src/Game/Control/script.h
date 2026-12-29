@@ -911,6 +911,14 @@ public:
   static void SaveAfter();
   static void Load();
   static void LoadAfter();
+#ifdef PLATFORM_3DS
+  static Int32 GetExpectedGlobalVariablesSize();
+  static bool MatchesLoadedScriptHeader(Int32 globalsBytes, UInt32 mainSize,
+                                        UInt32 largestMissionSize,
+                                        Int16 numMissions,
+                                        Int16 numExclusiveMissions,
+                                        UInt32 largestMissionLocals);
+#endif
   static void DoScriptSetupAfterPoolsHaveLoaded();
   static void ClearSpaceForMissionEntity(const CVector &Coors, CEntity *pEnt);
   static void HighlightImportantArea(u_native AreaID, float X1, float Y1,
@@ -1066,6 +1074,25 @@ inline Int8 CTheScripts::ReadInt8FromScript(UInt8 *&PC) {
   PC += 1;
   return OneByte;
 }
+
+#ifdef PLATFORM_3DS
+inline Int32 CTheScripts::GetExpectedGlobalVariablesSize() {
+  UInt8 *pTempProgramCounter = &ScriptSpace[3];
+  return ReadInt32FromScript(pTempProgramCounter);
+}
+
+inline bool CTheScripts::MatchesLoadedScriptHeader(
+    Int32 globalsBytes, UInt32 mainSize, UInt32 largestMissionSize,
+    Int16 numMissions, Int16 numExclusiveMissions,
+    UInt32 largestMissionLocals) {
+  return globalsBytes == GetExpectedGlobalVariablesSize() &&
+         mainSize == MainScriptSize &&
+         largestMissionSize == LargestMissionScriptSize &&
+         numMissions == NumberOfMissionScripts &&
+         numExclusiveMissions == NumberOfExclusiveMissionScripts &&
+         largestMissionLocals == LargestNumberOfMissionScriptLocalVariables;
+}
+#endif
 
 extern Int32 ScriptParams[NUM_SCRIPT_PARAMS];
 

@@ -619,7 +619,12 @@ void CEntity::DeleteRwObject() {
 
 CRect CEntity::GetBoundRect() const {
 #ifdef PLATFORM_3DS
-  const CBoundingBox &bbox = CModelInfo::GetBoundingBox(m_nModelIndex);
+  CBaseModelInfo *pModel = CModelInfo::GetModelInfo(m_nModelIndex);
+  if (!pModel || !pModel->HasColModel()) {
+    const CVector &pos = GetPosition();
+    return CRect(pos.x, pos.y, pos.x, pos.y);
+  }
+  const CBoundingBox &bbox = pModel->GetBoundingBox();
   const CVector &bmin = bbox.GetBoundBoxMin();
   const CVector &bmax = bbox.GetBoundBoxMax();
   if (bmin.x <= bmax.x && bmin.y <= bmax.y && bmin.z <= bmax.z) {

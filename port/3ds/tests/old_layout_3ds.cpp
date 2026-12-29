@@ -1,4 +1,5 @@
 // Host unit tests for the Old 3DS bottom-screen touch layout, defaults, stick, latches, and views.
+#include "../source/input_3ds.h"
 #include "bottom_ui_state_3ds.h"
 #include "gyro_3ds.h"
 #include "old_layout_3ds.h"
@@ -50,16 +51,17 @@ void CheckZones()
 {
     const PortOldLayoutPage play = PORT_OLD_LAYOUT_PAGE_PLAY;
     CHECK(PortOldLayoutAt(play, 0, 0) == PORT_OLD_LAYOUT_ZL);
-    CHECK(PortOldLayoutAt(play, 106, 51) == PORT_OLD_LAYOUT_ZL);
+    CHECK(PortOldLayoutAt(play, 106, 33) == PORT_OLD_LAYOUT_ZL);
     CHECK(PortOldLayoutAt(play, 107, 0) == PORT_OLD_LAYOUT_BACK);
-    CHECK(PortOldLayoutAt(play, 212, 51) == PORT_OLD_LAYOUT_BACK);
+    CHECK(PortOldLayoutAt(play, 212, 33) == PORT_OLD_LAYOUT_BACK);
     CHECK(PortOldLayoutAt(play, 213, 0) == PORT_OLD_LAYOUT_ZR);
-    CHECK(PortOldLayoutAt(play, 319, 51) == PORT_OLD_LAYOUT_ZR);
-    CHECK(PortOldLayoutAt(play, 160, 52) == PORT_OLD_LAYOUT_NONE);
-    CHECK(PortOldLayoutAt(play, 139, 170) == PORT_OLD_LAYOUT_NONE);
-    CHECK(PortOldLayoutAt(play, 140, 100) == PORT_OLD_LAYOUT_STICK);
+    CHECK(PortOldLayoutAt(play, 319, 33) == PORT_OLD_LAYOUT_ZR);
+    CHECK(PortOldLayoutAt(play, 160, 34) == PORT_OLD_LAYOUT_NONE);
+    CHECK(PortOldLayoutAt(play, 140, 73) == PORT_OLD_LAYOUT_NONE);
+    CHECK(PortOldLayoutAt(play, 139, 157) == PORT_OLD_LAYOUT_NONE);
+    CHECK(PortOldLayoutAt(play, 140, 74) == PORT_OLD_LAYOUT_STICK);
     CHECK(PortOldLayoutAt(play, 319, 239) == PORT_OLD_LAYOUT_STICK);
-    CHECK(PortOldLayoutAt(play, 320, 170) == PORT_OLD_LAYOUT_NONE);
+    CHECK(PortOldLayoutAt(play, 320, 157) == PORT_OLD_LAYOUT_NONE);
     CHECK(PortOldLayoutAt(PORT_OLD_LAYOUT_PAGE_NONE, 10, 10) == PORT_OLD_LAYOUT_NONE);
 
     // Pause Map touch zoom strip sits below the compacted card and waypoint bar.
@@ -73,18 +75,32 @@ void CheckZones()
     CHECK(PORT_OLD_LAYOUT_PAUSE_ZOOM_Y0 > 187);
     CHECK(PORT_OLD_LAYOUT_PAUSE_ZOOM_Y1 <= PORT_BOTTOM_SCREEN_HEIGHT);
 
-    // The resting stick ring lies inside the stick zone and the minimap is square.
+    // The resting stick ring lies inside the stick zone beneath the compacted HUD band.
+    CHECK(PORT_OLD_LAYOUT_STRIP_BOTTOM == 34 && PORT_OLD_LAYOUT_HUD_BOTTOM == 74);
+    CHECK(PORT_OLD_LAYOUT_STICK_Y == 157);
     CHECK(PORT_OLD_LAYOUT_STICK_X - PORT_OLD_LAYOUT_STICK_RADIUS > PORT_OLD_LAYOUT_MAP_SIDE);
     CHECK(PORT_OLD_LAYOUT_STICK_X + PORT_OLD_LAYOUT_STICK_RADIUS < PORT_BOTTOM_SCREEN_WIDTH);
     CHECK(PORT_OLD_LAYOUT_STICK_Y - PORT_OLD_LAYOUT_STICK_RADIUS > PORT_OLD_LAYOUT_HUD_BOTTOM);
     CHECK(PORT_OLD_LAYOUT_STICK_Y + PORT_OLD_LAYOUT_STICK_RADIUS < PORT_BOTTOM_SCREEN_HEIGHT);
-    CHECK(PORT_OLD_LAYOUT_HUD_BOTTOM + PORT_OLD_LAYOUT_MAP_SIDE == PORT_BOTTOM_SCREEN_HEIGHT);
+    CHECK(PORT_BOTTOM_SCREEN_HEIGHT - PORT_OLD_LAYOUT_HUD_BOTTOM == 166);
 
-    // No button in the play layout overlaps any Old 3DS touch control.
+    // No button in the play layout overlaps any Old 3DS touch control, and every HUD item stays clear.
     PortBottomLayout layout;
     PortBottomGetLayout(PORT_BOTTOM_VIEW_OLD_3DS, true, true, true, &layout);
     CHECK(layout.hasMap && layout.hasHud && layout.buttonCount == 2);
     CHECK(layout.starsPerRow == PORT_BOTTOM_WANTED_STARS);
+    CHECK(layout.mapViewport.x0 == 0 && layout.mapViewport.y0 == 74 && layout.mapViewport.x1 == 140 &&
+          layout.mapViewport.y1 == 240);
+    CHECK(layout.weaponIconRect.x0 == 4 && layout.weaponIconRect.y0 == 35 && layout.weaponIconRect.x1 == 40 &&
+          layout.weaponIconRect.y1 == 71);
+    CHECK(layout.healthBar.y0 == 37 && layout.healthBar.y1 == 47);
+    CHECK(layout.armourBar.y0 == 49 && layout.armourBar.y1 == 59);
+    CHECK(layout.oxygenBar.y0 == 61 && layout.oxygenBar.y1 == 71);
+    CHECK(layout.healthBar.y1 + 2 <= layout.armourBar.y0 && layout.armourBar.y1 + 2 <= layout.oxygenBar.y0);
+    CHECK(layout.oxygenBar.y1 <= PORT_OLD_LAYOUT_HUD_BOTTOM - 2);
+    CHECK(layout.clockRect.y0 == 34 && layout.clockRect.y1 == 47 && layout.starY == 48);
+    CHECK(layout.cashRect.y0 == 59 && layout.cashRect.y1 == 72);
+    CHECK(layout.clockRect.y1 < layout.cashRect.y0 && layout.cashRect.y1 <= PORT_OLD_LAYOUT_HUD_BOTTOM - 2);
     for (int i = 0; i < layout.buttonCount; i++) {
         const PortBottomRect &r = layout.buttons[i].rect;
         CHECK(r.x0 >= 0 && r.y0 >= 0 && r.x1 <= PORT_BOTTOM_SCREEN_WIDTH && r.y1 <= PORT_BOTTOM_SCREEN_HEIGHT);
@@ -98,10 +114,12 @@ void CheckZones()
         }
     }
 
-    // Aircraft telemetry cards fit strictly inside the square minimap.
+    // Aircraft telemetry cards fit strictly inside the taller minimap and clear the centered player arrow.
     PortBottomRect alt;
     PortBottomRect horizon;
     CHECK(PortBottomGetAircraftCardRects(PORT_BOTTOM_VIEW_OLD_3DS, true, &alt, &horizon));
+    CHECK(alt.x0 == 112 && alt.y0 == 82 && alt.x1 == 134 && alt.y1 == 232);
+    CHECK(horizon.x0 == 6 && horizon.y0 == 178 && horizon.x1 == 68 && horizon.y1 == 234);
     CHECK(alt.x0 >= layout.mapViewport.x0 && alt.y0 >= layout.mapViewport.y0 && alt.x1 <= layout.mapViewport.x1 &&
           alt.y1 <= layout.mapViewport.y1);
     CHECK(horizon.x0 >= layout.mapViewport.x0 && horizon.y0 >= layout.mapViewport.y0 &&
@@ -232,7 +250,7 @@ void CheckViews()
     CHECK(PortBottomResolveView(state) == PORT_BOTTOM_VIEW_OLD_3DS && state.followPlayer && state.rotateWithCamera);
 
     // Opening the weapon picker claims the full bottom screen.
-    CHECK(Tap(state, 30, 76) == PORT_BOTTOM_ACT_OPEN_WEAPON_PICKER);
+    CHECK(Tap(state, 30, 54) == PORT_BOTTOM_ACT_OPEN_WEAPON_PICKER);
     CHECK(PortBottomApplyStateAction(state, PORT_BOTTOM_ACT_OPEN_WEAPON_PICKER));
     CHECK(PortBottomOldLayoutPage(state) == PORT_OLD_LAYOUT_PAGE_NONE);
     CHECK(PortBottomApplyStateAction(state, PORT_BOTTOM_ACT_CLOSE_PICKER));
@@ -300,6 +318,243 @@ void CheckViews()
     CHECK(!PortBottomFingerprintEqual(a, b));
 }
 
+void CheckSwappedDpadAutoAdjust()
+{
+    const PortOldLayoutPage dpadPage = PORT_OLD_LAYOUT_PAGE_PLAY_DPAD;
+    PortBottomLayout stickLayout;
+    PortBottomLayout dpadLayout;
+    PortBottomGetLayout(PORT_BOTTOM_VIEW_OLD_3DS, true, true, true, &stickLayout);
+    PortBottomGetLayout(PORT_BOTTOM_VIEW_OLD_3DS_DPAD, true, true, true, &dpadLayout);
+
+    // Compact touch D-Pad bounding box and right panel are strictly smaller than the virtual stick.
+    PortBottomRect stickZone;
+    CHECK(PortOldLayoutRect(PORT_OLD_LAYOUT_PAGE_PLAY, PORT_OLD_LAYOUT_STICK, &stickZone));
+    const int stickZoneW = stickZone.x1 - stickZone.x0;
+    const int stickZoneH = stickZone.y1 - stickZone.y0;
+    const int stickDiscSide = 2 * PORT_OLD_LAYOUT_STICK_RADIUS;
+    const int dpadPanelW = PORT_BOTTOM_SCREEN_WIDTH - PORT_OLD_LAYOUT_DPAD_MAP_WIDTH;
+    const int dpadPanelH = PORT_BOTTOM_SCREEN_HEIGHT - PORT_OLD_LAYOUT_HUD_BOTTOM;
+    CHECK(PORT_OLD_LAYOUT_DPAD_MAP_WIDTH == 220 && dpadPanelW == 100);
+    CHECK(PORT_OLD_LAYOUT_DPAD_X == 270 && PORT_OLD_LAYOUT_DPAD_Y == 157);
+    CHECK(PORT_OLD_LAYOUT_DPAD_ARM == 28 && PORT_OLD_LAYOUT_DPAD_SIZE == 84);
+    CHECK(PORT_OLD_LAYOUT_DPAD_SIZE < stickDiscSide);
+    CHECK(PORT_OLD_LAYOUT_DPAD_SIZE * PORT_OLD_LAYOUT_DPAD_SIZE < stickDiscSide * stickDiscSide);
+    CHECK(dpadPanelW < stickZoneW);
+    CHECK(dpadPanelW * dpadPanelH < stickZoneW * stickZoneH);
+
+    // Bottom-left minimap expands into the freed horizontal space with larger width and area.
+    const int stickMapW = stickLayout.mapViewport.x1 - stickLayout.mapViewport.x0;
+    const int stickMapH = stickLayout.mapViewport.y1 - stickLayout.mapViewport.y0;
+    const int dpadMapW = dpadLayout.mapViewport.x1 - dpadLayout.mapViewport.x0;
+    const int dpadMapH = dpadLayout.mapViewport.y1 - dpadLayout.mapViewport.y0;
+    CHECK(dpadMapW == 220 && dpadMapH == 166);
+    CHECK(dpadMapW > stickMapW && dpadMapH == stickMapH);
+    CHECK(dpadMapW * dpadMapH > stickMapW * stickMapH);
+    CHECK(dpadLayout.mapViewport.x0 == 0 && dpadLayout.mapViewport.y0 == PORT_OLD_LAYOUT_HUD_BOTTOM);
+    CHECK(dpadLayout.mapViewport.x1 == PORT_OLD_LAYOUT_DPAD_MAP_WIDTH &&
+          dpadLayout.mapViewport.y1 == PORT_BOTTOM_SCREEN_HEIGHT);
+
+    // All four touch D-Pad arms sit inside the right panel, match exact 28x28 cross bounds, and never overlap.
+    const PortOldLayoutControl dirs[4] = {
+        PORT_OLD_LAYOUT_DPAD_UP,
+        PORT_OLD_LAYOUT_DPAD_DOWN,
+        PORT_OLD_LAYOUT_DPAD_LEFT,
+        PORT_OLD_LAYOUT_DPAD_RIGHT,
+    };
+    const unsigned expectedBits[4] = {
+        PORT3DS_BUTTON_DPAD_UP,
+        PORT3DS_BUTTON_DPAD_DOWN,
+        PORT3DS_BUTTON_DPAD_LEFT,
+        PORT3DS_BUTTON_DPAD_RIGHT,
+    };
+    const PortBottomRect expectedRects[4] = {
+        {256, 115, 284, 143},
+        {256, 171, 284, 199},
+        {228, 143, 256, 171},
+        {284, 143, 312, 171},
+    };
+    PortBottomRect dirRects[4];
+    int minX = PORT_BOTTOM_SCREEN_WIDTH;
+    int maxX = 0;
+    int minY = PORT_BOTTOM_SCREEN_HEIGHT;
+    int maxY = 0;
+    for (int i = 0; i < 4; i++) {
+        CHECK(PortOldLayoutRect(dpadPage, dirs[i], &dirRects[i]));
+        CHECK(dirRects[i].x0 == expectedRects[i].x0 && dirRects[i].y0 == expectedRects[i].y0 &&
+              dirRects[i].x1 == expectedRects[i].x1 && dirRects[i].y1 == expectedRects[i].y1);
+        CHECK(dirRects[i].x1 - dirRects[i].x0 == 28 && dirRects[i].y1 - dirRects[i].y0 == 28);
+        CHECK(dirRects[i].x0 > PORT_OLD_LAYOUT_DPAD_MAP_WIDTH && dirRects[i].x1 < PORT_BOTTOM_SCREEN_WIDTH);
+        CHECK(dirRects[i].y0 > PORT_OLD_LAYOUT_HUD_BOTTOM && dirRects[i].y1 < PORT_BOTTOM_SCREEN_HEIGHT);
+        CHECK(PortOldLayoutDpadButton(dirs[i]) == expectedBits[i]);
+        const int cx = (dirRects[i].x0 + dirRects[i].x1) / 2;
+        const int cy = (dirRects[i].y0 + dirRects[i].y1) / 2;
+        CHECK(PortOldLayoutAt(dpadPage, cx, cy) == dirs[i]);
+        if (dirRects[i].x0 < minX)
+            minX = dirRects[i].x0;
+        if (dirRects[i].x1 > maxX)
+            maxX = dirRects[i].x1;
+        if (dirRects[i].y0 < minY)
+            minY = dirRects[i].y0;
+        if (dirRects[i].y1 > maxY)
+            maxY = dirRects[i].y1;
+    }
+    CHECK(minX == 228 && maxX == 312 && minY == 115 && maxY == 199);
+    CHECK(maxX - minX == PORT_OLD_LAYOUT_DPAD_SIZE && maxY - minY == PORT_OLD_LAYOUT_DPAD_SIZE);
+    for (int i = 0; i < 4; i++) {
+        for (int j = i + 1; j < 4; j++) {
+            const bool disjoint = dirRects[i].x1 <= dirRects[j].x0 || dirRects[j].x1 <= dirRects[i].x0 ||
+                                  dirRects[i].y1 <= dirRects[j].y0 || dirRects[j].y1 <= dirRects[i].y0;
+            CHECK(disjoint);
+        }
+    }
+    // Center hub (256..284, 143..171), panel padding, and corners remain neutral; stick control is absent on PLAY_DPAD.
+    CHECK(PortOldLayoutAt(dpadPage, PORT_OLD_LAYOUT_DPAD_X, PORT_OLD_LAYOUT_DPAD_Y) == PORT_OLD_LAYOUT_NONE);
+    CHECK(PortOldLayoutAt(dpadPage, 256, 143) == PORT_OLD_LAYOUT_NONE);
+    CHECK(PortOldLayoutAt(dpadPage, 283, 170) == PORT_OLD_LAYOUT_NONE);
+    CHECK(PortOldLayoutAt(dpadPage, 224, 157) == PORT_OLD_LAYOUT_NONE);
+    CHECK(PortOldLayoutAt(dpadPage, 315, 157) == PORT_OLD_LAYOUT_NONE);
+    CHECK(PortOldLayoutAt(dpadPage, minX + 2, minY + 2) == PORT_OLD_LAYOUT_NONE);
+    CHECK(PortOldLayoutAt(dpadPage, maxX - 2, maxY - 2) == PORT_OLD_LAYOUT_NONE);
+    PortBottomRect unused;
+    CHECK(!PortOldLayoutRect(dpadPage, PORT_OLD_LAYOUT_STICK, &unused));
+    CHECK(!PortOldLayoutRect(PORT_OLD_LAYOUT_PAGE_PLAY, PORT_OLD_LAYOUT_DPAD_UP, &unused));
+    CHECK(PortOldLayoutDpadButton(PORT_OLD_LAYOUT_ZL) == 0 && PortOldLayoutDpadButton(PORT_OLD_LAYOUT_STICK) == 0);
+
+    // No button in the swapped layout covers any touch control, and aircraft cards fit inside the wider map.
+    CHECK(dpadLayout.hasMap && dpadLayout.hasHud && dpadLayout.buttonCount == 2);
+    for (int i = 0; i < dpadLayout.buttonCount; i++) {
+        const PortBottomRect &r = dpadLayout.buttons[i].rect;
+        for (int y = r.y0; y < r.y1; y++) {
+            for (int x = r.x0; x < r.x1; x++) {
+                if (PortOldLayoutAt(dpadPage, x, y) != PORT_OLD_LAYOUT_NONE) {
+                    CHECK(!"a swapped-layout button covers a touch control");
+                    return;
+                }
+            }
+        }
+    }
+    PortBottomRect alt;
+    PortBottomRect horizon;
+    CHECK(PortBottomGetAircraftCardRects(PORT_BOTTOM_VIEW_OLD_3DS_DPAD, true, &alt, &horizon));
+    CHECK(alt.x0 == 192 && alt.y0 == 82 && alt.x1 == 214 && alt.y1 == 232);
+    CHECK(horizon.x0 == 6 && horizon.y0 == 178 && horizon.x1 == 68 && horizon.y1 == 234);
+    CHECK(alt.x0 >= dpadLayout.mapViewport.x0 && alt.y0 >= dpadLayout.mapViewport.y0 &&
+          alt.x1 <= dpadLayout.mapViewport.x1 && alt.y1 <= dpadLayout.mapViewport.y1);
+    CHECK(horizon.x0 >= dpadLayout.mapViewport.x0 && horizon.y0 >= dpadLayout.mapViewport.y0 &&
+          horizon.x1 <= dpadLayout.mapViewport.x1 && horizon.y1 <= dpadLayout.mapViewport.y1);
+
+    // Touch D-Pad buttons never latch in a vehicle and clear an existing shoulder look latch.
+    PortOldLayoutLatch latch;
+    memset(&latch, 0, sizeof(latch));
+    CHECK(PortOldLayoutStep(&latch, PORT_OLD_LAYOUT_ZL, 1000, true) == PORT_OLD_LAYOUT_ZL);
+    CHECK(PortOldLayoutStep(&latch, PORT_OLD_LAYOUT_NONE, 1100, true) == PORT_OLD_LAYOUT_ZL);
+    CHECK(PortOldLayoutStep(&latch, PORT_OLD_LAYOUT_DPAD_UP, 1200, true) == PORT_OLD_LAYOUT_DPAD_UP);
+    CHECK(PortOldLayoutStep(&latch, PORT_OLD_LAYOUT_NONE, 1250, true) == PORT_OLD_LAYOUT_NONE);
+
+    // Old 3DS mode automatically switches views when Swap C-Stick & D-Pad toggles.
+    PortBottomUiState state = Playing();
+    CHECK(PortBottomResolveView(state) == PORT_BOTTOM_VIEW_OLD_3DS);
+    CHECK(PortBottomOldLayoutPage(state) == PORT_OLD_LAYOUT_PAGE_PLAY);
+    state.swapCStickDpad = true;
+    CHECK(PortBottomResolveView(state) == PORT_BOTTOM_VIEW_OLD_3DS_DPAD);
+    CHECK(PortBottomOldLayoutPage(state) == PORT_OLD_LAYOUT_PAGE_PLAY_DPAD);
+    CHECK(PortBottomShouldHideTopRadar(state) && PortBottomShouldHideTopStats(state));
+
+    // Touching the compact touch D-Pad activates each direction cleanly without leaking across page transitions.
+    for (int i = 0; i < 4; i++) {
+        const int cx = (dirRects[i].x0 + dirRects[i].x1) / 2;
+        const int cy = (dirRects[i].y0 + dirRects[i].y1) / 2;
+        PortBottomTouchDown(state, cx, cy, 0.0f, 1.0f);
+        CHECK(PortBottomActiveOldControl(state) == dirs[i]);
+        CHECK(PortBottomTouchUp(state, cx, cy) == PORT_BOTTOM_ACT_NONE);
+        CHECK(PortBottomActiveOldControl(state) == PORT_OLD_LAYOUT_NONE);
+    }
+
+    // Sliding off a pressed touch D-Pad arm releases it immediately without activating another arm.
+    for (int i = 0; i < 4; i++) {
+        const int cx = (dirRects[i].x0 + dirRects[i].x1) / 2;
+        const int cy = (dirRects[i].y0 + dirRects[i].y1) / 2;
+        const int other = (i + 1) % 4;
+        const int ox = (dirRects[other].x0 + dirRects[other].x1) / 2;
+        const int oy = (dirRects[other].y0 + dirRects[other].y1) / 2;
+        PortBottomTouchDown(state, cx, cy, 0.0f, 1.0f);
+        CHECK(PortBottomActiveOldControl(state) == dirs[i]);
+        // Small resistive jitter inside the pressed arm keeps it active without forcing redraws.
+        const uint32_t beforeJitter = state.touchActionCounter;
+        PortBottomTouchMove(state, cx + 1, cy - 1, 0.0f, 1.0f);
+        PortBottomTouchMove(state, cx - 1, cy + 1, 0.0f, 1.0f);
+        CHECK(PortBottomActiveOldControl(state) == dirs[i]);
+        CHECK(state.touchActionCounter == beforeJitter);
+        // Sliding into the center hub releases the button and requests one urgent redraw.
+        PortBottomTouchMove(state, PORT_OLD_LAYOUT_DPAD_X, PORT_OLD_LAYOUT_DPAD_Y, 0.0f, 1.0f);
+        CHECK(PortBottomActiveOldControl(state) == PORT_OLD_LAYOUT_NONE);
+        CHECK(state.touchActionCounter == beforeJitter + 1);
+        // Sliding onto an adjacent arm or outside stays released with no extra redraws.
+        const uint32_t afterSlideOut = state.touchActionCounter;
+        PortBottomTouchMove(state, ox, oy, 0.0f, 1.0f);
+        CHECK(PortBottomActiveOldControl(state) == PORT_OLD_LAYOUT_NONE);
+        CHECK(state.touchActionCounter == afterSlideOut);
+        PortBottomTouchMove(state, 100, 150, 0.0f, 1.0f);
+        CHECK(PortBottomActiveOldControl(state) == PORT_OLD_LAYOUT_NONE);
+        CHECK(state.touchActionCounter == afterSlideOut);
+        // Sliding back onto the originally pressed arm restores it and triggers one redraw.
+        PortBottomTouchMove(state, cx, cy, 0.0f, 1.0f);
+        CHECK(PortBottomActiveOldControl(state) == dirs[i]);
+        CHECK(state.touchActionCounter == afterSlideOut + 1);
+        CHECK(PortBottomTouchUp(state, cx, cy) == PORT_BOTTOM_ACT_NONE);
+        CHECK(PortBottomActiveOldControl(state) == PORT_OLD_LAYOUT_NONE);
+    }
+
+    // Resistive jitter inside shoulder buttons skips redundant redraws while keeping touchdown ownership.
+    const int shoulderX[3] = {50, 160, 260};
+    const PortOldLayoutControl shoulderCtrl[3] = {PORT_OLD_LAYOUT_ZL, PORT_OLD_LAYOUT_BACK, PORT_OLD_LAYOUT_ZR};
+    for (int i = 0; i < 3; i++) {
+        PortBottomTouchDown(state, shoulderX[i], 16, 0.0f, 1.0f);
+        CHECK(PortBottomActiveOldControl(state) == shoulderCtrl[i]);
+        const uint32_t beforeJitter = state.touchActionCounter;
+        PortBottomTouchMove(state, shoulderX[i] + 1, 17, 0.0f, 1.0f);
+        PortBottomTouchMove(state, shoulderX[i] - 1, 15, 0.0f, 1.0f);
+        CHECK(PortBottomActiveOldControl(state) == shoulderCtrl[i]);
+        CHECK(state.touchActionCounter == beforeJitter);
+        PortBottomTouchCancel(state);
+    }
+
+    // Virtual camera stick drags keep requesting redraws so the floating knob tracks thumb motion.
+    PortBottomUiState stickState = Playing();
+    PortBottomTouchDown(stickState, 230, 170, 0.0f, 1.0f);
+    CHECK(PortBottomActiveOldControl(stickState) == PORT_OLD_LAYOUT_STICK);
+    const uint32_t beforeStickDrag = stickState.touchActionCounter;
+    PortBottomTouchMove(stickState, 230, 170, 0.0f, 1.0f);
+    CHECK(stickState.touchActionCounter == beforeStickDrag);
+    PortBottomTouchMove(stickState, 231, 170, 0.0f, 1.0f);
+    CHECK(stickState.touchActionCounter == beforeStickDrag + 1);
+    PortBottomTouchMove(stickState, 240, 165, 0.0f, 1.0f);
+    CHECK(stickState.touchActionCounter == beforeStickDrag + 2);
+    PortBottomTouchCancel(stickState);
+
+    // Tapping the newly expanded right region of the minimap opens Expanded Map and closes back to D-Pad view.
+    CHECK(Tap(state, 224, 170) == PORT_BOTTOM_ACT_NONE);
+    CHECK(Tap(state, 215, 170) == PORT_BOTTOM_ACT_TOGGLE_FULL);
+    CHECK(PortBottomApplyStateAction(state, PORT_BOTTOM_ACT_TOGGLE_FULL));
+    CHECK(PortBottomResolveView(state) == PORT_BOTTOM_VIEW_EXPANDED_MAP);
+    CHECK(PortBottomOldLayoutPage(state) == PORT_OLD_LAYOUT_PAGE_NONE);
+    CHECK(Tap(state, 280, 204) == PORT_BOTTOM_ACT_TOGGLE_FULL);
+    CHECK(PortBottomApplyStateAction(state, PORT_BOTTOM_ACT_TOGGLE_FULL));
+    CHECK(PortBottomResolveView(state) == PORT_BOTTOM_VIEW_OLD_3DS_DPAD && state.followPlayer &&
+          state.rotateWithCamera);
+
+    // Pause Map touch zoom strip stays enabled and active touches never cross page boundaries.
+    PortBottomTouchDown(state, PORT_OLD_LAYOUT_DPAD_X, dirRects[0].y0 + 10, 0.0f, 1.0f);
+    CHECK(PortBottomActiveOldControl(state) == PORT_OLD_LAYOUT_DPAD_UP);
+    state.swapCStickDpad = false;
+    CHECK(PortBottomActiveOldControl(state) == PORT_OLD_LAYOUT_NONE);
+    state.swapCStickDpad = true;
+    PortBottomTouchCancel(state);
+    state.inMenu = true;
+    state.oldLayoutPauseMap = true;
+    CHECK(PortBottomOldLayoutPage(state) == PORT_OLD_LAYOUT_PAGE_PAUSE_MAP);
+}
+
 }  // namespace
 
 int main()
@@ -309,6 +564,7 @@ int main()
     CheckStick();
     CheckLatch();
     CheckViews();
+    CheckSwappedDpadAutoAdjust();
     printf(failures ? "FAIL %d\n" : "PASS old_layout_3ds\n", failures);
     return failures ? 1 : 0;
 }

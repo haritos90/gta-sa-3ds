@@ -583,13 +583,18 @@ void CGame::InitialiseWhenRestarting() {
         MessageLoop();
         if (RsGlobal.quit)
           return;
-        if (bWrongVersion)
-          FrontEndMenuManager.MessageScreen("FES_LOC", true, false);
 #ifdef PLATFORM_3DS
+        if (PcSaveHelper.GetErrorCode() == LOAD_NOT_SUCCESS_WRONG_DATA_SET)
+          FrontEndMenuManager.MessageScreen("3DS_LSV", true, false);
+        else if (bWrongVersion)
+          FrontEndMenuManager.MessageScreen("FES_LOC", true, false);
         else if (PcSaveHelper.GetErrorCode() == LOAD_NOT_SUCCESS_OPEN_ERR ||
                  PcSaveHelper.GetErrorCode() == LOAD_NOT_SUCCESS_READ_ERR ||
                  PcSaveHelper.GetErrorCode() == LOAD_NOT_SUCCESS_CLOSE_ERR)
           FrontEndMenuManager.MessageScreen("3DS_LRD", true, false);
+#else
+        if (bWrongVersion)
+          FrontEndMenuManager.MessageScreen("FES_LOC", true, false);
 #endif
         else
           FrontEndMenuManager.MessageScreen("FED_LFL", true, false);

@@ -11,6 +11,10 @@
 // - written after a fresh build and reused when the full key matches
 #define GTASA_3DS_PLAYERCACHE_PARENT GTASA_3DS_ROOT_PATH "/cache"
 #define GTASA_3DS_PLAYERCACHE_DIR GTASA_3DS_ROOT_PATH "/cache/player"
+
+// Runtime player cache parent and outfit directory paths for the active data root.
+const char *PortPlayerCacheParent();
+const char *PortPlayerCacheDir();
 // Files kept; a write past it drops the oldest
 #define GTASA_3DS_PLAYERCACHE_FILES 8
 // Raised whenever the builder's output changes, or stored outfits may hold a fault

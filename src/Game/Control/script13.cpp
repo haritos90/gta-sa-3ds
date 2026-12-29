@@ -2,6 +2,9 @@
 // MIN_HORIZONTAL_ACCEL first (84aa20)
 #include "../Audio/AEPedSpeechAudioEntity.h"
 #include "../Audio/AudioEngine.h"
+#ifdef PLATFORM_3DS
+#include "../Audio/AEPS2Adpcm.h"
+#endif
 #include "../Core/Camera.h"
 #include "../Core/LoadMonitor.h"
 #include "../Core/Pad.h"
@@ -576,8 +579,14 @@ Int8 CRunningScript::ProcessCommands2500To2599(Int32 CurrCommand) {
     CollectParameters(5);
     pPed = CPools::GetPedPool().GetAt(ScriptParams[0]);
 
+#ifdef PLATFORM_3DS
+    ScriptParams[0] = pPed->Say(
+        AEPS2TranslateScriptSpeechContext((int16_t)ScriptParams[1]), 0, 1.0f,
+        ScriptParams[2], ScriptParams[3], ScriptParams[4]);
+#else
     ScriptParams[0] = pPed->Say(ScriptParams[1], 0, 1.0f, ScriptParams[2],
                                 ScriptParams[3], ScriptParams[4]);
+#endif
     StoreParameters(1);
     return 0;
   case COMMAND_SET_CHAR_SAY_SCRIPT:

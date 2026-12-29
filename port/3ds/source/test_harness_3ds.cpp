@@ -3256,7 +3256,8 @@ void TestInputSoundStart()
 // Open a sound file named after the script and the label, or only end the running one for "-".
 void TestInputSoundFile(const char *label)
 {
-    static const char dir[] = GTASA_3DS_USER_PATH "/Sound";
+    char dir[96];
+    snprintf(dir, sizeof(dir), "%s/Sound", PortDataUserPath());
     TestInputSoundStop();
     if (strcmp(label, "-") == 0)
         return;

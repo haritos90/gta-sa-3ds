@@ -14,7 +14,6 @@
 
 namespace {
 
-const char DIRECTORY[] = GTASA_3DS_USER_PATH "/Shots";
 // Below the disc reader, stream and log threads that share the core.
 const int WRITER_PRIORITY = 0x34;
 const size_t WRITER_STACK_BYTES = 16 * 1024;
@@ -26,7 +25,7 @@ const size_t FILE_BUFFER_BYTES = 64 * 1024;
 
 struct Frame {
     unsigned char *pixels;
-    char path[96];
+    char path[128];
     int fbWidth, fbHeight;
     // Copied by the main thread, then written by the writer
     bool copied, written;
@@ -66,7 +65,9 @@ bool WriteFrame(const Frame &frame, bool rgb565, int width)
 void WritePair()
 {
     u64 start = svcGetSystemTick();
-    mkdir(DIRECTORY, 0777);
+    char dir[96];
+    snprintf(dir, sizeof(dir), "%s/Shots", PortDataUserPath());
+    mkdir(dir, 0777);
     top.written = WriteFrame(top, false, 400);
     bottom.written = WriteFrame(bottom, true, 320);
     writeTicks = svcGetSystemTick() - start;
@@ -138,9 +139,11 @@ void PortShotTake(const char *name, const char *label)
     if (storage) {
         top.pixels = storage;
         bottom.pixels = storage + TOP_BYTES;
+        char dir[96];
+        snprintf(dir, sizeof(dir), "%s/Shots", PortDataUserPath());
         snprintf(shotLabel, sizeof(shotLabel), "%s", label);
-        snprintf(top.path, sizeof(top.path), "%s/%s-%s-top.bmp", DIRECTORY, name, label);
-        snprintf(bottom.path, sizeof(bottom.path), "%s/%s-%s-bottom.bmp", DIRECTORY, name, label);
+        snprintf(top.path, sizeof(top.path), "%s/%s-%s-top.bmp", dir, name, label);
+        snprintf(bottom.path, sizeof(bottom.path), "%s/%s-%s-bottom.bmp", dir, name, label);
         top.copied = PortRenderCopyTopFrame(top.pixels, TOP_BYTES, &top.fbWidth, &top.fbHeight);
         bottom.copied = PortRenderCopyBottomFrame(bottom.pixels, BOTTOM_BYTES, &bottom.fbWidth, &bottom.fbHeight);
     }

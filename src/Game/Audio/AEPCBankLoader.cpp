@@ -20,6 +20,7 @@
 #include "AEAudioUtility.h"
 #include "AEMP3BankLoader.h"
 #ifdef PLATFORM_3DS
+#include "AEPS2Adpcm.h"
 #include "diag_hooks_3ds.h"
 #endif
 
@@ -971,14 +972,27 @@ void CAEBankLoader::UpdateVirtualChannels(tVirtualChannelSettings *pSettings,
               if (validRange && uEnd >= (UInt32)rawStart &&
                   uEnd <= slot.NumBytes &&
                   uEnd - (UInt32)rawStart <= 0x7fffffffu) {
-                const UInt32 uSoundBytes = uEnd - (UInt32)rawStart;
+                const UInt32 uRawBytes = uEnd - (UInt32)rawStart;
+                const bool adpcmSfx = AEPS2AudioUsesAdpcmSfx();
+                const UInt32 uSoundBytes =
+                    adpcmSfx ? (UInt32)AEPS2AdpcmToPcmBytes(uRawBytes)
+                             : uRawBytes;
                 const Int16 SoundLength =
                     (Int16)CAEAudioUtility::ConvertFromBytesToMS(
                         uSoundBytes, sound.Frequency, 1);
                 const int LoopStartOffset = sound.LoopStartOffset;
                 Int16 LoopStartTime = (Int16)-1;
-                if (LoopStartOffset >= 0 &&
-                    (UInt32)LoopStartOffset <= uSoundBytes / 2u) {
+                if (adpcmSfx) {
+                  if (LoopStartOffset >= 0 &&
+                      (UInt32)LoopStartOffset < uRawBytes) {
+                    const UInt32 loopBytes =
+                        (UInt32)AEPS2AdpcmToPcmBytes((size_t)LoopStartOffset);
+                    LoopStartTime =
+                        (Int16)CAEAudioUtility::ConvertFromBytesToMS(
+                            loopBytes, sound.Frequency, 1);
+                  }
+                } else if (LoopStartOffset >= 0 &&
+                           (UInt32)LoopStartOffset <= uSoundBytes / 2u) {
                   const UInt32 loopBytes = (UInt32)LoopStartOffset * 2u;
                   LoopStartTime =
                       (Int16)CAEAudioUtility::ConvertFromBytesToMS(

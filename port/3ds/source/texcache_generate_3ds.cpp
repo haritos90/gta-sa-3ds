@@ -34,19 +34,21 @@
 
 namespace {
 
-const char DATA_DIRECTORY[] = GTASA_3DS_ROOT_PATH;
-const char CACHE_DIRECTORY[] = GTASA_3DS_ROOT_PATH "/texcache";
-const char CACHE_PATH[] = GTASA_3DS_ROOT_PATH "/texcache/textures.cache";
-const char TEMPORARY_PATH[] = GTASA_3DS_ROOT_PATH "/texcache/textures.cache.tmp";
-const char RETRY_PATH[] = GTASA_3DS_ROOT_PATH "/texcache/textures.cache.retries";
-// Test switch: cache in user/, sources listed inside
-const char TEST_MARKER[] = GTASA_3DS_USER_PATH "/texcache-test";
-const char TEST_CACHE_PATH[] = GTASA_3DS_USER_PATH "/textures.cache";
-const char TEST_TEMPORARY_PATH[] = GTASA_3DS_USER_PATH "/textures.cache.tmp";
-const char TEST_RETRY_PATH[] = GTASA_3DS_USER_PATH "/textures.cache.retries";
-// Appended up to the size cap, then restarted: the rate after a session
-const char CARD_LOG[] = GTASA_3DS_USER_PATH "/texcache.log";
+// Path buffers populated dynamically from the active data root.
+char g_cachePathBuf[96];
+char g_tempPathBuf[96];
+char g_retryPathBuf[96];
 const long CARD_LOG_MAX_BYTES = 256 * 1024;
+
+void FormatDataSubpath(char *out, size_t size, const char *suffix)
+{
+    snprintf(out, size, "%s/%s", PortDataRootPath(), suffix);
+}
+
+void FormatUserSubpath(char *out, size_t size, const char *suffix)
+{
+    snprintf(out, size, "%s/%s", PortDataUserPath(), suffix);
+}
 // ETC1 encoder preset used during console cache generation.
 const int ENCODER = TexCache::ENCODER_MEDIUM;
 // Core 2, core 0, and core 1 behind a switch
@@ -153,6 +155,7 @@ unsigned skippedSources;
 uint64_t copiedBytes;
 PendingNotice pendingNotice;
 int pendingNoticeStatus;
+PortTexCacheDataSet detectedDataSet = PORT_TEXCACHE_DATASET_UNKNOWN;
 #ifdef GTASA_3DS_TEST_HARNESS
 // Entries after which a test run stops as the player would, 0: none
 unsigned testStopAfter;
@@ -200,9 +203,11 @@ u64 TicksToMs(u64 ticks)
 void Report(const char *event, const char *detail)
 {
     PortDiagEvent(event, detail);
+    char cardLog[128];
+    FormatUserSubpath(cardLog, sizeof(cardLog), "texcache.log");
     struct stat info;
-    bool reset = stat(CARD_LOG, &info) == 0 && info.st_size >= CARD_LOG_MAX_BYTES;
-    FILE *file = fopen(CARD_LOG, reset ? "w" : "a");
+    bool reset = stat(cardLog, &info) == 0 && info.st_size >= CARD_LOG_MAX_BYTES;
+    FILE *file = fopen(cardLog, reset ? "w" : "a");
     if (!file)
         return;
     time_t now = time(NULL);
@@ -492,7 +497,148 @@ Stages ComputeStages(const Progress &now, double seconds)
     return stages;
 }
 
-void Draw(const Progress &now, const Totals &totals, const Rates &rates, bool counting, bool resuming)
+enum SampleFormat {
+    SAMPLE_NONE = 0,
+    SAMPLE_DXT = 1,
+    SAMPLE_PALETTISED = 2,
+};
+
+// Classify the first texture header inside a RenderWare dictionary prefix.
+SampleFormat ClassifyTxdHead(const uint8_t *data, size_t bytes)
+{
+    const size_t CHUNK_HEAD = 12;
+    const size_t TEXTURE_HEAD = 88;
+    if (bytes < 2 * CHUNK_HEAD + 4)
+        return SAMPLE_NONE;
+    if (TexCache::Read32(data) != TexCache::RW_TEXDICTIONARY)
+        return SAMPLE_NONE;
+    if (TexCache::Read32(data + CHUNK_HEAD) != TexCache::RW_STRUCT)
+        return SAMPLE_NONE;
+    uint32_t dictStructLen = TexCache::Read32(data + CHUNK_HEAD + 4);
+    if (dictStructLen < 4 || dictStructLen > bytes - 2 * CHUNK_HEAD)
+        return SAMPLE_NONE;
+    if (!TexCache::Read16(data + 2 * CHUNK_HEAD))
+        return SAMPLE_NONE;
+    size_t offset = 2 * CHUNK_HEAD + dictStructLen;
+    while (offset + CHUNK_HEAD <= bytes) {
+        uint32_t type = TexCache::Read32(data + offset);
+        uint32_t len = TexCache::Read32(data + offset + 4);
+        if (type == TexCache::RW_TEXTURENATIVE) {
+            size_t structOff = offset + CHUNK_HEAD;
+            if (structOff + CHUNK_HEAD + TEXTURE_HEAD > bytes)
+                return SAMPLE_NONE;
+            if (TexCache::Read32(data + structOff) != TexCache::RW_STRUCT)
+                return SAMPLE_NONE;
+            if (TexCache::Read32(data + structOff + 4) < TEXTURE_HEAD)
+                return SAMPLE_NONE;
+            const uint8_t *hdr = data + structOff + CHUNK_HEAD;
+            uint32_t platform = TexCache::Read32(hdr);
+            uint32_t rasterFormat = TexCache::Read32(hdr + 72);
+            uint32_t d3dFormat = TexCache::Read32(hdr + 76);
+            uint8_t flags = hdr[87];
+            if (platform == 9) {
+                if ((rasterFormat & 0x6000u) != 0 || d3dFormat == 41u)
+                    return SAMPLE_PALETTISED;
+                if (d3dFormat == 0x31545844u || d3dFormat == 0x32545844u || d3dFormat == 0x33545844u ||
+                    d3dFormat == 0x34545844u || d3dFormat == 0x35545844u)
+                    return SAMPLE_DXT;
+                return SAMPLE_NONE;
+            }
+            if (platform == 8) {
+                if (flags >= 1u && flags <= 5u)
+                    return SAMPLE_DXT;
+                if (flags == 0u && (rasterFormat & 0x6000u) != 0)
+                    return SAMPLE_PALETTISED;
+                return SAMPLE_NONE;
+            }
+            return SAMPLE_NONE;
+        }
+        if (len > bytes - (offset + CHUNK_HEAD))
+            return SAMPLE_NONE;
+        offset += CHUNK_HEAD + len;
+    }
+    return SAMPLE_NONE;
+}
+
+// Sample texture headers from one source kind to distinguish PC from PS2 assets.
+void SampleSourceKind(const TexCache::CacheGenerator &plan, uint32_t targetKind, unsigned *dxtCount,
+                      unsigned *palCount)
+{
+    const unsigned MAX_DECISIVE = 16;
+    const unsigned MAX_PROBED = 64;
+    unsigned probed = 0;
+    uint8_t head[256];
+    for (uint32_t s = 0; s < plan.SourceCount() && probed < MAX_PROBED && (*dxtCount + *palCount) < MAX_DECISIVE;
+         s++) {
+        const TexCache::GenerateSource &source = plan.Source(s);
+        if (source.kind != targetKind || source.absent)
+            continue;
+        if (source.kind == TexCache::SECTION_IMG && !source.file)
+            continue;
+        for (uint32_t i = 0;
+             i < source.itemCount && probed < MAX_PROBED && (*dxtCount + *palCount) < MAX_DECISIVE; i++) {
+            const TexCache::GenerateItem &item = plan.Item(source.firstItem + i);
+            size_t got = 0;
+            if (source.kind == TexCache::SECTION_IMG) {
+                uint64_t offset = (uint64_t)item.slot.sourceSector * TexCache::SECTOR_BYTES;
+                uint64_t avail = offset < source.bytes ? source.bytes - offset : 0;
+                uint64_t entryBytes = (uint64_t)item.slot.sourceSectors * TexCache::SECTOR_BYTES;
+                if (entryBytes < avail)
+                    avail = entryBytes;
+                size_t want = avail < sizeof(head) ? (size_t)avail : sizeof(head);
+                long seekPos = (long)offset;
+                if (want > 0 && seekPos >= 0 && (uint64_t)seekPos == offset &&
+                    fseek(source.file, seekPos, SEEK_SET) == 0)
+                    got = fread(head, 1, want, source.file);
+                if (ferror(source.file))
+                    clearerr(source.file);
+            } else if (source.fullPath) {
+                FILE *file = fopen(source.fullPath, "rb");
+                if (file) {
+                    got = fread(head, 1, sizeof(head), file);
+                    fclose(file);
+                }
+            }
+            probed++;
+            SampleFormat sample = ClassifyTxdHead(head, got);
+            if (sample == SAMPLE_DXT)
+                (*dxtCount)++;
+            else if (sample == SAMPLE_PALETTISED)
+                (*palCount)++;
+        }
+    }
+}
+
+// Identify PC DXT versus converted PS2 palettised textures from planned sources.
+PortTexCacheDataSet DetectDataSet(const TexCache::CacheGenerator &plan)
+{
+    unsigned dxt = 0;
+    unsigned pal = 0;
+    // Check IMG archives first so mixed folders follow the world archive set.
+    SampleSourceKind(plan, TexCache::SECTION_IMG, &dxt, &pal);
+    if (!dxt && !pal)
+        SampleSourceKind(plan, TexCache::SECTION_LOOSE, &dxt, &pal);
+    if (dxt > 0 && dxt >= pal * 4)
+        return PORT_TEXCACHE_DATASET_PC;
+    if (pal > 0 && pal >= dxt * 4)
+        return PORT_TEXCACHE_DATASET_PS2;
+    return PORT_TEXCACHE_DATASET_UNKNOWN;
+}
+
+const char *DataSetName(PortTexCacheDataSet dataSet)
+{
+    switch (dataSet) {
+    case PORT_TEXCACHE_DATASET_PC:
+        return "pc";
+    case PORT_TEXCACHE_DATASET_PS2:
+        return "ps2";
+    default:
+        return "unknown";
+    }
+}
+
+void Draw(const Progress &now, const Totals &totals, const Rates &rates, bool counting, bool resuming,
+          PortTexCacheDataSet dataSet)
 {
     char textures[48], dictionaries[48], elapsed[48], eta[48], duration[24];
     if (counting)
@@ -522,7 +668,7 @@ void Draw(const Progress &now, const Totals &totals, const Rates &rates, bool co
     PortProgressState state;
     memset(&state, 0, sizeof(state));
     state.title = PortLocGet("prog.tex.title");
-    state.subtitle = PortLocGet(resuming ? "prog.tex.sub_resume" : "prog.tex.sub");
+    state.subtitle = PortLocGet(PortTexCacheSubtitleKey(dataSet, resuming));
     state.fraction = counting ? -1.0f : (float)rates.fraction;
     state.rows = rows;
     state.rowCount = (int)(sizeof(rows) / sizeof(rows[0]));
@@ -708,7 +854,9 @@ bool ListWithSizes(const char *path, TexCache::ListAdd add, void *context)
 // - stop=N ends the run after N dictionaries, and the game starts
 void ReadTestSources(TexCache::CacheGenerator *plan)
 {
-    FILE *file = fopen(TEST_MARKER, "rb");
+    char testMarker[128];
+    FormatUserSubpath(testMarker, sizeof(testMarker), "texcache-test");
+    FILE *file = fopen(testMarker, "rb");
     char line[128], detail[160];
     while (file && fgets(line, sizeof(line), file)) {
         size_t length = strlen(line);
@@ -880,9 +1028,30 @@ unsigned ReportSkippedWork(const TexCache::CacheGenerator &plan, unsigned report
 
 }  // namespace
 
+const char *PortTexCacheSubtitleKey(PortTexCacheDataSet dataSet, bool resuming)
+{
+    switch (dataSet) {
+    case PORT_TEXCACHE_DATASET_PC:
+        return resuming ? "prog.tex.sub_resume" : "prog.tex.sub";
+    case PORT_TEXCACHE_DATASET_PS2:
+        return resuming ? "prog.tex.sub_resume_ps2" : "prog.tex.sub_ps2";
+    default:
+        return resuming ? "prog.tex.sub_resume_game" : "prog.tex.sub_game";
+    }
+}
+
+PortTexCacheDataSet PortTexCacheDetectedDataSet()
+{
+    return detectedDataSet;
+}
+
 const char *PortTexCachePath()
 {
-    return TestMode() ? TEST_CACHE_PATH : CACHE_PATH;
+    if (TestMode())
+        FormatUserSubpath(g_cachePathBuf, sizeof(g_cachePathBuf), "textures.cache");
+    else
+        FormatDataSubpath(g_cachePathBuf, sizeof(g_cachePathBuf), "texcache/textures.cache");
+    return g_cachePathBuf;
 }
 
 uint64_t PortTexCacheCopiedBytes()
@@ -896,6 +1065,7 @@ PortTexCachePlanResult PortTexCachePlan()
     copiedBytes = 0;
     pendingNotice = NOTICE_NONE;
     pendingNoticeStatus = TexCache::OK;
+    detectedDataSet = PORT_TEXCACHE_DATASET_UNKNOWN;
     if (generator) {
         delete generator;
         generator = NULL;
@@ -909,16 +1079,25 @@ PortTexCachePlanResult PortTexCachePlan()
     if (test)
         PortDiagEvent("test switch", "texcache test, user/textures.cache");
     else {
+        char cacheDirectory[96];
+        FormatDataSubpath(cacheDirectory, sizeof(cacheDirectory), "texcache");
         // An open costs less than a failed mkdir
-        DIR *existing = opendir(CACHE_DIRECTORY);
+        DIR *existing = opendir(cacheDirectory);
         if (existing)
             closedir(existing);
         else
-            mkdir(CACHE_DIRECTORY, 0777);
+            mkdir(cacheDirectory, 0777);
     }
-    const char *cachePath = test ? TEST_CACHE_PATH : CACHE_PATH;
-    const char *temporaryPath = test ? TEST_TEMPORARY_PATH : TEMPORARY_PATH;
-    const char *retryPath = test ? TEST_RETRY_PATH : RETRY_PATH;
+    const char *cachePath = PortTexCachePath();
+    if (test) {
+        FormatUserSubpath(g_tempPathBuf, sizeof(g_tempPathBuf), "textures.cache.tmp");
+        FormatUserSubpath(g_retryPathBuf, sizeof(g_retryPathBuf), "textures.cache.retries");
+    } else {
+        FormatDataSubpath(g_tempPathBuf, sizeof(g_tempPathBuf), "texcache/textures.cache.tmp");
+        FormatDataSubpath(g_retryPathBuf, sizeof(g_retryPathBuf), "texcache/textures.cache.retries");
+    }
+    const char *temporaryPath = g_tempPathBuf;
+    const char *retryPath = g_retryPathBuf;
     // Kept on exit: workers may still hold it
     generator = new TexCache::CacheGenerator(ENCODER, TexCache::GENERATOR_CONSOLE);
     TexCache::CacheGenerator &plan = *generator;
@@ -932,11 +1111,10 @@ PortTexCachePlanResult PortTexCachePlan()
     plan.SetRetryFile(retryPath, GTASA_3DS_VERSION);
     char detail[360];
     listArchiveOpen = R_SUCCEEDED(FSUSER_OpenArchive(&listArchive, ARCHIVE_SDMC, fsMakePath(PATH_EMPTY, "")));
-    bool planned = plan.Plan(DATA_DIRECTORY);
+    bool planned = plan.Plan(PortDataRootPath());
     if (listArchiveOpen)
         FSUSER_CloseArchive(listArchive);
     listArchiveOpen = false;
-    u64 openStart = osGetTime();
     if (!planned) {
         copiedBytes = TexCache::ProbeForeignCopyBytes(cachePath, TexCache::GENERATOR_CONSOLE);
         Report("texcache generate", "sources unreadable; the cache stays as it is");
@@ -945,6 +1123,8 @@ PortTexCachePlanResult PortTexCachePlan()
         pendingNotice = NOTICE_PLAN_FAILED;
         return PORT_TEXCACHE_NEEDS_UI;
     }
+    detectedDataSet = DetectDataSet(plan);
+    u64 openStart = osGetTime();
     int status = plan.Open(cachePath, temporaryPath, true);
     u64 planMs = openStart - planStart, openMs = osGetTime() - openStart;
     if (status == TexCache::ERR_INCOMPLETE) {
@@ -1094,6 +1274,8 @@ bool PortTexCacheRun()
     TexCache::Initialise();
 
     bool resuming = plan.IsResuming();
+    if (detectedDataSet == PORT_TEXCACHE_DATASET_UNKNOWN)
+        detectedDataSet = DetectDataSet(plan);
     PortProgressScreenBegin(true);
 
     LightLock_Init(&lock);
@@ -1131,7 +1313,7 @@ bool PortTexCacheRun()
     {
         SleepHold sleepHold;
         // Draw initial counting frame immediately
-        Draw(progress, totals, rates, true, resuming);
+        Draw(progress, totals, rates, true, resuming, detectedDataSet);
         u64 drawnMs = osGetTime();
         for (uint32_t i = 0; i < plan.ItemCount() && !exitRequested; i++) {
             if (plan.Item(i).action != TexCache::GENERATE_KEEP)
@@ -1143,12 +1325,14 @@ bool PortTexCacheRun()
                     break;
                 }
                 PortSuspendOnResumeFrame();
-                Draw(progress, totals, rates, true, resuming);
+                Draw(progress, totals, rates, true, resuming, detectedDataSet);
                 drawnMs = osGetTime();
             }
         }
-        snprintf(detail, sizeof(detail), "%u dictionaries, %u textures to convert or copy; counted in %llu ms",
-                 totals.dictionaries, totals.textures, (unsigned long long)(osGetTime() - startMs));
+        snprintf(detail, sizeof(detail),
+                 "%u dictionaries, %u textures to convert or copy (dataset=%s); counted in %llu ms",
+                 totals.dictionaries, totals.textures, DataSetName(detectedDataSet),
+                 (unsigned long long)(osGetTime() - startMs));
         Report("texcache generate", detail);
 
         startMs = osGetTime();
@@ -1187,7 +1371,7 @@ bool PortTexCacheRun()
         unsigned minute = 0;
         if (started && !exitRequested) {
             rates = ComputeRates(now, totals, startMs);
-            Draw(now, totals, rates, false, resuming);
+            Draw(now, totals, rates, false, resuming, detectedDataSet);
             drawnMs = osGetTime();
         }
         while (started && !ThreadsFinished()) {
@@ -1212,7 +1396,7 @@ bool PortTexCacheRun()
             if (heap > baseHeap && heap - baseHeap > peakHeap)
                 peakHeap = heap - baseHeap;
             if (osGetTime() - drawnMs >= DRAW_MS) {
-                Draw(now, totals, rates, false, resuming);
+                Draw(now, totals, rates, false, resuming, detectedDataSet);
                 drawnMs = osGetTime();
             }
             if (osGetTime() - loggedMs >= LOG_MS) {
@@ -1254,7 +1438,7 @@ bool PortTexCacheRun()
         rates = ComputeRates(now, totals, startMs);
         if (allStopped && !exitRequested && !stoppedEarly && started && !failure) {
             rates.fraction = 1.0;
-            Draw(now, totals, rates, false, resuming);
+            Draw(now, totals, rates, false, resuming, detectedDataSet);
         }
     }
     int status = TexCache::OK;

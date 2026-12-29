@@ -26,7 +26,6 @@
 
 namespace {
 
-const char IMG_PATH[] = GTASA_3DS_ROOT_PATH "/models/gta3.img";
 const unsigned STRIDE = 32;
 const unsigned DICTIONARY_BLOCKS = 768;
 const unsigned SAMPLE_BLOCKS = 65536;
@@ -147,7 +146,9 @@ void AddDictionary(const uint8_t *data, size_t bytes, Sample *sample)
 
 bool LoadSample(Sample *sample)
 {
-    FILE *file = fopen(IMG_PATH, "rb");
+    char imgPath[96];
+    snprintf(imgPath, sizeof(imgPath), "%s/models/gta3.img", PortDataRootPath());
+    FILE *file = fopen(imgPath, "rb");
     if (!file)
         return false;
     u64 start = svcGetSystemTick();

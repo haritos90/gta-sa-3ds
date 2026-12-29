@@ -410,6 +410,7 @@ endif()
 add_library(gtasa_platform OBJECT
   ${PLATFORM_GAME_SOURCES}
   ${PLATFORM_OPTIONAL_SOURCES}
+  source/data_root_3ds.cpp
   source/early_screen_3ds.cpp
   source/bottom_pickers_3ds.cpp
   source/bottom_ui_state_3ds.cpp
@@ -531,6 +532,7 @@ set_property(SOURCE
   source/banner_repack_3ds.cpp
   source/banner_repack_sys_3ds.c
   source/cheat_keyboard_3ds.cpp
+  source/data_root_3ds.cpp
   source/loc_3ds.cpp
   source/old_layout_3ds.cpp
   source/updater_core_3ds.cpp

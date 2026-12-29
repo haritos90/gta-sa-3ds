@@ -199,7 +199,7 @@ int PortSettingsSanitizeWorldShadows(int value)
     if (value == PORT_WORLD_SHADOW_ATLAS)
         return PORT_WORLD_SHADOW_ATLAS;
     if (value == PORT_WORLD_SHADOW_STENCIL)
-        return PORT_WORLD_SHADOW_STENCIL;
+        return PortVfxIsPs2Data() ? PORT_WORLD_SHADOW_ATLAS : PORT_WORLD_SHADOW_STENCIL;
     return PORT_WORLD_SHADOW_OFF;
 }
 

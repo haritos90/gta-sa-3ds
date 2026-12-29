@@ -3964,6 +3964,7 @@ void CMenuManager::UserInput() {
         CurrentScreen == SCR_CONTROLLER_JOYPADSETTINGS ||
         CurrentScreen == SCR_3DS_STICK_MAP ||
         CurrentScreen == SCR_3DS_BANNER ||
+        CurrentScreen == SCR_3DS_EDITION ||
 #endif
         CurrentScreen == SCR_CONTROLLER_CONFIG_PC ||
         CurrentScreen == SCR_CONTROLLER_MOUSESETTINGS ||
@@ -3996,6 +3997,7 @@ void CMenuManager::UserInput() {
       case MENUOPT_3DS_GAME_RESET_PC:
       case MENUOPT_3DS_GAME_RESET_PS2:
       case MENUOPT_3DS_BANNER_APPLY:
+      case MENUOPT_3DS_EDITION_SWITCH:
       case MENUOPT_3DS_GFX_CANCEL:
 #endif
       case MENUOPT_SLIDER_MUSICVOLUME:

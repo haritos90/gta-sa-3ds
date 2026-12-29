@@ -101,7 +101,7 @@ bool CColAccel::readCache() {
   uint32 started = PortColCacheMilliseconds();
   PortColCacheReader reader;
   PortColCacheStatus status =
-      PortColCacheOpen(&reader, GTASA_3DS_COLCACHE_PATH, layoutKey());
+      PortColCacheOpen(&reader, PortColCachePath(), layoutKey());
   CColAccelTotals totals;
   if (status == PORT_COLCACHE_OK &&
       !PortColCacheRead(&reader, &totals, sizeof(totals)))
@@ -207,7 +207,7 @@ void CColAccel::writeCache() {
   };
   uint32_t bytes = 0;
   PortColCacheStatus status = PortColCacheWrite(
-      GTASA_3DS_COLCACHE_DIR, GTASA_3DS_COLCACHE_PATH, layoutKey(), chunks,
+      PortColCacheDir(), PortColCachePath(), layoutKey(), chunks,
       sizeof(chunks) / sizeof(chunks[0]), &bytes);
   if (status == PORT_COLCACHE_OK)
     snprintf(detail, sizeof(detail), "written %u bytes in %u ms",

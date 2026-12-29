@@ -17,6 +17,9 @@
 
 // getDvdGamePath
 #include "../win/osw.h"
+#ifdef PLATFORM_3DS
+#include "AEPS2Adpcm.h"
+#endif
 
 // The numbers left bare in this file (#4452): the file names' room past the
 // pack's base name (47 and 21 characters, for the folders, the extension and
@@ -220,10 +223,15 @@ CAEDataStream *CAETrackLoader::GetDataStream(unsigned int TrackID) {
       fileName,
       m_pStreamPackTable[m_pTrackLookupTable[TrackID].PackFile].BaseFilename);
 
+#ifdef PLATFORM_3DS
+  const bool encrypted = !AEPS2AudioUsesAdpcmStreams();
+#else
+  const bool encrypted = true;
+#endif
   CAEDataStream *stream = new CAEDataStream(
       TrackID, fileName,
       m_pTrackLookupTable[TrackID].FileOffset + sizeof(tTrackHeader),
-      m_pTrackLookupTable[TrackID].NumBytes, true);
+      m_pTrackLookupTable[TrackID].NumBytes, encrypted);
 
   if (!stream->Initialise()) {
     if (stream)
@@ -267,9 +275,19 @@ tTrackHeader *CAETrackLoader::ReadTrackHeader(unsigned int TrackID) {
       fileName,
       m_pStreamPackTable[m_pTrackLookupTable[TrackID].PackFile].BaseFilename);
 
+#ifdef PLATFORM_3DS
+  const bool adpcmStreams = AEPS2AudioUsesAdpcmStreams();
+  const bool encrypted = !adpcmStreams;
+  const unsigned int readSize =
+      adpcmStreams ? (unsigned int)sizeof(tTrackHeader)
+                   : m_pTrackLookupTable[TrackID].NumBytes;
+#else
+  const bool encrypted = true;
+  const unsigned int readSize = m_pTrackLookupTable[TrackID].NumBytes;
+#endif
   CAEDataStream *stream = new CAEDataStream(
-      TrackID, fileName, m_pTrackLookupTable[TrackID].FileOffset,
-      m_pTrackLookupTable[TrackID].NumBytes, true);
+      TrackID, fileName, m_pTrackLookupTable[TrackID].FileOffset, readSize,
+      encrypted);
 
   if (!stream->Initialise()) {
     delete stream;

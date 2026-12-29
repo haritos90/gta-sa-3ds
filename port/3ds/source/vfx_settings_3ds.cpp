@@ -1,6 +1,7 @@
 // Runtime visual effects toggle state and lookup names.
 #include "vfx_settings_3ds.h"
 
+#include "data_root_3ds.h"
 #include "wide_aa_3ds.h"
 
 #include <stddef.h>
@@ -17,6 +18,7 @@ const char *const vfxNames[PORT_VFX_COUNT] = {
 
 int top2dMode = PORT_TOP_2D_NORMAL;
 bool oldModelLimits = false;
+bool ps2DataSet = false;
 int skyCutOverride = -1;
 bool bilinearMip = false;
 int shadowAtlasOverride = -1;
@@ -68,6 +70,10 @@ void PortVfxSetTop2DMode(int mode) { top2dMode = PortTop2DSanitizeMode(mode); }
 void PortVfxSetOldModelLimits(bool active) { oldModelLimits = active; }
 bool PortVfxGetOldModelLimits() { return oldModelLimits; }
 
+void PortVfxSetPs2DataSet(bool active) { ps2DataSet = active; }
+bool PortVfxGetPs2DataSet() { return ps2DataSet; }
+bool PortVfxIsPs2Data() { return ps2DataSet || PortDataIsPs2(); }
+
 void PortVfxSetSkyCutOverride(int mode) { skyCutOverride = mode < 0 ? -1 : (mode != 0 ? 1 : 0); }
 int PortVfxGetSkyCutOverride() { return skyCutOverride; }
 
@@ -83,6 +89,8 @@ int PortVfxGetShadowAtlasOverride() { return shadowAtlasOverride; }
 
 void PortVfxSetWorldShadowMode(int mode)
 {
+    if (mode == 2 && PortVfxIsPs2Data())
+        mode = 1;
     if (mode == 2) {
         vfxEnabled[PORT_VFX_STENCIL_SHADOWS] = true;
         shadowAtlasOverride = 0;
@@ -102,7 +110,7 @@ int PortVfxGetWorldShadowMode()
     if (!vfxEnabled[PORT_VFX_STENCIL_SHADOWS])
         return 0;
     if (shadowAtlasOverride == 0)
-        return 2;
+        return PortVfxIsPs2Data() ? 1 : 2;
     return 1;
 }
 
@@ -110,6 +118,8 @@ bool PortVfxUseShadowAtlas()
 {
     if (!vfxEnabled[PORT_VFX_SHADOWS])
         return false;
+    if (PortVfxIsPs2Data())
+        return shadowAtlasOverride == 1 || vfxEnabled[PORT_VFX_STENCIL_SHADOWS];
     if (shadowAtlasOverride >= 0)
         return shadowAtlasOverride != 0;
     return vfxEnabled[PORT_VFX_STENCIL_SHADOWS];
@@ -117,6 +127,8 @@ bool PortVfxUseShadowAtlas()
 
 bool PortVfxUseLegacyStencilShadows()
 {
+    if (PortVfxIsPs2Data())
+        return false;
     return PortVfxGetStencilShadows() && !PortVfxUseShadowAtlas();
 }
 

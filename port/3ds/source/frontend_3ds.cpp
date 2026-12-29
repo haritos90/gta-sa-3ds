@@ -109,6 +109,7 @@ int32 gChosenCStickDeadzone = -1;
 int8 gChosenStickCurve = -1;
 int8 gChosenVehicleCamera = -1;
 int8 gChosenFootCamera = -1;
+int8 gChosenSwapCStickDpad = -1;
 int8 gChosenGyroAimMode = -1;
 int32 gChosenGyroSensitivity = -1;
 int8 gChosenGyroLockBreak = -1;
@@ -272,16 +273,17 @@ static const PortScreenOverride kScreenOverrides[] = {
       SCR_OPTIONS,
       0,
       {
-          {MENUOPT_3DS_BUTTON_MAP, "3DS_BTM", TI_ENTER, SCR_3DS_BUTTON_MAP, 320, 140, MENU_ALIGN_CENTRE},
-          {MENUOPT_JUMP, "3DS_STM", TI_ENTER, SCR_3DS_STICK_MAP, 320, 174, MENU_ALIGN_CENTRE},
-          {MENUOPT_JUMP, "FEJ_TIT", TI_ENTER, SCR_CONTROLLER_JOYPADSETTINGS, 320, 208, MENU_ALIGN_CENTRE},
-          {MENUOPT_JUMP, "FET_DEF", TI_ENTER, SCR_DEFAULT_CONTROLS, 320, 258, MENU_ALIGN_CENTRE},
-          {MENUOPT_BACK, "FEDS_TB", TI_ENTER, 0, 320, 300, MENU_ALIGN_CENTRE},
+          {MENUOPT_3DS_BUTTON_MAP, "3DS_BTM", TI_ENTER, SCR_3DS_BUTTON_MAP, 320, 130, MENU_ALIGN_CENTRE},
+          {MENUOPT_JUMP, "3DS_STM", TI_ENTER, SCR_3DS_STICK_MAP, 320, 164, MENU_ALIGN_CENTRE},
+          {MENUOPT_JUMP, "FEJ_TIT", TI_ENTER, SCR_CONTROLLER_JOYPADSETTINGS, 320, 198, MENU_ALIGN_CENTRE},
+          {MENUOPT_3DS_SWAP_CSTICK_DPAD, "3DS_SCD", TI_OPTION, SCR_CONTROLLER_CONFIG_PC, 57, 236, MENU_ALIGN_LEFT},
+          {MENUOPT_JUMP, "FET_DEF", TI_ENTER, SCR_DEFAULT_CONTROLS, 320, 290, MENU_ALIGN_CENTRE},
+          {MENUOPT_BACK, "FEDS_TB", TI_ENTER, 0, 320, 336, MENU_ALIGN_CENTRE},
       }}},
     {SCR_DEFAULT_CONTROLS,
      {"FET_CTL",
       SCR_CONTROLLER_CONFIG_PC,
-      3,
+      4,
       {
           {MENU_SUBTITLE, "FED_RDP", TI_STRING, 0, 0, 0, 0},
           {MENUOPT_JUMP, "FEM_NO", TI_ENTER, SCR_CONTROLLER_CONFIG_PC, 320, 225, MENU_ALIGN_CENTRE},
@@ -410,6 +412,15 @@ static const PortScreenOverride kScreenOverrides[] = {
       {
           {MENUOPT_3DS_BANNER_PRESET, "3DS_BPR", TI_OPTION, SCR_3DS_BANNER, 57, 140, MENU_ALIGN_LEFT},
           {MENUOPT_3DS_BANNER_APPLY, "3DS_BAP", TI_ENTER, SCR_3DS_BANNER, 320, 180, MENU_ALIGN_CENTRE},
+          {MENUOPT_BACK, "FEDS_TB", TI_ENTER, SCR_OPTIONS, 320, 382, MENU_ALIGN_CENTRE},
+      }}},
+    {SCR_3DS_EDITION,
+     {"3DS_EDT",
+      SCR_OPTIONS,
+      6,
+      {
+          {MENUOPT_3DS_EDITION_REMEMBER, "3DS_ERM", TI_OPTION, SCR_3DS_EDITION, 57, 140, MENU_ALIGN_LEFT},
+          {MENUOPT_3DS_EDITION_SWITCH, "3DS_ESW", TI_ENTER, SCR_3DS_EDITION, 320, 184, MENU_ALIGN_CENTRE},
           {MENUOPT_BACK, "FEDS_TB", TI_ENTER, SCR_OPTIONS, 320, 382, MENU_ALIGN_CENTRE},
       }}},
 };
@@ -909,6 +920,12 @@ int32 GetWorldShadows()
                 (int8)PortSettingsGraphicsPresetRow(modelDefaults.graphicsPreset).worldShadows;
         }
         PortVfxSetWorldShadowMode(gChosenWorldShadows);
+    }
+    const int32 clean = PortSettingsSanitizeWorldShadows(gChosenWorldShadows);
+    if (clean != gChosenWorldShadows)
+    {
+        gChosenWorldShadows = (int8)clean;
+        PortVfxSetWorldShadowMode(clean);
     }
     return gChosenWorldShadows;
 }
@@ -1537,6 +1554,25 @@ void SetFootCamera(int32 value)
     PortFootCameraSet(gChosenFootCamera);
 }
 
+bool GetSwapCStickDpad()
+{
+    if (gChosenSwapCStickDpad < 0)
+    {
+        int32 value = 0;
+        if (!ReadRegistryNumber("SwapCStickDpad", &value))
+            value = 0;
+        gChosenSwapCStickDpad = value != 0 ? 1 : 0;
+    }
+    return gChosenSwapCStickDpad != 0;
+}
+
+void SetSwapCStickDpad(bool enabled)
+{
+    gChosenSwapCStickDpad = enabled ? 1 : 0;
+    WriteRegistryString("SwapCStickDpad", enabled ? "1" : "0");
+    PortBottomUiMarkDirty();
+}
+
 int32 GetGyroAimMode()
 {
     if (gChosenGyroAimMode < 0)
@@ -2058,6 +2094,7 @@ void PortFrontendResetControlsDefaults()
     SetStickCurve(PORT_3DS_STICK_CURVE_DEFAULT);
     SetVehicleCamera(PORT_VEHICLE_CAMERA_AUTO);
     SetFootCamera(PORT_FOOT_CAMERA_AUTO);
+    SetSwapCStickDpad(false);
     SetGyroAimMode(PortOldLayoutDefaultGyroMode(PortFrontendConsoleModel() == PORT_CONSOLE_OLD_3DS));
     SetGyroSensitivity(PORT_GYRO_SENS_DEFAULT);
     SetGyroLockBreak(PORT_GYRO_LOCK_BREAK_DEFAULT);
@@ -2083,10 +2120,32 @@ void PortFrontendResetGraphicsDefaults()
     SetVfxGpuSkinning(true);
 }
 
+#ifndef GTASA_3DS_SEPARATE_ROOT
+static void SyncDualRootOptionsEntry()
+{
+    // Expose Game Edition switcher in Options only after boot root detection finds both folders.
+    if (!PortDataBothAvailable())
+        return;
+    sMenuScreen &options = aScreensPC[SCR_OPTIONS];
+    if (options.m_aEntries[6].m_nAction == MENUOPT_JUMP && options.m_aEntries[6].m_nTargetMenu == SCR_3DS_EDITION)
+        return;
+    options.m_aEntries[7] = options.m_aEntries[6];
+    static const sMenuEntry kEditionEntry = {
+        MENUOPT_JUMP, "3DS_EDT", TI_ENTER, SCR_3DS_EDITION, 0, 0, MENU_ALIGN_CENTRE,
+    };
+    options.m_aEntries[6] = kEditionEntry;
+}
+#endif
+
 void PortFrontendInitScreens()
 {
     if (gScreensInitialized)
+    {
+#ifndef GTASA_3DS_SEPARATE_ROOT
+        SyncDualRootOptionsEntry();
+#endif
         return;
+    }
     gScreensInitialized = true;
 
     for (size_t i = 0; i < sizeof(kScreenOverrides) / sizeof(kScreenOverrides[0]); i++)
@@ -2150,6 +2209,10 @@ void PortFrontendInitScreens()
         MENUOPT_NONE, "3DS_UAV", TI_ENTER, SCR_UPDATE, 0, 0, MENU_ALIGN_CENTRE,
     };
     aScreensPC[SCR_MAINMENU].m_aEntries[3] = kMainMenuUpdateEntry;
+
+#ifndef GTASA_3DS_SEPARATE_ROOT
+    SyncDualRootOptionsEntry();
+#endif
 }
 
 void PortFrontendOnLoadSettings(CMenuManager *menu)
@@ -2194,6 +2257,7 @@ void PortFrontendOnLoadSettings(CMenuManager *menu)
     GetStickCurve();
     GetVehicleCamera();
     GetFootCamera();
+    GetSwapCStickDpad();
     PortGyroSetMode(GetGyroAimMode());
     PortGyroSetSensitivity(GetGyroSensitivity());
     PortGyroSetLockBreak(GetGyroLockBreak());
@@ -2240,8 +2304,16 @@ bool PortFrontendHandleOption(CMenuManager *menu, uint8 action, int8 leftRight)
         SetVfxFragLighting(!GetVfxFragLighting());
         return true;
     case MENUOPT_3DS_WORLD_SHADOWS:
-        SetWorldShadows((GetWorldShadows() + (leftRight < 0 ? PORT_WORLD_SHADOW_COUNT - 1 : 1)) %
-                        PORT_WORLD_SHADOW_COUNT);
+        if (PortVfxIsPs2Data())
+        {
+            SetWorldShadows(GetWorldShadows() == PORT_WORLD_SHADOW_OFF ? PORT_WORLD_SHADOW_ATLAS
+                                                                       : PORT_WORLD_SHADOW_OFF);
+        }
+        else
+        {
+            SetWorldShadows((GetWorldShadows() + (leftRight < 0 ? PORT_WORLD_SHADOW_COUNT - 1 : 1)) %
+                            PORT_WORLD_SHADOW_COUNT);
+        }
         PortBottomUiMarkDirty();
         return true;
     case MENUOPT_ONOFF_MATFX_ENV:
@@ -2386,6 +2458,9 @@ bool PortFrontendHandleOption(CMenuManager *menu, uint8 action, int8 leftRight)
     case MENUOPT_3DS_FOOT_CAMERA:
         SetFootCamera(GetFootCamera() == PORT_FOOT_CAMERA_AUTO ? PORT_FOOT_CAMERA_FREE : PORT_FOOT_CAMERA_AUTO);
         return true;
+    case MENUOPT_3DS_SWAP_CSTICK_DPAD:
+        SetSwapCStickDpad(!GetSwapCStickDpad());
+        return true;
     case MENUOPT_GYRO_AIM:
         SetGyroAimMode(PortGyroNextMode(GetGyroAimMode(), leftRight));
         return true;
@@ -2517,6 +2592,31 @@ bool PortFrontendHandleOption(CMenuManager *menu, uint8 action, int8 leftRight)
             PortResetInputChordState();
             CPad::GetPad(0)->Clear(false, true);
             PortBottomUiMarkDirty();
+        }
+        return true;
+    case MENUOPT_3DS_EDITION_REMEMBER:
+    {
+        const PortDataRootChoice activeChoice = PortDataIsPs2() ? PORT_DATA_CHOICE_PS2 : PORT_DATA_CHOICE_PC;
+        const bool remembered = PortDataGetRememberedChoice() == activeChoice;
+        const PortDataRootChoice next = remembered ? PORT_DATA_CHOICE_NONE : activeChoice;
+        PortDataSaveRememberedChoice(next);
+        PortBottomUiMarkDirty();
+        return true;
+    }
+    case MENUOPT_3DS_EDITION_SWITCH:
+        if (leftRight != 0)
+            return true;
+        {
+            const bool targetPs2 = !PortDataIsPs2();
+            const PortDataRootChoice targetChoice = targetPs2 ? PORT_DATA_CHOICE_PS2 : PORT_DATA_CHOICE_PC;
+            PortDataWriteOneShotChoice(targetChoice);
+            if (PortDataGetRememberedChoice() != PORT_DATA_CHOICE_NONE)
+                PortDataSaveRememberedChoice(targetChoice);
+            UserSettingsSave();
+            PortDiagEvent("data root switch", targetPs2 ? "ps2" : "pc");
+            PortUpdateRequestRestart();
+            PortRequestExit("Edition");
+            menu->SwitchToNewScreen(SCR_QUITTING_TO_OS);
         }
         return true;
     case MENUOPT_UPDATE_OPEN:
@@ -2791,6 +2891,7 @@ bool PortFrontendDrawHelperText(CMenuManager *menu, char *passedHelper)
             case MENUOPT_3DS_GAME_RESET_PC:
             case MENUOPT_3DS_GAME_RESET_PS2:
             case MENUOPT_3DS_BANNER_APPLY:
+            case MENUOPT_3DS_EDITION_SWITCH:
             case MENUOPT_3DS_GFX_CANCEL:
             case MENUOPT_CHEATS_OPEN:
             case MENUOPT_JUMP:
@@ -2983,6 +3084,7 @@ char *PortFrontendGetScreenTitle(const char *titleKey)
         {"3DS_STM", "menu.screen.stick_mapping"},
         {"3DS_CHT", "menu.screen.cheats"},
         {"3DS_BNR", "menu.screen.banner"},
+        {"3DS_EDT", "menu.screen.edition"},
     };
     for (size_t i = 0; i < sizeof(kScreenTitles) / sizeof(kScreenTitles[0]); i++)
     {
@@ -2999,6 +3101,16 @@ char *PortFrontendGetTextOverride(const char *textKey)
 {
     if (!textKey)
         return NULL;
+    if (strcmp(textKey, "3DS_LSV") == 0)
+    {
+        static const char kSaveMismatchKey[] = "menu.text.save_script_mismatch";
+        const char *text = PortLocGet(kSaveMismatchKey);
+        // Fall back to English when the localization table does not define this key yet.
+        if (!text || !text[0] || strcmp(text, kSaveMismatchKey) == 0)
+            text = "Save file belongs to a different game version (PC/PS2) and cannot be loaded.";
+        AsciiToGxtChar(text, gGxtString);
+        return gGxtString;
+    }
     // Replace PC-specific User Track prompts and add SD save-read error text.
     static const PortTextOverride kTextOverrides[] = {
         {"FEA_SUB", "menu.text.user_tracks_sub"},
@@ -3059,6 +3171,12 @@ bool PortFrontendGetEntryLabel(const CMenuManager *menu, Int32 optionIndex, char
             CFont::SetColor(CRGBA(214, 179, 98, 255));
         return true;
     }
+    if (strcmp(name, "3DS_ESW") == 0)
+    {
+        AsciiToGxtChar(PortLocGet(PortDataIsPs2() ? "menu.opt.switch_to_pc" : "menu.opt.switch_to_ps2"), gGxtString);
+        *outLabel = gGxtString;
+        return true;
+    }
 
     static const PortTextOverride kEntryLabels[] = {
         {"3DS_RTM", "menu.pause.retry_mission"},
@@ -3105,6 +3223,7 @@ bool PortFrontendGetEntryLabel(const CMenuManager *menu, Int32 optionIndex, char
         {"3DS_SCV", "menu.opt.stick_curve"},
         {"3DS_VCM", "menu.opt.vehicle_camera"},
         {"3DS_FCM", "menu.opt.foot_camera"},
+        {"3DS_SCD", "menu.opt.swap_cstick_dpad"},
         {"3DS_GYR", "menu.opt.gyro_aim"},
         {"3DS_GYS", "menu.opt.gyro_sens"},
         {"3DS_GYL", "menu.opt.gyro_lock_break"},
@@ -3125,6 +3244,8 @@ bool PortFrontendGetEntryLabel(const CMenuManager *menu, Int32 optionIndex, char
         {"3DS_BNR", "menu.opt.banner"},
         {"3DS_BPR", "menu.opt.banner_preset"},
         {"3DS_BAP", "menu.opt.banner_apply"},
+        {"3DS_EDT", "menu.opt.edition"},
+        {"3DS_ERM", "menu.opt.edition_remember"},
     };
     for (size_t i = 0; i < sizeof(kEntryLabels) / sizeof(kEntryLabels[0]); i++)
     {
@@ -3331,6 +3452,8 @@ char *PortFrontendGetOptionValue(uint8 action, char *printBuf)
     case MENUOPT_3DS_FOOT_CAMERA:
         AsciiToGxtChar(PortLocGet(GetFootCamera() == PORT_FOOT_CAMERA_FREE ? "val.cam_free" : "val.auto"), printBuf);
         return printBuf;
+    case MENUOPT_3DS_SWAP_CSTICK_DPAD:
+        return TheText.Get(GetSwapCStickDpad() ? "FEM_ON" : "FEM_OFF");
     case MENUOPT_GYRO_AIM:
     {
         // Indexed by the stored value.
@@ -3359,6 +3482,11 @@ char *PortFrontendGetOptionValue(uint8 action, char *printBuf)
                                : PORT_BANNER_PRESET_GROVE_STREET;
         AsciiToGxtChar(PortLocGet(PortBannerPresetLocKey(preset)), printBuf);
         return printBuf;
+    }
+    case MENUOPT_3DS_EDITION_REMEMBER:
+    {
+        const PortDataRootChoice activeChoice = PortDataIsPs2() ? PORT_DATA_CHOICE_PS2 : PORT_DATA_CHOICE_PC;
+        return TheText.Get(PortDataGetRememberedChoice() == activeChoice ? "FEM_ON" : "FEM_OFF");
     }
     default:
         return NULL;

@@ -4047,6 +4047,14 @@ class SwitchTableTests(unittest.TestCase):
                 names |= set(re.findall(r'GTASA_3DS_USER_PATH "/([A-Za-z0-9._ -]+)"', text))
                 if re.search(r"Port(Game)?UserDirectory", text):
                     names |= set(re.findall(r'"%s/([A-Za-z0-9._ -]+)"', text))
+                names |= set(re.findall(r'"%s/([A-Za-z0-9._ -]+)",\s*PortDataUserPath\(\)', text))
+                if path.name == "paths_3ds.cpp":
+                    names |= set(re.findall(
+                        r'const char \w+_(?:MARKER|SCRIPT|FILE|MOCK)\[\] = "([A-Za-z0-9._-]+)";', text))
+                if path.name == "texcache_generate_3ds.cpp":
+                    names |= set(re.findall(r'FormatUserSubpath\([^,]+,\s*[^,]+,\s*"([A-Za-z0-9._-]+)"\)', text))
+                if path.name == "diagnostics_3ds.cpp":
+                    names |= set(re.findall(r'const char \w+_FILE\[\] = "([A-Za-z0-9._-]+)";', text))
         return names
 
     def test_every_file_the_sources_read_is_in_the_table_and_the_table_adds_only_listed_names(self):
@@ -4060,17 +4068,17 @@ class SwitchTableTests(unittest.TestCase):
     def test_markers_are_the_files_the_game_only_tests_for(self):
         text = (ROOT / "port/3ds/source/paths_3ds.cpp").read_text(encoding="utf-8")
         constants = dict((constant, name) for constant, name in
-                         re.findall(r'const char (\w+)\[\] = GTASA_3DS_USER_PATH "/([A-Za-z0-9._-]+)";', text))
+                         re.findall(r'const char (\w+_(?:MARKER|SCRIPT|FILE|MOCK))\[\] = "([A-Za-z0-9._-]+)";', text))
         # Include marker files tested through user folder listing.
-        calls = re.findall(r"\b(access|fopen|UserFileExists)\((\w+)[,)]", text)
+        calls = re.findall(r"\b(UserFileAccess|OpenUserFile|UserFileExists)\((\w+)[,)]", text)
         reads = {constants[constant]: call for call, constant in calls if constant in constants}
         self.assertGreaterEqual(len(reads), 8)
         for name, call in reads.items():
-            self.assertEqual(console_deploy.SWITCHES[name][0] == "marker", call != "fopen", name)
+            self.assertEqual(console_deploy.SWITCHES[name][0] == "marker", call != "OpenUserFile", name)
 
     def test_the_measurement_file_is_one_name_in_the_game_the_runner_and_the_document(self):
         game = (ROOT / "port/3ds/source/diagnostics_3ds.cpp").read_text(encoding="utf-8")
-        self.assertEqual(re.findall(r'MEASURE_PATH\[\] = GTASA_3DS_USER_PATH "/([^"]+)"', game), ["measure.log"])
+        self.assertEqual(re.findall(r'MEASURE_FILE\[\] = "([^"]+)"', game), ["measure.log"])
         runner = (ROOT / "port/3ds/tools/emulator-run.py").read_text(encoding="utf-8")
         self.assertIn('MEASURE_LOG = USER_DIRECTORY / "measure.log"', runner)
         self.assertTrue(any(fnmatch.fnmatchcase("measure.log", pattern) for pattern in console_deploy.log_patterns(
@@ -4582,7 +4590,7 @@ class CiaHeaderTests(unittest.TestCase):
             self.skipTest("no CIA is built here")
         # A build with a card folder of its own has the title of that folder
         cache = (ROOT / "build" / "3ds" / "CMakeCache.txt").read_text(encoding="utf-8")
-        folder = re.search(r"^GTASA_3DS_ROOT:STRING=(/3ds/\w+)$", cache, re.M)
+        folder = re.search(r"^GTASA_3DS_ROOT:STRING=(/3ds/[a-z0-9][a-z0-9-]*)$", cache, re.M)
         self.addCleanup(console_deploy.use_root, console_deploy.STANDARD_ROOT)
         console_deploy.use_root(folder[1] if folder else console_deploy.STANDARD_ROOT)
         for path in built:

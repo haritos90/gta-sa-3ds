@@ -197,6 +197,59 @@ void Port3dsMapInput(const Port3dsInputState &input, Port3dsMappedState *output,
     }
 }
 
+void Port3dsFilterSwappedSelectDpad(Port3dsInputState *input, unsigned *swappedDpadHeld, bool enabled, bool inMenu,
+                                    bool dpadTaken, bool yieldGameplay)
+{
+    if (!swappedDpadHeld)
+        return;
+    if (!input || !enabled || inMenu || dpadTaken || yieldGameplay) {
+        *swappedDpadHeld = 0;
+        return;
+    }
+
+    const unsigned dpadMask =
+        PORT3DS_BUTTON_DPAD_UP | PORT3DS_BUTTON_DPAD_DOWN | PORT3DS_BUTTON_DPAD_LEFT | PORT3DS_BUTTON_DPAD_RIGHT;
+    const unsigned physicalButtons = input->buttons;
+    *swappedDpadHeld &= physicalButtons;
+    if ((physicalButtons & PORT3DS_BUTTON_SELECT) == 0) {
+        *swappedDpadHeld = physicalButtons & dpadMask;
+    } else if (*swappedDpadHeld != 0) {
+        input->buttons &= ~(*swappedDpadHeld);
+    }
+}
+
+void Port3dsSwapCStickDpad(Port3dsInputState *input, bool enabled, bool inMenu, bool dpadTaken, bool yieldGameplay)
+{
+    if (!input || !enabled || inMenu || dpadTaken || yieldGameplay || (input->buttons & PORT3DS_BUTTON_SELECT) != 0)
+        return;
+
+    const unsigned dpadMask =
+        PORT3DS_BUTTON_DPAD_UP | PORT3DS_BUTTON_DPAD_DOWN | PORT3DS_BUTTON_DPAD_LEFT | PORT3DS_BUTTON_DPAD_RIGHT;
+    const unsigned physDpad = input->buttons & dpadMask;
+    const int physCStickX = input->cStickX;
+    const int physCStickY = input->cStickY;
+
+    // Normalize diagonal D-Pad presses onto the unit circle for matching camera turn speed.
+    const int dx = ((physDpad & PORT3DS_BUTTON_DPAD_RIGHT) ? 1 : 0) - ((physDpad & PORT3DS_BUTTON_DPAD_LEFT) ? 1 : 0);
+    const int dy = ((physDpad & PORT3DS_BUTTON_DPAD_UP) ? 1 : 0) - ((physDpad & PORT3DS_BUTTON_DPAD_DOWN) ? 1 : 0);
+    const int mag = (dx != 0 && dy != 0) ? 111 : STICK_MAX;
+    input->cStickX = dx * mag;
+    input->cStickY = dy * mag;
+
+    // Pick the dominant physical C-Stick direction past threshold so nub bleed stays clean.
+    const int absX = physCStickX < 0 ? -physCStickX : physCStickX;
+    const int absY = physCStickY < 0 ? -physCStickY : physCStickY;
+    unsigned cstickDpad = 0;
+    if (absX >= PORT_3DS_CSTICK_DPAD_THRESHOLD || absY >= PORT_3DS_CSTICK_DPAD_THRESHOLD) {
+        if (absX >= absY)
+            cstickDpad = physCStickX > 0 ? PORT3DS_BUTTON_DPAD_RIGHT : PORT3DS_BUTTON_DPAD_LEFT;
+        else
+            cstickDpad = physCStickY > 0 ? PORT3DS_BUTTON_DPAD_UP : PORT3DS_BUTTON_DPAD_DOWN;
+    }
+
+    input->buttons = (input->buttons & ~dpadMask) | cstickDpad;
+}
+
 void Port3dsRouteSticks(const Port3dsInputState &input, const Port3dsControlMap &map, int set,
                         const Port3dsStickConfig &circlePad, const Port3dsStickConfig &cstick,
                         Port3dsMappedState *output)

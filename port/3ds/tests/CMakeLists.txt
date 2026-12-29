@@ -9,6 +9,11 @@ endif()
 # Tests model development builds, where run statistics are on
 add_compile_definitions(GTASA_3DS_RUN_REPORTS=1)
 
+# Shared runtime data-root object library for standard-root host tests
+add_library(data_root_3ds_obj OBJECT ../source/data_root_3ds.cpp)
+set_property(TARGET data_root_3ds_obj PROPERTY CXX_STANDARD 98)
+target_include_directories(data_root_3ds_obj PRIVATE ../include ../source)
+
 # Shared PortLoc object library for host tests that link localized UI helpers
 add_library(loc_3ds_obj OBJECT ../source/loc_3ds.cpp)
 set_property(TARGET loc_3ds_obj PROPERTY CXX_STANDARD 98)
@@ -16,7 +21,7 @@ target_compile_definitions(loc_3ds_obj PRIVATE GTASA_3DS_HOST_TEST=1)
 target_include_directories(loc_3ds_obj PRIVATE ../include ../source)
 
 add_executable(input_3ds_test input_3ds.cpp ../source/input_3ds.cpp ../source/control_map_3ds.cpp
-  $<TARGET_OBJECTS:loc_3ds_obj>)
+  $<TARGET_OBJECTS:loc_3ds_obj> $<TARGET_OBJECTS:data_root_3ds_obj>)
 set_property(TARGET input_3ds_test PROPERTY CXX_STANDARD 98)
 # Include port headers for special-vehicle C-Stick axis filter
 target_include_directories(input_3ds_test PRIVATE ../include)
@@ -26,7 +31,8 @@ add_test(NAME input_3ds COMMAND input_3ds_test)
 # Development builds reserve two inputs for the diagnostic pages, which published builds lack
 foreach(build development published)
   add_executable(control_map_3ds_${build}_test control_map_3ds.cpp ../source/control_map_3ds.cpp
-    ../source/input_3ds.cpp ../source/touch_sticks_3ds.cpp $<TARGET_OBJECTS:loc_3ds_obj>)
+    ../source/input_3ds.cpp ../source/touch_sticks_3ds.cpp
+    $<TARGET_OBJECTS:loc_3ds_obj> $<TARGET_OBJECTS:data_root_3ds_obj>)
   set_property(TARGET control_map_3ds_${build}_test PROPERTY CXX_STANDARD 98)
   target_include_directories(control_map_3ds_${build}_test PRIVATE ../include)
   add_test(NAME control_map_3ds_${build} COMMAND control_map_3ds_${build}_test)
@@ -34,7 +40,7 @@ endforeach()
 target_compile_definitions(control_map_3ds_development_test PRIVATE GTASA_3DS_DIAGNOSTICS_SCREEN=1)
 
 add_executable(input_script_3ds_test input_script_3ds.cpp ../source/input_script_3ds.cpp ../source/fx_fill_3ds.cpp
-  ../source/vfx_settings_3ds.cpp ../source/input_3ds.cpp)
+  ../source/vfx_settings_3ds.cpp ../source/input_3ds.cpp $<TARGET_OBJECTS:data_root_3ds_obj>)
 set_property(TARGET input_script_3ds_test PROPERTY CXX_STANDARD 98)
 target_compile_definitions(input_script_3ds_test PRIVATE GTASA_3DS_TEST_HARNESS=1
   GTASA_3DS_TOOLS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../tools")
@@ -92,6 +98,7 @@ add_executable(persistence_test
   ../source/persistence_3ds.cpp
   ../source/portlog_3ds.cpp
   $<TARGET_OBJECTS:loc_3ds_obj>
+  $<TARGET_OBJECTS:data_root_3ds_obj>
   ../../linux/platform/settings.cpp
   ../../../src/Game/Core/UserSettings.cpp)
 target_compile_definitions(persistence_test PRIVATE PLATFORM_3DS)
@@ -183,7 +190,7 @@ target_include_directories(counters_coll_3ds_test PRIVATE stubs ../include ../so
 add_test(NAME counters_coll_3ds COMMAND counters_coll_3ds_test)
 
 # Verify tracking of held file system objects
-add_executable(fs_objects_3ds_test fs_objects_3ds.cpp ../source/fs_objects_3ds.cpp)
+add_executable(fs_objects_3ds_test fs_objects_3ds.cpp ../source/fs_objects_3ds.cpp $<TARGET_OBJECTS:data_root_3ds_obj>)
 target_compile_features(fs_objects_3ds_test PRIVATE cxx_std_98)
 target_compile_definitions(fs_objects_3ds_test PRIVATE GTASA_3DS_COUNTERS=1)
 target_include_directories(fs_objects_3ds_test PRIVATE stubs ../include ../source)
@@ -213,6 +220,7 @@ add_test(NAME audio_stream_3ds COMMAND audio_stream_3ds_test)
 # Verify requests of the stream thread: failed, repeated and interrupted opens
 add_executable(stream_thread_3ds_test
   stream_thread_3ds.cpp
+  ../../../src/Game/Audio/AEPS2Adpcm.cpp
   ../../../src/Game/Audio/AEStreamThread.cpp)
 target_compile_features(stream_thread_3ds_test PRIVATE cxx_std_17)
 target_compile_definitions(stream_thread_3ds_test PRIVATE PLATFORM_3DS PLATFORM_LINUX NOASM GTASA_PORT_NO_EAX)
@@ -246,6 +254,7 @@ add_executable(audio_stats_3ds_test
   ../source/audio_stats_3ds.cpp
   ../source/cache_flush_3ds.cpp
   ../source/mix_loops_3ds.cpp
+  ../../../src/Game/Audio/AEPS2Adpcm.cpp
   ../../../src/Game/Audio/AESmoothFadeThread.cpp
   ../../../src/Game/Audio/AEStaticChannel_PC.cpp
   ../../../src/Game/Audio/AEStreamingChannel.cpp
@@ -290,7 +299,8 @@ add_executable(text_files_3ds_test
   text_files_3ds.cpp
   ../../../src/Game/Text/text.cpp
   ../../../src/Game/Core/KeyGen.cpp
-  $<TARGET_OBJECTS:loc_3ds_obj>)
+  $<TARGET_OBJECTS:loc_3ds_obj>
+  $<TARGET_OBJECTS:data_root_3ds_obj>)
 target_compile_features(text_files_3ds_test PRIVATE cxx_std_17)
 target_compile_definitions(text_files_3ds_test PRIVATE PLATFORM_LINUX PLATFORM_3DS NOASM)
 target_compile_options(text_files_3ds_test PRIVATE -Wno-ignored-attributes -funsigned-char
@@ -314,8 +324,9 @@ add_test(NAME radio_tuned_3ds COMMAND radio_tuned_3ds_test)
 # Test the card folder of the standard build and of a build that names its own
 find_package(Threads REQUIRED)
 foreach(build standard separate)
-  add_executable(data_root_3ds_${build}_test data_root_3ds.cpp ../source/paths_3ds.cpp ../source/bottom_ui_state_3ds.cpp
-    ../source/bottom_pickers_3ds.cpp ../source/old_layout_3ds.cpp ../source/touch_sticks_3ds.cpp ../source/loc_3ds.cpp)
+  add_executable(data_root_3ds_${build}_test data_root_3ds.cpp ../source/data_root_3ds.cpp ../source/paths_3ds.cpp
+    ../source/bottom_ui_state_3ds.cpp ../source/bottom_pickers_3ds.cpp ../source/old_layout_3ds.cpp
+    ../source/touch_sticks_3ds.cpp ../source/loc_3ds.cpp)
   target_compile_features(data_root_3ds_${build}_test PRIVATE cxx_std_98)
   target_compile_definitions(data_root_3ds_${build}_test PRIVATE GTASA_3DS_HOST_TEST=1)
   target_include_directories(data_root_3ds_${build}_test PRIVATE ../include ../source ../../linux)
@@ -325,7 +336,7 @@ endforeach()
 target_compile_definitions(data_root_3ds_separate_test PRIVATE GTASA_3DS_ROOT="/3ds/satwo")
 
 # Test relative directory cache behavior across chdir calls and concurrent workers
-add_executable(paths_3ds_test paths_3ds.cpp ../source/paths_3ds.cpp)
+add_executable(paths_3ds_test paths_3ds.cpp ../source/paths_3ds.cpp $<TARGET_OBJECTS:data_root_3ds_obj>)
 target_compile_features(paths_3ds_test PRIVATE cxx_std_98)
 target_compile_definitions(paths_3ds_test PRIVATE GTASA_3DS_TEST_HARNESS=1)
 target_include_directories(paths_3ds_test PRIVATE ../include ../source ../../linux)
@@ -343,7 +354,7 @@ add_test(NAME updater_3ds COMMAND updater_3ds_test)
 find_package(Threads REQUIRED)
 foreach(test updater_worker_3ds updater_off_3ds)
   add_executable(${test}_test updater_worker_3ds.cpp ../source/updater_3ds.cpp ../source/updater_core_3ds.cpp
-    ../source/persistence_3ds.cpp $<TARGET_OBJECTS:loc_3ds_obj>)
+    ../source/persistence_3ds.cpp ../source/data_root_3ds.cpp $<TARGET_OBJECTS:loc_3ds_obj>)
   target_compile_features(${test}_test PRIVATE cxx_std_98)
   target_compile_definitions(${test}_test PRIVATE PLATFORM_3DS)
   target_include_directories(${test}_test PRIVATE stubs ../include ../source ../../linux)
@@ -356,7 +367,7 @@ target_compile_options(updater_off_3ds_test PRIVATE -Wno-unused-function)
 
 # Test unstable prerelease track downgrade staging and graduation onto stable
 add_executable(updater_unstable_3ds_test updater_worker_3ds.cpp ../source/updater_3ds.cpp ../source/updater_core_3ds.cpp
-  ../source/persistence_3ds.cpp $<TARGET_OBJECTS:loc_3ds_obj>)
+  ../source/persistence_3ds.cpp $<TARGET_OBJECTS:data_root_3ds_obj> $<TARGET_OBJECTS:loc_3ds_obj>)
 target_compile_features(updater_unstable_3ds_test PRIVATE cxx_std_98)
 target_compile_definitions(updater_unstable_3ds_test PRIVATE PLATFORM_3DS GTASA_3DS_TEST_UNSTABLE=1
   GTASA_3DS_VERSION="2.0.0-unstable")
@@ -365,7 +376,7 @@ target_include_directories(updater_unstable_3ds_test PRIVATE stubs ../include ..
 target_link_libraries(updater_unstable_3ds_test PRIVATE Threads::Threads)
 add_test(NAME updater_unstable_3ds COMMAND updater_unstable_3ds_test)
 
-add_executable(diagnostics_3ds_test diagnostics_3ds.cpp ../source/diagnostics_3ds.cpp)
+add_executable(diagnostics_3ds_test diagnostics_3ds.cpp ../source/diagnostics_3ds.cpp $<TARGET_OBJECTS:data_root_3ds_obj>)
 target_compile_features(diagnostics_3ds_test PRIVATE cxx_std_98)
 target_compile_definitions(diagnostics_3ds_test PRIVATE GTASA_3DS_LOG_SIZE_LIMIT=32768 GTASA_3DS_TEST_HARNESS=1)
 target_include_directories(diagnostics_3ds_test PRIVATE stubs ../include ../source ../../linux)
@@ -414,7 +425,7 @@ target_include_directories(mix_loops_3ds_test PRIVATE ../source)
 add_test(NAME mix_loops_3ds COMMAND mix_loops_3ds_test)
 
 # Test the self-restarting on-card test queue state machine, parser, and recovery
-add_executable(test_queue_3ds_test test_queue_3ds.cpp ../source/test_queue_3ds.cpp)
+add_executable(test_queue_3ds_test test_queue_3ds.cpp ../source/test_queue_3ds.cpp $<TARGET_OBJECTS:data_root_3ds_obj>)
 target_compile_features(test_queue_3ds_test PRIVATE cxx_std_98)
 target_compile_definitions(test_queue_3ds_test PRIVATE GTASA_3DS_TEST_HARNESS=1 GTASA_3DS_HOST_TEST=1)
 target_include_directories(test_queue_3ds_test PRIVATE ../include ../source)
@@ -552,7 +563,7 @@ add_test(NAME texcache COMMAND texcache_test ${CMAKE_CURRENT_BINARY_DIR}/texcach
 # Test the console's conversion threads on a libctru model
 foreach(test texcache_generate_3ds texcache_generate_separate_3ds)
   add_executable(${test}_test texcache_generate_3ds.cpp ../source/texcache_generate_3ds.cpp
-    $<TARGET_OBJECTS:loc_3ds_obj>)
+    ../source/data_root_3ds.cpp $<TARGET_OBJECTS:loc_3ds_obj>)
   target_compile_features(${test}_test PRIVATE cxx_std_98)
   target_compile_definitions(${test}_test PRIVATE __3DS__)
   target_include_directories(${test}_test PRIVATE stubs ../include ../source ../../linux)
@@ -573,7 +584,8 @@ set_property(TARGET geocache_3ds_faults_obj PROPERTY CXX_STANDARD 98)
 target_compile_options(geocache_3ds_faults_obj PRIVATE "SHELL:-include ${CMAKE_CURRENT_SOURCE_DIR}/texcache_faults.h")
 target_compile_definitions(geocache_3ds_faults_obj PRIVATE TEXCACHE_FAULTS_REPLACE)
 target_include_directories(geocache_3ds_faults_obj PRIVATE ../include ../source ../texcache)
-add_executable(geocache_session_3ds_test geocache_session_3ds.cpp $<TARGET_OBJECTS:geocache_3ds_faults_obj>)
+add_executable(geocache_session_3ds_test geocache_session_3ds.cpp $<TARGET_OBJECTS:geocache_3ds_faults_obj>
+  $<TARGET_OBJECTS:data_root_3ds_obj>)
 set_property(TARGET geocache_session_3ds_test PROPERTY CXX_STANDARD 98)
 target_include_directories(geocache_session_3ds_test PRIVATE ../include ../source)
 target_link_libraries(geocache_session_3ds_test PRIVATE gtasa_texcache_faults)
@@ -581,7 +593,8 @@ add_test(NAME geocache_session_3ds
   COMMAND geocache_session_3ds_test ${CMAKE_CURRENT_BINARY_DIR}/geocache-session-work)
 
 # Test the background geometry cache writer thread, SD free-space reserve guard, and slot updates on a libctru model
-add_executable(geocache_worker_3ds_test geocache_worker_3ds.cpp ../source/geocache_3ds.cpp)
+add_executable(geocache_worker_3ds_test geocache_worker_3ds.cpp ../source/geocache_3ds.cpp
+  $<TARGET_OBJECTS:data_root_3ds_obj>)
 set_property(TARGET geocache_worker_3ds_test PROPERTY CXX_STANDARD 98)
 target_compile_definitions(geocache_worker_3ds_test PRIVATE __3DS__ PLATFORM_LINUX NOASM "__int64=long long")
 target_include_directories(geocache_worker_3ds_test PRIVATE stubs ../include ../source ../../linux
@@ -782,7 +795,8 @@ extract_functions(Renderer/streaming.cpp stream_cache_recovery/streaming_source.
 extract_functions(Core/FileLoader_overlay.cpp stream_cache_recovery/fileloader_source.inc
   "void CStreaming::LoadCdDirectory() {")
 add_executable(stream_cache_recovery_3ds_test stream_cache_recovery_3ds.cpp
-  $<TARGET_OBJECTS:stream_cache_cdstream_obj> $<TARGET_OBJECTS:geocache_3ds_faults_obj>)
+  $<TARGET_OBJECTS:stream_cache_cdstream_obj> $<TARGET_OBJECTS:geocache_3ds_faults_obj>
+  $<TARGET_OBJECTS:data_root_3ds_obj>)
 use_game_headers(stream_cache_recovery_3ds_test)
 target_include_directories(stream_cache_recovery_3ds_test PRIVATE
   ${CMAKE_CURRENT_BINARY_DIR}/stream_cache_recovery ../source ../texcache stubs)
@@ -821,7 +835,8 @@ extract_functions(Clothes/ClothesBuilder.cpp clothes_memory/clothes_memory_sourc
   "${BLEND_TEXTURES}, float r1" "${BLEND_THREE})" "${BLEND_THREE},\n                                    RwTexture *pTattoos)")
 extract_functions(../../port/3ds/source/render_textures_3ds.cpp clothes_memory/raster_source.inc
   "bool Port3dsRasterWhole(")
-add_executable(clothes_memory_3ds_test clothes_memory_3ds.cpp $<TARGET_OBJECTS:heap_model_3ds>)
+add_executable(clothes_memory_3ds_test clothes_memory_3ds.cpp $<TARGET_OBJECTS:heap_model_3ds>
+  $<TARGET_OBJECTS:data_root_3ds_obj>)
 use_game_headers(clothes_memory_3ds_test)
 target_include_directories(clothes_memory_3ds_test PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/clothes_memory)
 add_test(NAME clothes_memory_3ds COMMAND clothes_memory_3ds_test)
@@ -1020,8 +1035,9 @@ add_test(NAME pixel_font_3ds COMMAND pixel_font_3ds_test)
 # Test that the game's font code draws letters 1:1 and equally wide in all five languages
 # The same letters must fit the narrow columns of a script menu
 add_executable(font_letters_3ds_test font_letters_3ds.cpp ../source/view_aspect_3ds.cpp
-  ../source/portlog_3ds.cpp
-  ../../../src/Game/FrontEnd/MenuSystem.cpp ../../../src/Game/Renderer/font.cpp $<TARGET_OBJECTS:pixel_font_3ds_baker>)
+  ../source/portlog_3ds.cpp ../source/vfx_settings_3ds.cpp
+  ../../../src/Game/FrontEnd/MenuSystem.cpp ../../../src/Game/Renderer/font.cpp $<TARGET_OBJECTS:pixel_font_3ds_baker>
+  $<TARGET_OBJECTS:data_root_3ds_obj>)
 target_compile_features(font_letters_3ds_test PRIVATE cxx_std_17)
 target_compile_definitions(font_letters_3ds_test PRIVATE PLATFORM_LINUX PLATFORM_3DS NOASM)
 target_compile_options(font_letters_3ds_test PRIVATE -Wno-ignored-attributes -funsigned-char
@@ -1033,14 +1049,16 @@ add_test(NAME font_letters_3ds COMMAND font_letters_3ds_test)
 
 # Verify bottom screen map and touch HUD layouts, coordinates, and pointer state
 add_executable(bottom_ui_3ds_test bottom_ui_3ds.cpp ../source/bottom_ui_state_3ds.cpp ../source/bottom_pickers_3ds.cpp
-  ../source/old_layout_3ds.cpp ../source/touch_sticks_3ds.cpp $<TARGET_OBJECTS:loc_3ds_obj>)
+  ../source/old_layout_3ds.cpp ../source/touch_sticks_3ds.cpp
+  $<TARGET_OBJECTS:loc_3ds_obj> $<TARGET_OBJECTS:data_root_3ds_obj>)
 set_property(TARGET bottom_ui_3ds_test PROPERTY CXX_STANDARD 98)
 target_include_directories(bottom_ui_3ds_test PRIVATE ../include)
 add_test(NAME bottom_ui_3ds COMMAND bottom_ui_3ds_test)
 
 # Verify Old 3DS touch layout zones, floating camera stick, tap-latched looks, and views
 add_executable(old_layout_3ds_test old_layout_3ds.cpp ../source/old_layout_3ds.cpp ../source/bottom_ui_state_3ds.cpp
-  ../source/bottom_pickers_3ds.cpp ../source/touch_sticks_3ds.cpp $<TARGET_OBJECTS:loc_3ds_obj>)
+  ../source/bottom_pickers_3ds.cpp ../source/touch_sticks_3ds.cpp
+  $<TARGET_OBJECTS:loc_3ds_obj> $<TARGET_OBJECTS:data_root_3ds_obj>)
 set_property(TARGET old_layout_3ds_test PROPERTY CXX_STANDARD 98)
 target_include_directories(old_layout_3ds_test PRIVATE ../include)
 add_test(NAME old_layout_3ds COMMAND old_layout_3ds_test)
@@ -1064,7 +1082,8 @@ add_test(NAME radar_roads_3ds COMMAND radar_roads_3ds_test)
 
 # Verify bottom screen quick weapon and radio picker grids, hit testing, and auto-dismiss rules
 add_executable(bottom_pickers_3ds_test bottom_pickers_3ds.cpp ../source/bottom_pickers_3ds.cpp
-  ../source/bottom_ui_state_3ds.cpp ../source/old_layout_3ds.cpp ../source/touch_sticks_3ds.cpp $<TARGET_OBJECTS:loc_3ds_obj>)
+  ../source/bottom_ui_state_3ds.cpp ../source/old_layout_3ds.cpp ../source/touch_sticks_3ds.cpp
+  $<TARGET_OBJECTS:loc_3ds_obj> $<TARGET_OBJECTS:data_root_3ds_obj>)
 set_property(TARGET bottom_pickers_3ds_test PROPERTY CXX_STANDARD 98)
 target_compile_definitions(bottom_pickers_3ds_test PRIVATE GTASA_3DS_HOST_TEST=1)
 target_include_directories(bottom_pickers_3ds_test PRIVATE ../include)
@@ -1072,13 +1091,14 @@ add_test(NAME bottom_pickers_3ds COMMAND bottom_pickers_3ds_test)
 
 # Verify pool game detection, touch layouts, cue-tip drive, cue stroke, and pad merging
 add_executable(pool_touch_3ds_test pool_touch_3ds.cpp ../source/pool_touch_3ds.cpp ../source/bottom_ui_state_3ds.cpp
-  ../source/bottom_pickers_3ds.cpp ../source/old_layout_3ds.cpp ../source/touch_sticks_3ds.cpp $<TARGET_OBJECTS:loc_3ds_obj>)
+  ../source/bottom_pickers_3ds.cpp ../source/old_layout_3ds.cpp ../source/touch_sticks_3ds.cpp
+  $<TARGET_OBJECTS:loc_3ds_obj> $<TARGET_OBJECTS:data_root_3ds_obj>)
 set_property(TARGET pool_touch_3ds_test PROPERTY CXX_STANDARD 98)
 target_include_directories(pool_touch_3ds_test PRIVATE ../include)
 add_test(NAME pool_touch_3ds COMMAND pool_touch_3ds_test)
 
 # Verify top-screen 2D super-resolution mode resolution, target sizing, transfer flags, and scissor bounds
-add_executable(wide_aa_3ds_test wide_aa_3ds.cpp ../source/vfx_settings_3ds.cpp)
+add_executable(wide_aa_3ds_test wide_aa_3ds.cpp ../source/vfx_settings_3ds.cpp $<TARGET_OBJECTS:data_root_3ds_obj>)
 set_property(TARGET wide_aa_3ds_test PROPERTY CXX_STANDARD 98)
 target_include_directories(wide_aa_3ds_test PRIVATE ../include ../source)
 add_test(NAME wide_aa_3ds COMMAND wide_aa_3ds_test)
@@ -1096,14 +1116,14 @@ target_include_directories(vehicle_batch_3ds_test PRIVATE ../include)
 add_test(NAME vehicle_batch_3ds COMMAND vehicle_batch_3ds_test)
 
 # Verify audio bank loader handles allocation and stream failures safely
-add_executable(bank_loader_3ds_test bank_loader_3ds.cpp ../../../src/Game/Audio/AEPCBankLoader.cpp)
+add_executable(bank_loader_3ds_test bank_loader_3ds.cpp ../../../src/Game/Audio/AEPS2Adpcm.cpp ../../../src/Game/Audio/AEPCBankLoader.cpp)
 target_compile_features(bank_loader_3ds_test PRIVATE cxx_std_17)
 target_compile_definitions(bank_loader_3ds_test PRIVATE PLATFORM_3DS __int64=long\ long)
 target_include_directories(bank_loader_3ds_test PRIVATE ../include ../../../src/Game ../../../src/RenderWare/include)
 add_test(NAME bank_loader_3ds COMMAND bank_loader_3ds_test)
 
 # Verify that a spoken line which cannot be loaded frees its speech slot
-add_executable(speech_slot_3ds_test speech_slot_3ds.cpp ../../../src/Game/Audio/AEPedSpeechAudioEntity.cpp)
+add_executable(speech_slot_3ds_test speech_slot_3ds.cpp ../../../src/Game/Audio/AEPS2Adpcm.cpp ../../../src/Game/Audio/AEPedSpeechAudioEntity.cpp)
 target_compile_features(speech_slot_3ds_test PRIVATE cxx_std_17)
 target_compile_definitions(speech_slot_3ds_test PRIVATE PLATFORM_3DS PLATFORM_LINUX NOASM GTASA_PORT_NO_EAX)
 target_compile_options(speech_slot_3ds_test PRIVATE -Wno-ignored-attributes -funsigned-char
@@ -1161,7 +1181,7 @@ endfunction()
 extract_turret_step(../../../src/Game/Vehicles/Automobile.cpp TankControl tank_step)
 extract_turret_step(../../../src/Game/Renderer/watercannon.cpp FireTruckControl water_cannon_step)
 add_executable(turret_3ds_test turret_3ds.cpp ../source/gyro_3ds.cpp ../source/input_3ds.cpp
-  ../source/control_map_3ds.cpp $<TARGET_OBJECTS:loc_3ds_obj>)
+  ../source/control_map_3ds.cpp $<TARGET_OBJECTS:loc_3ds_obj> $<TARGET_OBJECTS:data_root_3ds_obj>)
 set_property(TARGET turret_3ds_test PROPERTY CXX_STANDARD 17)
 target_include_directories(turret_3ds_test PRIVATE ../include ${CMAKE_CURRENT_BINARY_DIR}/turret)
 add_test(NAME turret_3ds COMMAND turret_3ds_test)
@@ -1202,7 +1222,7 @@ extract_lines(button_card/button_card ../source/frontend_3ds.cpp
 extract_lines(button_card/card_struct ../include/frontend_3ds.h
               "struct PortControlMapCard" "// Describe one row of the button page")
 add_executable(button_card_3ds_test button_card_3ds.cpp ../source/control_map_3ds.cpp ../source/input_3ds.cpp
-  $<TARGET_OBJECTS:loc_3ds_obj>)
+  $<TARGET_OBJECTS:loc_3ds_obj> $<TARGET_OBJECTS:data_root_3ds_obj>)
 set_property(TARGET button_card_3ds_test PROPERTY CXX_STANDARD 98)
 target_include_directories(button_card_3ds_test PRIVATE ../include ../source ${CMAKE_CURRENT_BINARY_DIR}/button_card)
 add_test(NAME button_card_3ds COMMAND button_card_3ds_test)
@@ -1271,7 +1291,7 @@ add_test(NAME usertracks_autoscan_3ds COMMAND usertracks_autoscan_3ds_test)
 
 # Verify Cheats bottom-screen keyboard layout, hit-testing, focus navigation, and JamCRC normalization
 add_executable(cheat_keyboard_3ds_test cheat_keyboard_3ds.cpp ../source/cheat_keyboard_3ds.cpp
-  $<TARGET_OBJECTS:loc_3ds_obj>)
+  $<TARGET_OBJECTS:loc_3ds_obj> $<TARGET_OBJECTS:data_root_3ds_obj>)
 target_compile_features(cheat_keyboard_3ds_test PRIVATE cxx_std_17)
 target_include_directories(cheat_keyboard_3ds_test PRIVATE ../include ../../../src/Game)
 add_test(NAME cheat_keyboard_3ds COMMAND cheat_keyboard_3ds_test)
@@ -1284,7 +1304,7 @@ add_test(NAME cheat_pad_3ds COMMAND cheat_pad_3ds_test)
 
 # Verify Cheats picker catalog, layout, navigation, touch events, and localization keys
 add_executable(cheat_menu_3ds_test cheat_menu_3ds.cpp ../source/cheat_menu_3ds.cpp
-  $<TARGET_OBJECTS:loc_3ds_obj>)
+  $<TARGET_OBJECTS:loc_3ds_obj> $<TARGET_OBJECTS:data_root_3ds_obj>)
 set_property(TARGET cheat_menu_3ds_test PROPERTY CXX_STANDARD 98)
 target_include_directories(cheat_menu_3ds_test PRIVATE ../include ../source)
 add_test(NAME cheat_menu_3ds COMMAND cheat_menu_3ds_test)
@@ -1326,7 +1346,7 @@ target_include_directories(counter_rows_3ds_test PRIVATE ../include)
 add_test(NAME counter_rows_3ds COMMAND counter_rows_3ds_test)
 
 # Verify that the hints of the rhythm challenges name the D-Pad in every language of the game
-add_executable(rhythm_hint_3ds_test rhythm_hint_3ds.cpp $<TARGET_OBJECTS:loc_3ds_obj>)
+add_executable(rhythm_hint_3ds_test rhythm_hint_3ds.cpp $<TARGET_OBJECTS:loc_3ds_obj> $<TARGET_OBJECTS:data_root_3ds_obj>)
 set_property(TARGET rhythm_hint_3ds_test PROPERTY CXX_STANDARD 98)
 target_include_directories(rhythm_hint_3ds_test PRIVATE ../include)
 add_test(NAME rhythm_hint_3ds COMMAND rhythm_hint_3ds_test)
@@ -1437,7 +1457,8 @@ endif()
 add_test(NAME flight_vis_3ds COMMAND flight_vis_3ds_test)
 
 # Verify shared shadow atlas geometry, slot selection, vehicle offset, and VFX routing
-add_executable(shadow_atlas_3ds_test shadow_atlas_3ds.cpp ../source/vfx_settings_3ds.cpp)
+add_executable(shadow_atlas_3ds_test shadow_atlas_3ds.cpp ../source/vfx_settings_3ds.cpp
+  $<TARGET_OBJECTS:data_root_3ds_obj>)
 set_property(TARGET shadow_atlas_3ds_test PROPERTY CXX_STANDARD 98)
 target_include_directories(shadow_atlas_3ds_test PRIVATE ../include)
 if(NOT APPLE)
@@ -1577,7 +1598,8 @@ endif()
 add_test(NAME progress_screen_3ds COMMAND progress_screen_3ds_test)
 
 # Verify PortLoc key coverage, fallback chain, INI override parsing, UTF-8 decoding, and Unicode glyph atlas
-add_executable(loc_3ds_test loc_3ds.cpp $<TARGET_OBJECTS:loc_3ds_obj> $<TARGET_OBJECTS:pixel_font_3ds_baker>)
+add_executable(loc_3ds_test loc_3ds.cpp $<TARGET_OBJECTS:loc_3ds_obj> $<TARGET_OBJECTS:data_root_3ds_obj>
+  $<TARGET_OBJECTS:pixel_font_3ds_baker>)
 set_property(TARGET loc_3ds_test PROPERTY CXX_STANDARD 98)
 target_compile_definitions(loc_3ds_test PRIVATE GTASA_3DS_HOST_TEST=1)
 target_include_directories(loc_3ds_test PRIVATE ../include ../source)
@@ -1591,6 +1613,7 @@ add_executable(settings_presets_3ds_test
   ../source/vfx_settings_3ds.cpp
   ../source/persistence_3ds.cpp
   ../source/portlog_3ds.cpp
+  $<TARGET_OBJECTS:data_root_3ds_obj>
   ../../linux/platform/settings.cpp
   ../../../src/Game/Core/UserSettings.cpp)
 target_compile_definitions(settings_presets_3ds_test PRIVATE PLATFORM_3DS)
@@ -1607,7 +1630,8 @@ add_executable(ps2_dist_3ds_test
   ../source/ps2_dist_3ds.cpp
   ../source/settings_presets_3ds.cpp
   ../source/draw_distance_3ds.cpp
-  ../source/vfx_settings_3ds.cpp)
+  ../source/vfx_settings_3ds.cpp
+  $<TARGET_OBJECTS:data_root_3ds_obj>)
 set_property(TARGET ps2_dist_3ds_test PROPERTY CXX_STANDARD 98)
 target_include_directories(ps2_dist_3ds_test PRIVATE ../include)
 if(NOT APPLE)
@@ -1766,3 +1790,15 @@ if(NOT APPLE)
   target_link_libraries(banner_builder_3ds_test PRIVATE m)
 endif()
 add_test(NAME banner_builder_3ds COMMAND banner_builder_3ds_test)
+
+# Verify PS2 SPU-ADPCM SFX/stream decoding and PS2AUDIO.DAT table loading
+add_executable(ps2_adpcm_3ds_test
+  ps2_adpcm_3ds.cpp
+  ../../../src/Game/Audio/AEPS2Adpcm.cpp
+  ../../../src/Game/Audio/AEPS2AdpcmDecoder.cpp
+  ../../../src/Game/Audio/AEStreamingDecoder.cpp)
+target_compile_features(ps2_adpcm_3ds_test PRIVATE cxx_std_17)
+target_compile_definitions(ps2_adpcm_3ds_test PRIVATE PLATFORM_3DS PLATFORM_LINUX NOASM)
+target_compile_options(ps2_adpcm_3ds_test PRIVATE -Wno-ignored-attributes)
+target_include_directories(ps2_adpcm_3ds_test PRIVATE ../../linux/include ../../../src/Game ../../../src/Game/Audio)
+add_test(NAME ps2_adpcm_3ds COMMAND ps2_adpcm_3ds_test)

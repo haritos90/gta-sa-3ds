@@ -30,8 +30,6 @@
 
 namespace {
 
-const char DEFAULT_USER_ROOT[] = GTASA_3DS_USER_PATH;
-const char DEFAULT_QUEUE_ROOT[] = GTASA_3DS_USER_PATH "/test-queue";
 const char QUEUE_FOLDER_NAME[] = "test-queue";
 
 const size_t MAX_PLAN_BYTES = 16384;
@@ -116,15 +114,12 @@ const char *UserRoot()
 {
     if (hasCustomHooks && customHooks.userRoot && customHooks.userRoot[0])
         return customHooks.userRoot;
-    return DEFAULT_USER_ROOT;
+    return PortDataUserPath();
 }
 
 void QueueRoot(char *out, size_t size)
 {
-    if (hasCustomHooks && customHooks.userRoot && customHooks.userRoot[0])
-        snprintf(out, size, "%s/%s", customHooks.userRoot, QUEUE_FOLDER_NAME);
-    else
-        snprintf(out, size, "%s", DEFAULT_QUEUE_ROOT);
+    snprintf(out, size, "%s/%s", UserRoot(), QUEUE_FOLDER_NAME);
 }
 
 uint64_t NowMs()
@@ -989,6 +984,8 @@ PortTestQueueAction PortTestQueueInit()
             SaveState(state);
 #ifndef GTASA_3DS_HOST_TEST
             PortUpdateWriteRestartSkipMarker(UserRoot());
+            if (!hasCustomHooks && PortDataBothAvailable())
+                PortDataWriteOneShotChoice(PortDataIsPs2() ? PORT_DATA_CHOICE_PS2 : PORT_DATA_CHOICE_PC);
 #endif
             char armReason[128];
             armReason[0] = '\0';
@@ -1087,6 +1084,8 @@ void PortTestQueueFinish(const char *exitReason)
         SaveState(state);
 #ifndef GTASA_3DS_HOST_TEST
         PortUpdateWriteRestartSkipMarker(UserRoot());
+        if (!hasCustomHooks && PortDataBothAvailable())
+            PortDataWriteOneShotChoice(PortDataIsPs2() ? PORT_DATA_CHOICE_PS2 : PORT_DATA_CHOICE_PC);
 #endif
         char armReason[128];
         armReason[0] = '\0';

@@ -34,8 +34,6 @@ RwTexture *RwTextureGtaStreamRead(RwStream *stream);
 
 namespace {
 
-const char LOADSCS_PATH[] = GTASA_3DS_ROOT_PATH "/models/txd/loadscs.txd";
-
 const float SCREEN_W = 400.0f;
 const float SCREEN_H = 240.0f;
 
@@ -133,7 +131,9 @@ void FormatElapsed(char *out, size_t size, u64 ms)
 // Stream exactly one 512x512 loadscN texture from loadscs.txd
 RwTexture *LoadSingleSplashTexture()
 {
-    RwStream *stream = PortTexCacheOpenTxd(LOADSCS_PATH);
+    char loadscsPath[96];
+    snprintf(loadscsPath, sizeof(loadscsPath), "%s/models/txd/loadscs.txd", PortDataRootPath());
+    RwStream *stream = PortTexCacheOpenTxd(loadscsPath);
     if (!stream)
         return NULL;
 

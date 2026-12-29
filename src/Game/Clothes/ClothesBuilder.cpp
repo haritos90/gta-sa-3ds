@@ -1029,7 +1029,7 @@ RpClump *PlayerCacheCreateClump(RpClump *pBones, RwTexDictionary *pTxd,
                                 const PlayerCacheKey &key, bool bBuildTextures,
                                 uint32 start) {
   PortPlayerModel *pModel =
-      PortPlayerCacheLoad(GTASA_3DS_PLAYERCACHE_DIR, &key, sizeof(key));
+      PortPlayerCacheLoad(PortPlayerCacheDir(), &key, sizeof(key));
   if (!pModel)
     return NULL;
   if (bBuildTextures &&
@@ -1152,9 +1152,9 @@ void PlayerCacheSave(const PlayerCacheKey &key, RpGeometry *pGeometry,
   }
   uint32_t builtMs = (PortPlayerCacheMicroseconds() - start) / 1000u;
   bool queued = ready && PortPlayerCacheSaveAsync(
-                             GTASA_3DS_PLAYERCACHE_PARENT,
-                             GTASA_3DS_PLAYERCACHE_DIR, &key, sizeof(key),
-                             &model, GTASA_3DS_PLAYERCACHE_FILES, builtMs);
+                             PortPlayerCacheParent(), PortPlayerCacheDir(),
+                             &key, sizeof(key), &model,
+                             GTASA_3DS_PLAYERCACHE_FILES, builtMs);
   free(model.geometry);
   for (uint32 i = 0; i < GTASA_3DS_PLAYERCACHE_TEXTURES; i++)
     free(model.textures[i].packed);
@@ -1386,7 +1386,7 @@ bool CClothesBuilder::LoadWaitingTextures(RwTexDictionary *pTxd,
       return false;
     CTimer::Suspend();
     PortPlayerModel *pModel =
-        PortPlayerCacheLoad(GTASA_3DS_PLAYERCACHE_DIR, &gWaitingOutfit.key,
+        PortPlayerCacheLoad(PortPlayerCacheDir(), &gWaitingOutfit.key,
                             sizeof(gWaitingOutfit.key));
     bool loaded = pModel && PlayerCacheReplaceTexels(pTxd, pModel);
     PortPlayerCacheFree(pModel);

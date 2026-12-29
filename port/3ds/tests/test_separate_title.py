@@ -37,7 +37,10 @@ class SeparateTitleTest(unittest.TestCase):
 
     def test_a_folder_of_its_own_brings_its_own_title(self):
         for root, title, name in (("/3ds/saps2", "000400000F8A5B00", "GTA SA PS2 data test"),
-                                  ("/3ds/salab", "000400000F8A5C00", "GTA SA PC data test")):
+                                  ("/3ds/salab", "000400000F8A5C00", "GTA SA PC data test"),
+                                  ("/3ds/gtasa-pc", "000400000F8A5D00", "GTA SA PC sandbox"),
+                                  ("/3ds/gtasa-ps2", "000400000F8A5E00", "GTA SA PS2 sandbox"),
+                                  ("/3ds/1234567890123456789", "000400000F8A5F00", "GTA SA max root len")):
             for page in (False, True):
                 done, output = self.check(root, title, name, page)
                 self.assertTrue(done, output)
@@ -57,7 +60,7 @@ class SeparateTitleTest(unittest.TestCase):
             self.refused("must be a title id like", **{**own, "title": title})
         for root in ("/3ds/SaLab", "/3ds/", "/salab", "/3ds/salab/user"):
             self.refused("must be a folder like", **{**own, "root": root})
-        self.refused("must be at most 10 characters", **{**own, "root": "/3ds/salab2"})
+        self.refused("must be at most 24 characters", **{**own, "root": "/3ds/12345678901234567890"})
 
 
 if __name__ == "__main__":

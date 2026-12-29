@@ -3,31 +3,44 @@
 
 #include "bottom_pickers_3ds.h"
 
-// Touch controls standing in for ZL, ZR, and the C-Stick on Old 3DS.
+// Touch controls standing in for ZL, ZR, and the C-Stick or D-Pad on Old 3DS.
 enum PortOldLayoutControl {
     PORT_OLD_LAYOUT_NONE,
     PORT_OLD_LAYOUT_ZL,
     // ZL and ZR together, since the resistive screen reports one touch point.
     PORT_OLD_LAYOUT_BACK,
     PORT_OLD_LAYOUT_ZR,
-    PORT_OLD_LAYOUT_STICK
+    PORT_OLD_LAYOUT_STICK,
+    PORT_OLD_LAYOUT_DPAD_UP,
+    PORT_OLD_LAYOUT_DPAD_DOWN,
+    PORT_OLD_LAYOUT_DPAD_LEFT,
+    PORT_OLD_LAYOUT_DPAD_RIGHT
 };
 
 // Pages exposing touch shoulder controls; Pause Map offers ZL and ZR zoom only.
 enum PortOldLayoutPage {
     PORT_OLD_LAYOUT_PAGE_NONE,
     PORT_OLD_LAYOUT_PAGE_PLAY,
+    PORT_OLD_LAYOUT_PAGE_PLAY_DPAD,
     PORT_OLD_LAYOUT_PAGE_PAUSE_MAP
 };
 
-// Pixel bounds dividing the play screen into button strip, HUD band, map, and stick zone.
-const int PORT_OLD_LAYOUT_STRIP_BOTTOM = 52;
-const int PORT_OLD_LAYOUT_HUD_BOTTOM = 100;
+// Pixel bounds dividing the play screen into button strip, HUD band, map, and lower control zone.
+const int PORT_OLD_LAYOUT_STRIP_BOTTOM = 34;
+const int PORT_OLD_LAYOUT_HUD_BOTTOM = 74;
 const int PORT_OLD_LAYOUT_MAP_SIDE = 140;
+// Wider minimap used when the bottom-right control switches to the compact touch D-Pad.
+const int PORT_OLD_LAYOUT_DPAD_MAP_WIDTH = 220;
+
+// Compact touch D-Pad center, arm size, and outer square size in pixels.
+const int PORT_OLD_LAYOUT_DPAD_X = 270;
+const int PORT_OLD_LAYOUT_DPAD_Y = 157;
+const int PORT_OLD_LAYOUT_DPAD_ARM = 28;
+const int PORT_OLD_LAYOUT_DPAD_SIZE = 84;
 
 // Resting stick circle center and radii; active touches recenter at touchdown.
 const int PORT_OLD_LAYOUT_STICK_X = 248;
-const int PORT_OLD_LAYOUT_STICK_Y = 170;
+const int PORT_OLD_LAYOUT_STICK_Y = 157;
 const int PORT_OLD_LAYOUT_STICK_RADIUS = 54;
 const int PORT_OLD_LAYOUT_KNOB_RADIUS = 20;
 // Thumb travel in pixels that yields full stick deflection.
@@ -49,6 +62,8 @@ const unsigned PORT_OLD_LAYOUT_TAP_MS = 300;
 bool PortOldLayoutRect(PortOldLayoutPage page, PortOldLayoutControl control, PortBottomRect *outRect);
 // Return the control owning a touch starting at the given coordinates.
 PortOldLayoutControl PortOldLayoutAt(PortOldLayoutPage page, int x, int y);
+// Return the native D-Pad button bit for a touch D-Pad control, or zero.
+unsigned PortOldLayoutDpadButton(PortOldLayoutControl control);
 
 // Normalized stick deflection from touchdown, right and down positive, clamped to radius one.
 void PortOldLayoutDeflection(int startX, int startY, int x, int y, float *outX, float *outY);

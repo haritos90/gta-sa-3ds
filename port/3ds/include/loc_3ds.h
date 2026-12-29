@@ -60,6 +60,7 @@ uint32_t PortLocRevision();
 // External override files (<dir>/<code>.ini, default lang/ inside the card folder on 3DS).
 void PortLocSetOverrideDir(const char *dir);
 const char *PortLocGetOverrideDir();
+void PortLocRefreshDataRoot();
 bool PortLocLoadOverrideFile(const char *path);
 bool PortLocLoadOverridesFromMemory(const char *data, size_t len);
 void PortLocClearOverrides();

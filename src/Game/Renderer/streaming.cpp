@@ -616,7 +616,12 @@ int32 CStreaming::AddImageToList(const char *pImageName, bool bRegisterFiles) {
 #endif
   for (int32 i = 0; i < NUM_STREAMING_FILES; i++) {
     if (ms_files[i].m_name[0] == '\0') {
+#ifdef PLATFORM_3DS
+      strncpy(ms_files[i].m_name, pImageName, sizeof(ms_files[i].m_name) - 1);
+      ms_files[i].m_name[sizeof(ms_files[i].m_name) - 1] = '\0';
+#else
       strcpy(ms_files[i].m_name, pImageName);
+#endif
       ms_files[i].m_lsn = CdStreamOpen(pImageName, false);
       // Fix (#5713): an image that can't be opened is an error. PC kept the
       // failure (Windows' invalid handle, the port's image 0) as the image, so

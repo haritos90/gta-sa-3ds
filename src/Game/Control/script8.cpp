@@ -43,6 +43,9 @@
 #include "../Task/TaskAnims.h"
 #include "../Task/TaskAttack.h"
 #include "../Task/TaskBasic.h"
+#ifdef PLATFORM_3DS
+#include "../Audio/AEPS2Adpcm.h"
+#endif
 #include "../Task/TaskCar.h"
 #include "../Task/TaskCarUtils.h"
 #include "../Task/TaskFlee.h"
@@ -766,7 +769,12 @@ Int8 CRunningScript::ProcessCommands1400To1499(Int32 CurrCommand) {
   case COMMAND_TASK_SAY: {
     CollectParameters(2);
     const int iPedID = ScriptParams[0];
+#ifdef PLATFORM_3DS
+    const int iSay =
+        (int)AEPS2TranslateScriptSpeechContext((int16_t)ScriptParams[1]);
+#else
     const int iSay = ScriptParams[1];
+#endif
 
     pTask = new CTaskSimpleSay(iSay, -1);
     if (iPedID != -1) {

@@ -84,6 +84,10 @@ static inline void PortVehicleSpecularTint(float r, float g, float b, float *out
 // Track active Old 3DS limits and optional overrides for sky/fog cuts and mip filtering.
 void PortVfxSetOldModelLimits(bool active);
 bool PortVfxGetOldModelLimits();
+// Track whether active game data uses PS2 models lacking PC stencil shadow meshes.
+void PortVfxSetPs2DataSet(bool active);
+bool PortVfxGetPs2DataSet();
+bool PortVfxIsPs2Data();
 void PortVfxSetSkyCutOverride(int mode);
 int PortVfxGetSkyCutOverride();
 bool PortVfxSkyCutActive();

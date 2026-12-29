@@ -770,7 +770,11 @@ void TestFailureNotices()
     // Verify all notice and subtitle keys resolve cleanly across all 10 built-in languages
     static const char *const keys[] = {
         "prog.tex.sub",
+        "prog.tex.sub_ps2",
+        "prog.tex.sub_game",
         "prog.tex.sub_resume",
+        "prog.tex.sub_resume_ps2",
+        "prog.tex.sub_resume_game",
         "prog.tex.plan_fail_title",
         "prog.tex.plan_fail_l1",
         "prog.tex.plan_fail_l2",
@@ -844,6 +848,219 @@ void TestFailureNotices()
     CHECK(!Exists(CACHE) && !Exists(CACHE + ".tmp"));
 }
 
+// One dictionary with one square 4-bit or 8-bit palettised D3D9 texture
+Bytes BuildPalettisedTxd(unsigned size, uint8_t seed, bool fourBit)
+{
+    Bytes texture, native, inner, info, txd;
+    Put(&texture, 9, 4);
+    Put(&texture, 0x1102, 4);
+    texture.resize(texture.size() + 64);
+    memcpy(&texture[8], "texture", 7);
+    Put(&texture, 0x0600u | (fourBit ? 0x4000u : 0x2000u), 4);
+    Put(&texture, 22u, 4);
+    Put(&texture, size, 2);
+    Put(&texture, size, 2);
+    Put(&texture, (fourBit ? 4u : 8u) | (1u << 8) | (4u << 16), 4);
+    unsigned paletteEntries = fourBit ? 32u : 256u;
+    for (unsigned i = 0; i < paletteEntries; i++) {
+        texture.push_back((uint8_t)(i * 11 + seed));
+        texture.push_back((uint8_t)(i * 5 + seed));
+        texture.push_back((uint8_t)(i * 3 + seed));
+        texture.push_back(255u);
+    }
+    unsigned levelBytes = fourBit ? (size * size / 2u) : (size * size);
+    Put(&texture, levelBytes, 4);
+    for (unsigned i = 0; i < levelBytes; i++)
+        texture.push_back((uint8_t)(fourBit ? ((i + seed) & 0x0Fu) | (((i + seed + 3u) & 0x0Fu) << 4)
+                                            : ((i + seed) & 0xFFu)));
+    PutChunk(&native, TexCache::RW_STRUCT, texture);
+    PutChunk(&native, TexCache::RW_EXTENSION, Bytes());
+    Put(&info, 1, 2);
+    Put(&info, 2, 2);
+    PutChunk(&inner, TexCache::RW_STRUCT, info);
+    PutChunk(&inner, TexCache::RW_TEXTURENATIVE, native);
+    PutChunk(&inner, TexCache::RW_EXTENSION, Bytes());
+    PutChunk(&txd, TexCache::RW_TEXDICTIONARY, inner);
+    return txd;
+}
+
+// One dictionary with one square 32-bit uncompressed D3D9 texture
+Bytes BuildRaw32Txd(unsigned size, uint8_t seed)
+{
+    Bytes texture, native, inner, info, txd;
+    Put(&texture, 9, 4);
+    Put(&texture, 0x1102, 4);
+    texture.resize(texture.size() + 64);
+    memcpy(&texture[8], "texture", 7);
+    Put(&texture, 0x0600u, 4);
+    Put(&texture, 22u, 4);
+    Put(&texture, size, 2);
+    Put(&texture, size, 2);
+    Put(&texture, 32u | (1u << 8) | (4u << 16), 4);
+    unsigned levelBytes = size * size * 4u;
+    Put(&texture, levelBytes, 4);
+    for (unsigned i = 0; i < levelBytes; i++)
+        texture.push_back((uint8_t)(i * 13 + seed));
+    PutChunk(&native, TexCache::RW_STRUCT, texture);
+    PutChunk(&native, TexCache::RW_EXTENSION, Bytes());
+    Put(&info, 1, 2);
+    Put(&info, 2, 2);
+    PutChunk(&inner, TexCache::RW_STRUCT, info);
+    PutChunk(&inner, TexCache::RW_TEXTURENATIVE, native);
+    PutChunk(&inner, TexCache::RW_EXTENSION, Bytes());
+    PutChunk(&txd, TexCache::RW_TEXDICTIONARY, inner);
+    return txd;
+}
+
+Bytes BuildArchiveFromTxds(const std::vector<Bytes> &txds)
+{
+    const char magic[] = "VER2";
+    Bytes archive(magic, magic + 4);
+    Put(&archive, (uint32_t)txds.size(), 4);
+    uint32_t dirSectors = (uint32_t)((8u + txds.size() * 32u + TexCache::SECTOR_BYTES - 1u) / TexCache::SECTOR_BYTES);
+    uint32_t sector = dirSectors;
+    std::vector<uint32_t> sectors;
+    for (size_t i = 0; i < txds.size(); i++) {
+        uint32_t entrySectors = (uint32_t)((txds[i].size() + TexCache::SECTOR_BYTES - 1u) / TexCache::SECTOR_BYTES);
+        if (!entrySectors)
+            entrySectors = 1;
+        Put(&archive, sector, 4);
+        Put(&archive, entrySectors, 4);
+        char name[24] = "";
+        snprintf(name, sizeof(name), "a%u.txd", (unsigned)i);
+        archive.insert(archive.end(), name, name + sizeof(name));
+        sectors.push_back(sector);
+        sector += entrySectors;
+    }
+    for (size_t i = 0; i < txds.size(); i++) {
+        archive.resize((size_t)sectors[i] * TexCache::SECTOR_BYTES);
+        archive.insert(archive.end(), txds[i].begin(), txds[i].end());
+    }
+    archive.resize((size_t)sector * TexCache::SECTOR_BYTES);
+    return archive;
+}
+
+void MakeEmptyGame()
+{
+    CHECK(system("rm -rf sdmc:") == 0);
+    const char *const folders[] = {"", "/3ds", GTASA_3DS_ROOT, GTASA_3DS_ROOT "/models", GTASA_3DS_ROOT "/user"};
+    for (size_t i = 0; i < sizeof(folders) / sizeof(folders[0]); i++)
+        mkdir((std::string("sdmc:") + folders[i]).c_str(), 0755);
+}
+
+// Subtitle names the detected data set (PC, PS2, or neutral fallback) across languages
+void TestDataSetSubtitles()
+{
+    CHECK(strcmp(PortTexCacheSubtitleKey(PORT_TEXCACHE_DATASET_PC, false), "prog.tex.sub") == 0);
+    CHECK(strcmp(PortTexCacheSubtitleKey(PORT_TEXCACHE_DATASET_PC, true), "prog.tex.sub_resume") == 0);
+    CHECK(strcmp(PortTexCacheSubtitleKey(PORT_TEXCACHE_DATASET_PS2, false), "prog.tex.sub_ps2") == 0);
+    CHECK(strcmp(PortTexCacheSubtitleKey(PORT_TEXCACHE_DATASET_PS2, true), "prog.tex.sub_resume_ps2") == 0);
+    CHECK(strcmp(PortTexCacheSubtitleKey(PORT_TEXCACHE_DATASET_UNKNOWN, false), "prog.tex.sub_game") == 0);
+    CHECK(strcmp(PortTexCacheSubtitleKey(PORT_TEXCACHE_DATASET_UNKNOWN, true), "prog.tex.sub_resume_game") == 0);
+
+    CHECK(strcmp(PortLocGetForLanguage(PORT_LOC_EN, "prog.tex.sub"),
+                 "Converting PC textures for 3DS (first launch only).") == 0);
+    CHECK(strcmp(PortLocGetForLanguage(PORT_LOC_EN, "prog.tex.sub_ps2"),
+                 "Converting PS2 textures for 3DS (first launch only).") == 0);
+    CHECK(strcmp(PortLocGetForLanguage(PORT_LOC_EN, "prog.tex.sub_game"),
+                 "Converting game textures for 3DS (first launch only).") == 0);
+    CHECK(strcmp(PortLocGetForLanguage(PORT_LOC_EN, "prog.tex.sub_resume"),
+                 "Resuming PC texture conversion for 3DS.") == 0);
+    CHECK(strcmp(PortLocGetForLanguage(PORT_LOC_EN, "prog.tex.sub_resume_ps2"),
+                 "Resuming PS2 texture conversion for 3DS.") == 0);
+    CHECK(strcmp(PortLocGetForLanguage(PORT_LOC_EN, "prog.tex.sub_resume_game"),
+                 "Resuming game texture conversion for 3DS.") == 0);
+
+    for (int lang = 0; lang < PORT_LOC_LANGUAGE_COUNT; lang++) {
+        PortLocLanguage l = (PortLocLanguage)lang;
+        const char *pc = PortLocGetForLanguage(l, "prog.tex.sub");
+        const char *ps2 = PortLocGetForLanguage(l, "prog.tex.sub_ps2");
+        const char *game = PortLocGetForLanguage(l, "prog.tex.sub_game");
+        const char *pcRes = PortLocGetForLanguage(l, "prog.tex.sub_resume");
+        const char *ps2Res = PortLocGetForLanguage(l, "prog.tex.sub_resume_ps2");
+        const char *gameRes = PortLocGetForLanguage(l, "prog.tex.sub_resume_game");
+        CHECK(strcmp(pc, ps2) != 0 && strcmp(pc, game) != 0 && strcmp(ps2, game) != 0);
+        CHECK(strcmp(pcRes, ps2Res) != 0 && strcmp(pcRes, gameRes) != 0 && strcmp(ps2Res, gameRes) != 0);
+        CHECK(strstr(ps2, "PS2") != NULL && strstr(ps2Res, "PS2") != NULL);
+    }
+
+    // PC DXT archive: initial launch, complete-cache plan, and resume all detect PC
+    MakeEmptyGame();
+    WriteFile(ARCHIVE, BuildArchive());
+    CHECK(Launch(NULL));
+    CHECK(PortTexCacheDetectedDataSet() == PORT_TEXCACHE_DATASET_PC);
+    CHECK(lastSubtitle == PortLocGet("prog.tex.sub"));
+    CHECK(HasEvent("texcache generate", "dataset=pc"));
+    CHECK(PortTexCachePlan() == PORT_TEXCACHE_DONE);
+    CHECK(PortTexCacheDetectedDataSet() == PORT_TEXCACHE_DATASET_PC);
+    WriteFile(GAME + "/models/extra.txd", BuildTxd(16, 42));
+    CHECK(Launch(NULL));
+    CHECK(PortTexCacheDetectedDataSet() == PORT_TEXCACHE_DATASET_PC);
+    CHECK(lastSubtitle == PortLocGet("prog.tex.sub_resume"));
+
+    // PS2 palettised archive beside PC loose TXDs: world archive decides PS2 on initial, complete-cache plan, and resume
+    MakeEmptyGame();
+    std::vector<Bytes> ps2Txds;
+    ps2Txds.push_back(BuildPalettisedTxd(16, 1, true));
+    ps2Txds.push_back(BuildPalettisedTxd(16, 2, false));
+    ps2Txds.push_back(BuildPalettisedTxd(16, 3, true));
+    ps2Txds.push_back(BuildPalettisedTxd(16, 4, false));
+    WriteFile(ARCHIVE, BuildArchiveFromTxds(ps2Txds));
+    for (uint32_t i = 0; i < 4; i++)
+        WriteFile(DictionaryPath(i), BuildTxd(16, (uint8_t)(20 + i)));
+    CHECK(Launch(NULL));
+    CHECK(PortTexCacheDetectedDataSet() == PORT_TEXCACHE_DATASET_PS2);
+    CHECK(lastSubtitle == PortLocGet("prog.tex.sub_ps2"));
+    CHECK(HasEvent("texcache generate", "dataset=ps2"));
+    CHECK(CachedEntries() == 8);
+    CHECK(PortTexCachePlan() == PORT_TEXCACHE_DONE);
+    CHECK(PortTexCacheDetectedDataSet() == PORT_TEXCACHE_DATASET_PS2);
+    WriteFile(GAME + "/models/extra.txd", BuildTxd(16, 99));
+    CHECK(Launch(NULL));
+    CHECK(PortTexCacheDetectedDataSet() == PORT_TEXCACHE_DATASET_PS2);
+    CHECK(lastSubtitle == PortLocGet("prog.tex.sub_resume_ps2"));
+    CHECK(CachedEntries() == 9);
+
+    // Loose PS2 palettised TXDs with non-English active language and complete-cache plan detection
+    MakeEmptyGame();
+    WriteFile(DictionaryPath(0), BuildPalettisedTxd(16, 7, true));
+    WriteFile(DictionaryPath(1), BuildPalettisedTxd(16, 8, false));
+    PortLocSetPreference(PORT_LOC_PREF_FR);
+    CHECK(PortTexCachePlan() == PORT_TEXCACHE_NEEDS_UI);
+    CHECK(PortTexCacheDetectedDataSet() == PORT_TEXCACHE_DATASET_PS2);
+    CHECK(PortTexCacheRun());
+    CHECK(PortTexCacheDetectedDataSet() == PORT_TEXCACHE_DATASET_PS2);
+    CHECK(lastSubtitle == PortLocGetForLanguage(PORT_LOC_FR, "prog.tex.sub_ps2"));
+    CHECK(PortTexCachePlan() == PORT_TEXCACHE_DONE);
+    CHECK(PortTexCacheDetectedDataSet() == PORT_TEXCACHE_DATASET_PS2);
+    PortLocSetPreference(PORT_LOC_PREF_AUTO);
+
+    // Uncompressed 32-bit textures only: neutral fallback on initial and resume
+    MakeEmptyGame();
+    WriteFile(DictionaryPath(0), BuildRaw32Txd(16, 1));
+    WriteFile(DictionaryPath(1), BuildRaw32Txd(16, 2));
+    CHECK(Launch(NULL));
+    CHECK(PortTexCacheDetectedDataSet() == PORT_TEXCACHE_DATASET_UNKNOWN);
+    CHECK(lastSubtitle == PortLocGet("prog.tex.sub_game"));
+    CHECK(HasEvent("texcache generate", "dataset=unknown"));
+    WriteFile(DictionaryPath(2), BuildRaw32Txd(16, 3));
+    CHECK(Launch(NULL));
+    CHECK(PortTexCacheDetectedDataSet() == PORT_TEXCACHE_DATASET_UNKNOWN);
+    CHECK(lastSubtitle == PortLocGet("prog.tex.sub_resume_game"));
+
+    // Ambiguous equal mix of DXT and palettised textures in archive: neutral fallback
+    MakeEmptyGame();
+    std::vector<Bytes> mixedTxds;
+    mixedTxds.push_back(BuildTxd(16, 1));
+    mixedTxds.push_back(BuildPalettisedTxd(16, 2, true));
+    mixedTxds.push_back(BuildTxd(16, 3));
+    mixedTxds.push_back(BuildPalettisedTxd(16, 4, false));
+    WriteFile(ARCHIVE, BuildArchiveFromTxds(mixedTxds));
+    CHECK(Launch(NULL));
+    CHECK(PortTexCacheDetectedDataSet() == PORT_TEXCACHE_DATASET_UNKNOWN);
+    CHECK(lastSubtitle == PortLocGet("prog.tex.sub_game"));
+}
+
 }  // namespace
 
 int main(int argc, char **argv)
@@ -863,6 +1080,7 @@ int main(int argc, char **argv)
     TestBoundedLaunchRetries();
     TestCorruptCacheReplaced();
     TestFailureNotices();
+    TestDataSetSubtitles();
 #ifdef GTASA_3DS_SEPARATE_ROOT
     CHECK(!Exists("sdmc:/3ds/gtasa"));
 #endif

@@ -8,11 +8,26 @@
 const unsigned int PORT_DXT_FMT_DXT1 = 0x31545844u;
 const unsigned int PORT_DXT_FMT_DXT3 = 0x33545844u;
 const unsigned int PORT_DXT_FMT_DXT5 = 0x35545844u;
+const unsigned int PORT_NATIVE_PLATFORM_D3D8 = 8u;
+const unsigned int PORT_NATIVE_PLATFORM_D3D9 = 9u;
+const unsigned int PORT_D3DFMT_A8R8G8B8 = 21u;
+const unsigned int PORT_D3DFMT_X8R8G8B8 = 22u;
+const unsigned int PORT_D3DFMT_A1R5G5B5 = 25u;
+const unsigned int PORT_D3DFMT_A4R4G4B4 = 26u;
+const unsigned int PORT_D3DFMT_P8 = 41u;
+const unsigned int PORT_RASTER_PAL8 = 0x2000u;
+const unsigned int PORT_RASTER_PAL4 = 0x4000u;
 
 enum PortDxtGpuFormat {
     PORT_DXT_GPU_RGBA8 = 0,
     PORT_DXT_GPU_RGB565 = 1,
     PORT_DXT_GPU_RGBA4 = 2
+};
+
+enum PortPaletteFormat {
+    PORT_PAL_NONE = 0,
+    PORT_PAL_8 = 1,
+    PORT_PAL_4 = 2
 };
 
 // S3TC colour selection, interpolation truncated
@@ -291,6 +306,154 @@ inline bool PortDxtDecodeTiled(void *dst, unsigned int dstWidth, unsigned int ds
     else
         PortDxtDecodeTiledImpl<PORT_DXT_GPU_RGBA4>(dst, dstWidth, dstHeight, alpha, source, srcWidth, srcHeight,
                                                    dxtFormat, cropBounds);
+    return true;
+}
+
+// Identify palettised format from RenderWare native texture header fields.
+inline PortPaletteFormat PortNativePaletteFormat(unsigned int platform, unsigned int rasterFormat,
+                                                 unsigned int d3dFormat, unsigned int flags)
+{
+    if (platform == PORT_NATIVE_PLATFORM_D3D8) {
+        if (flags != 0u)
+            return PORT_PAL_NONE;
+        if ((rasterFormat & PORT_RASTER_PAL8) != 0u)
+            return PORT_PAL_8;
+        if ((rasterFormat & PORT_RASTER_PAL4) != 0u)
+            return PORT_PAL_4;
+        return PORT_PAL_NONE;
+    }
+    if (platform == PORT_NATIVE_PLATFORM_D3D9) {
+        if ((rasterFormat & PORT_RASTER_PAL8) != 0u)
+            return PORT_PAL_8;
+        if ((rasterFormat & PORT_RASTER_PAL4) != 0u)
+            return PORT_PAL_4;
+        if (d3dFormat == PORT_D3DFMT_P8)
+            return PORT_PAL_8;
+    }
+    return PORT_PAL_NONE;
+}
+
+// Return whether a RenderWare native texture declares an alpha channel.
+inline bool PortNativeHasAlpha(unsigned int platform, unsigned int d3dFormat, unsigned int flags)
+{
+    if (platform == PORT_NATIVE_PLATFORM_D3D8)
+        return d3dFormat != 0u || flags >= 2u;
+    if (d3dFormat == PORT_D3DFMT_A8R8G8B8 || d3dFormat == PORT_DXT_FMT_DXT3 || d3dFormat == PORT_DXT_FMT_DXT5 ||
+        d3dFormat == PORT_D3DFMT_A1R5G5B5 || d3dFormat == PORT_D3DFMT_A4R4G4B4)
+        return true;
+    return (flags & 1u) != 0u;
+}
+
+// Return palette colour count for a palettised native texture format.
+inline unsigned int PortPaletteEntryCount(PortPaletteFormat palFormat)
+{
+    if (palFormat == PORT_PAL_8)
+        return 256u;
+    if (palFormat == PORT_PAL_4)
+        return 32u;
+    return 0u;
+}
+
+// Return palette byte size stored before mip levels in native textures.
+inline size_t PortPaletteBytes(PortPaletteFormat palFormat)
+{
+    return (size_t)PortPaletteEntryCount(palFormat) * 4u;
+}
+
+// Compute minimum byte length for one PAL4 or PAL8 mip level.
+inline size_t PortPaletteLevelMinBytes(unsigned int width, unsigned int height, PortPaletteFormat palFormat)
+{
+    if (width == 0u || height == 0u)
+        return 0u;
+    const size_t maxPixels = (size_t)0xffffffffu;
+    if ((size_t)width > maxPixels / (size_t)height)
+        return 0u;
+    const size_t pixels = (size_t)width * (size_t)height;
+    if (palFormat == PORT_PAL_8)
+        return pixels;
+    if (palFormat == PORT_PAL_4)
+        return (pixels >> 1) + (pixels & 1u);
+    return 0u;
+}
+
+// Decode one PAL4 or PAL8 mip level directly into PICA200 Morton-tiled storage.
+template <int GpuFmt>
+inline void PortPaletteDecodeTiledImpl(void *dst, unsigned int dstWidth, unsigned int dstHeight, bool alpha,
+                                       const unsigned char *palette, const unsigned char *source, size_t sourceBytes,
+                                       unsigned int srcWidth, unsigned int srcHeight, PortPaletteFormat palFormat,
+                                       unsigned int cropBounds[5])
+{
+    const size_t pixelCount = (size_t)srcWidth * (size_t)srcHeight;
+    const bool packed4 = palFormat == PORT_PAL_4 && sourceBytes < pixelCount;
+    const unsigned int indexMask = palFormat == PORT_PAL_4 ? 31u : 255u;
+    size_t pitch = srcWidth;
+    if (!packed4 && sourceBytes % srcHeight == 0u && sourceBytes / srcHeight > pitch)
+        pitch = sourceBytes / srcHeight;
+
+    for (unsigned int y = 0u; y < dstHeight; y++) {
+        const unsigned int sy = y < srcHeight ? y : srcHeight - 1u;
+        const unsigned int rowBase = PortDxtTiledRowBase(y, dstWidth, dstHeight);
+        const size_t srcRow = packed4 ? (size_t)sy * srcWidth : (size_t)sy * pitch;
+        const bool trackRow = cropBounds != NULL && y < srcHeight;
+        for (unsigned int x = 0u; x < dstWidth; x++) {
+            const unsigned int sx = x < srcWidth ? x : srcWidth - 1u;
+            unsigned int index;
+            if (packed4) {
+                const size_t pixelIndex = srcRow + sx;
+                index = (unsigned int)((source[pixelIndex >> 1] >> ((pixelIndex & 1u) << 2)) & 15u);
+            } else {
+                index = (unsigned int)(source[srcRow + sx] & indexMask);
+            }
+            const unsigned char *entry = palette + index * 4u;
+            const unsigned char a = alpha ? entry[3] : 255u;
+            if (trackRow && x < srcWidth && a != 0u) {
+                if (!cropBounds[4]) {
+                    cropBounds[0] = cropBounds[2] = x;
+                    cropBounds[1] = cropBounds[3] = y;
+                    cropBounds[4] = 1u;
+                } else {
+                    if (x < cropBounds[0])
+                        cropBounds[0] = x;
+                    if (y < cropBounds[1])
+                        cropBounds[1] = y;
+                    if (x > cropBounds[2])
+                        cropBounds[2] = x;
+                    if (y > cropBounds[3])
+                        cropBounds[3] = y;
+                }
+            }
+            const unsigned int offset = rowBase + (x >> 3) * 64u + PortDxtTiledXBits(x);
+            PortDxtWriteTiledTexel<GpuFmt>(dst, offset, x, y, entry[0], entry[1], entry[2], a);
+        }
+    }
+}
+
+// Validate palette and source byte lengths before decoding into tiled GPU memory.
+inline bool PortPaletteDecodeTiled(void *dst, unsigned int dstWidth, unsigned int dstHeight, PortDxtGpuFormat dstFmt,
+                                   bool alpha, const unsigned char *palette, size_t paletteBytes,
+                                   const unsigned char *source, size_t sourceBytes, unsigned int srcWidth,
+                                   unsigned int srcHeight, PortPaletteFormat palFormat, unsigned int cropBounds[5])
+{
+    if (!dst || !palette || !source || dstWidth < 8u || dstHeight < 8u || (dstWidth & 7u) != 0u ||
+        (dstHeight & 7u) != 0u)
+        return false;
+    if (dstFmt != PORT_DXT_GPU_RGBA8 && dstFmt != PORT_DXT_GPU_RGB565 && dstFmt != PORT_DXT_GPU_RGBA4)
+        return false;
+    const size_t needPalette = PortPaletteBytes(palFormat);
+    if (needPalette == 0u || paletteBytes < needPalette)
+        return false;
+    const size_t required = PortPaletteLevelMinBytes(srcWidth, srcHeight, palFormat);
+    if (required == 0u || sourceBytes < required)
+        return false;
+    if (dstFmt == PORT_DXT_GPU_RGBA8)
+        PortPaletteDecodeTiledImpl<PORT_DXT_GPU_RGBA8>(dst, dstWidth, dstHeight, alpha, palette, source, sourceBytes,
+                                                       srcWidth, srcHeight, palFormat, cropBounds);
+    else if (dstFmt == PORT_DXT_GPU_RGB565)
+        PortPaletteDecodeTiledImpl<PORT_DXT_GPU_RGB565>(dst, dstWidth, dstHeight, alpha, palette, source, sourceBytes,
+                                                        srcWidth, srcHeight, palFormat, cropBounds);
+    else
+        PortPaletteDecodeTiledImpl<PORT_DXT_GPU_RGBA4>(dst, dstWidth, dstHeight, alpha, palette, source, sourceBytes,
+                                                       srcWidth, srcHeight, palFormat, cropBounds);
     return true;
 }
 

@@ -257,6 +257,386 @@ static void CheckDxtLevelBytesAndDecode()
     }
 }
 
+static unsigned int TiledOffsetRef(unsigned int x, unsigned int y, unsigned int dstW, unsigned int dstH)
+{
+    const unsigned int tiledY = dstH - 1u - y;
+    return (tiledY >> 3) * (dstW >> 3) * 64u + (x >> 3) * 64u + PortDxtTiledXBits(x) + PortDxtTiledYBits(tiledY);
+}
+
+static void ReferencePaletteDecodeTiled(void *dst, unsigned int dstWidth, unsigned int dstHeight,
+                                        PortDxtGpuFormat dstFmt, bool alpha, const unsigned char *palette,
+                                        const unsigned char *source, size_t sourceBytes, unsigned int srcWidth,
+                                        unsigned int srcHeight, PortPaletteFormat palFormat)
+{
+    const size_t pixelCount = (size_t)srcWidth * (size_t)srcHeight;
+    const bool packed4 = palFormat == PORT_PAL_4 && sourceBytes < pixelCount;
+    const unsigned int mask = palFormat == PORT_PAL_4 ? 31u : 255u;
+    size_t pitch = srcWidth;
+    if (!packed4 && sourceBytes % srcHeight == 0u && sourceBytes / srcHeight > pitch)
+        pitch = sourceBytes / srcHeight;
+    for (unsigned int y = 0u; y < dstHeight; y++) {
+        const unsigned int sy = y < srcHeight ? y : srcHeight - 1u;
+        for (unsigned int x = 0u; x < dstWidth; x++) {
+            const unsigned int sx = x < srcWidth ? x : srcWidth - 1u;
+            unsigned int idx;
+            if (packed4) {
+                const size_t pi = (size_t)sy * srcWidth + sx;
+                idx = (unsigned int)((source[pi >> 1] >> ((pi & 1u) * 4u)) & 15u);
+            } else {
+                idx = (unsigned int)(source[(size_t)sy * pitch + sx] & mask);
+            }
+            const unsigned char *c = palette + idx * 4u;
+            const unsigned char a = alpha ? c[3] : 255u;
+            const unsigned int offset = TiledOffsetRef(x, y, dstWidth, dstHeight);
+            if (dstFmt == PORT_DXT_GPU_RGBA8)
+                ((uint32_t *)dst)[offset] = PortPackRgba8(c[0], c[1], c[2], a);
+            else if (dstFmt == PORT_DXT_GPU_RGB565)
+                ((uint16_t *)dst)[offset] = PortPackRgb565Dither(c[0], c[1], c[2], x, y);
+            else
+                ((uint16_t *)dst)[offset] = PortPackRgba4Dither(c[0], c[1], c[2], a, x, y);
+        }
+    }
+}
+
+static void CheckNativePaletteFormatAndAlpha()
+{
+    // Converted PS2 textures carry D3D9 RGBA/XRGB format alongside PAL4 or PAL8 raster flags.
+    if (PortNativePaletteFormat(PORT_NATIVE_PLATFORM_D3D9, 0x4600u, PORT_D3DFMT_X8R8G8B8, 0u) != PORT_PAL_4 ||
+        PortNativePaletteFormat(PORT_NATIVE_PLATFORM_D3D9, 0xc500u, PORT_D3DFMT_A8R8G8B8, 1u) != PORT_PAL_4 ||
+        PortNativePaletteFormat(PORT_NATIVE_PLATFORM_D3D9, 0x2600u, PORT_D3DFMT_X8R8G8B8, 0u) != PORT_PAL_8 ||
+        PortNativePaletteFormat(PORT_NATIVE_PLATFORM_D3D9, 0xa500u, PORT_D3DFMT_A8R8G8B8, 1u) != PORT_PAL_8 ||
+        PortNativePaletteFormat(PORT_NATIVE_PLATFORM_D3D9, 0x6500u, PORT_D3DFMT_A8R8G8B8, 1u) != PORT_PAL_8) {
+        fprintf(stderr, "D3D9 palettised header classification mismatch\n");
+        failures++;
+    }
+    // D3D9 P8 format identifies PAL8 even without raster palette bits set.
+    if (PortNativePaletteFormat(PORT_NATIVE_PLATFORM_D3D9, 0x0500u, PORT_D3DFMT_P8, 1u) != PORT_PAL_8 ||
+        PortNativePaletteFormat(PORT_NATIVE_PLATFORM_D3D9, 0x2500u, PORT_D3DFMT_P8, 0u) != PORT_PAL_8) {
+        fprintf(stderr, "D3DFMT_P8 classification mismatch\n");
+        failures++;
+    }
+    // D3D8 palettised headers require compression flags to be zero.
+    if (PortNativePaletteFormat(PORT_NATIVE_PLATFORM_D3D8, 0x2600u, 0u, 0u) != PORT_PAL_8 ||
+        PortNativePaletteFormat(PORT_NATIVE_PLATFORM_D3D8, 0x4500u, 1u, 0u) != PORT_PAL_4 ||
+        PortNativePaletteFormat(PORT_NATIVE_PLATFORM_D3D8, 0x2500u, 1u, 1u) != PORT_PAL_NONE) {
+        fprintf(stderr, "D3D8 palettised classification mismatch\n");
+        failures++;
+    }
+    // Non-palettised D3D9 formats and unknown platform identifiers return PORT_PAL_NONE.
+    if (PortNativePaletteFormat(PORT_NATIVE_PLATFORM_D3D9, 0x0500u, PORT_D3DFMT_A8R8G8B8, 1u) != PORT_PAL_NONE ||
+        PortNativePaletteFormat(PORT_NATIVE_PLATFORM_D3D9, 0x0200u, PORT_DXT_FMT_DXT1, 0u) != PORT_PAL_NONE ||
+        PortNativePaletteFormat(0x00325350u, 0x2500u, PORT_D3DFMT_P8, 1u) != PORT_PAL_NONE) {
+        fprintf(stderr, "non-palettised classification mismatch\n");
+        failures++;
+    }
+    // Alpha detection matches D3D9 and D3D8 declared-alpha rules.
+    if (PortNativeHasAlpha(PORT_NATIVE_PLATFORM_D3D9, PORT_D3DFMT_X8R8G8B8, 0u) ||
+        !PortNativeHasAlpha(PORT_NATIVE_PLATFORM_D3D9, PORT_D3DFMT_A8R8G8B8, 1u) ||
+        PortNativeHasAlpha(PORT_NATIVE_PLATFORM_D3D9, PORT_D3DFMT_P8, 0u) ||
+        !PortNativeHasAlpha(PORT_NATIVE_PLATFORM_D3D9, PORT_D3DFMT_P8, 1u) ||
+        PortNativeHasAlpha(PORT_NATIVE_PLATFORM_D3D8, 0u, 0u) ||
+        !PortNativeHasAlpha(PORT_NATIVE_PLATFORM_D3D8, 1u, 0u)) {
+        fprintf(stderr, "PortNativeHasAlpha mismatch\n");
+        failures++;
+    }
+    // Palette sizes and minimum level byte counts reject zero and overflowing dimensions.
+    if (PortPaletteEntryCount(PORT_PAL_8) != 256u || PortPaletteBytes(PORT_PAL_8) != 1024u ||
+        PortPaletteEntryCount(PORT_PAL_4) != 32u || PortPaletteBytes(PORT_PAL_4) != 128u ||
+        PortPaletteEntryCount(PORT_PAL_NONE) != 0u || PortPaletteBytes(PORT_PAL_NONE) != 0u ||
+        PortPaletteBytes((PortPaletteFormat)99) != 0u || PortPaletteLevelMinBytes(0u, 8u, PORT_PAL_8) != 0u ||
+        PortPaletteLevelMinBytes(8u, 0u, PORT_PAL_4) != 0u ||
+        PortPaletteLevelMinBytes(65536u, 65536u, PORT_PAL_8) != 0u ||
+        PortPaletteLevelMinBytes(0xffffffffu, 0xffffffffu, PORT_PAL_8) != 0u ||
+        PortPaletteLevelMinBytes(8u, 8u, PORT_PAL_NONE) != 0u ||
+        PortPaletteLevelMinBytes(8u, 8u, PORT_PAL_8) != 64u ||
+        PortPaletteLevelMinBytes(8u, 8u, PORT_PAL_4) != 32u ||
+        PortPaletteLevelMinBytes(1u, 1u, PORT_PAL_4) != 1u ||
+        PortPaletteLevelMinBytes(3u, 3u, PORT_PAL_4) != 5u) {
+        fprintf(stderr, "palette sizing mismatch\n");
+        failures++;
+    }
+}
+
+static void CheckPaletteExactPixels()
+{
+    unsigned char pal8[256 * 4];
+    for (unsigned int i = 0u; i < 256u; i++) {
+        pal8[i * 4u + 0u] = (unsigned char)i;
+        pal8[i * 4u + 1u] = (unsigned char)(255u - i);
+        pal8[i * 4u + 2u] = (unsigned char)((i * 3u + 17u) & 255u);
+        pal8[i * 4u + 3u] = (unsigned char)((i & 7u) * 32u);
+    }
+
+    // Decode 8-bit PAL8 into RGBA8 and verify exact RGBA channel order and alpha handling.
+    unsigned char src8[8 * 8];
+    for (unsigned int y = 0u; y < 8u; y++)
+        for (unsigned int x = 0u; x < 8u; x++)
+            src8[y * 8u + x] = (unsigned char)((y * 19u + x * 7u + 1u) & 255u);
+
+    uint32_t out8[8 * 8];
+    memset(out8, 0, sizeof(out8));
+    if (!PortPaletteDecodeTiled(out8, 8u, 8u, PORT_DXT_GPU_RGBA8, true, pal8, sizeof(pal8), src8, sizeof(src8), 8u, 8u,
+                                PORT_PAL_8, NULL)) {
+        fprintf(stderr, "PAL8 alpha decode failed\n");
+        failures++;
+    } else {
+        for (unsigned int y = 0u; y < 8u; y++) {
+            for (unsigned int x = 0u; x < 8u; x++) {
+                const unsigned int idx = src8[y * 8u + x];
+                const unsigned char *c = pal8 + idx * 4u;
+                const uint32_t expected = PortPackRgba8(c[0], c[1], c[2], c[3]);
+                const uint32_t got = out8[TiledOffsetRef(x, y, 8u, 8u)];
+                if (got != expected) {
+                    fprintf(stderr, "PAL8 alpha pixel %u,%u: got 0x%08x expected 0x%08x\n", x, y, got, expected);
+                    failures++;
+                }
+            }
+        }
+    }
+
+    // Opaque PAL8 forces alpha to 255 even when palette entries carry lower alpha values.
+    memset(out8, 0, sizeof(out8));
+    if (!PortPaletteDecodeTiled(out8, 8u, 8u, PORT_DXT_GPU_RGBA8, false, pal8, sizeof(pal8), src8, sizeof(src8), 8u, 8u,
+                                PORT_PAL_8, NULL)) {
+        fprintf(stderr, "PAL8 opaque decode failed\n");
+        failures++;
+    } else {
+        for (unsigned int y = 0u; y < 8u; y++) {
+            for (unsigned int x = 0u; x < 8u; x++) {
+                const unsigned int idx = src8[y * 8u + x];
+                const unsigned char *c = pal8 + idx * 4u;
+                const uint32_t expected = PortPackRgba8(c[0], c[1], c[2], 255u);
+                const uint32_t got = out8[TiledOffsetRef(x, y, 8u, 8u)];
+                if (got != expected) {
+                    fprintf(stderr, "PAL8 opaque pixel %u,%u: got 0x%08x expected 0x%08x\n", x, y, got, expected);
+                    failures++;
+                }
+            }
+        }
+    }
+
+    // Decode packed 4-bit PAL4 with low nibble first and verify odd 3x3 clamping to 8x8.
+    unsigned char pal4[32 * 4];
+    memcpy(pal4, pal8, sizeof(pal4));
+    const unsigned char packed3x3[5] = {0x21u, 0x43u, 0x65u, 0x87u, 0x09u};
+    uint32_t out4[8 * 8];
+    memset(out4, 0, sizeof(out4));
+    if (!PortPaletteDecodeTiled(out4, 8u, 8u, PORT_DXT_GPU_RGBA8, true, pal4, sizeof(pal4), packed3x3,
+                                sizeof(packed3x3), 3u, 3u, PORT_PAL_4, NULL)) {
+        fprintf(stderr, "PAL4 packed 3x3 decode failed\n");
+        failures++;
+    } else {
+        for (unsigned int y = 0u; y < 8u; y++) {
+            const unsigned int sy = y < 3u ? y : 2u;
+            for (unsigned int x = 0u; x < 8u; x++) {
+                const unsigned int sx = x < 3u ? x : 2u;
+                const unsigned int idx = sy * 3u + sx + 1u;
+                const unsigned char *c = pal4 + idx * 4u;
+                const uint32_t expected = PortPackRgba8(c[0], c[1], c[2], c[3]);
+                const uint32_t got = out4[TiledOffsetRef(x, y, 8u, 8u)];
+                if (got != expected) {
+                    fprintf(stderr, "PAL4 packed %u,%u: got 0x%08x expected 0x%08x\n", x, y, got, expected);
+                    failures++;
+                }
+            }
+        }
+    }
+
+    // Decode unpacked 4-bit PAL4 exercising all 32 palette slots and masking high index bits.
+    unsigned char unpacked4[8 * 8];
+    for (unsigned int i = 0u; i < 64u; i++)
+        unpacked4[i] = (unsigned char)((i & 31u) | ((i & 3u) << 5));
+    memset(out4, 0, sizeof(out4));
+    if (!PortPaletteDecodeTiled(out4, 8u, 8u, PORT_DXT_GPU_RGBA8, true, pal4, sizeof(pal4), unpacked4,
+                                sizeof(unpacked4), 8u, 8u, PORT_PAL_4, NULL)) {
+        fprintf(stderr, "PAL4 unpacked decode failed\n");
+        failures++;
+    } else {
+        for (unsigned int y = 0u; y < 8u; y++) {
+            for (unsigned int x = 0u; x < 8u; x++) {
+                const unsigned int idx = unpacked4[y * 8u + x] & 31u;
+                const unsigned char *c = pal4 + idx * 4u;
+                const uint32_t expected = PortPackRgba8(c[0], c[1], c[2], c[3]);
+                const uint32_t got = out4[TiledOffsetRef(x, y, 8u, 8u)];
+                if (got != expected) {
+                    fprintf(stderr, "PAL4 unpacked %u,%u: got 0x%08x expected 0x%08x\n", x, y, got, expected);
+                    failures++;
+                }
+            }
+        }
+    }
+
+    // Respect wider row pitch on unpacked PAL8 and PAL4 levels while ignoring padding bytes.
+    unsigned char pitched[4 * 8];
+    memset(pitched, 0xee, sizeof(pitched));
+    for (unsigned int y = 0u; y < 4u; y++)
+        for (unsigned int x = 0u; x < 4u; x++)
+            pitched[y * 8u + x] = (unsigned char)(y * 4u + x + 1u);
+    memset(out8, 0, sizeof(out8));
+    if (!PortPaletteDecodeTiled(out8, 8u, 8u, PORT_DXT_GPU_RGBA8, true, pal8, sizeof(pal8), pitched, sizeof(pitched),
+                                4u, 4u, PORT_PAL_8, NULL)) {
+        fprintf(stderr, "PAL8 pitched decode failed\n");
+        failures++;
+    } else {
+        for (unsigned int y = 0u; y < 4u; y++) {
+            for (unsigned int x = 0u; x < 4u; x++) {
+                const unsigned int idx = y * 4u + x + 1u;
+                const unsigned char *c = pal8 + idx * 4u;
+                if (out8[TiledOffsetRef(x, y, 8u, 8u)] != PortPackRgba8(c[0], c[1], c[2], c[3])) {
+                    fprintf(stderr, "PAL8 pitched pixel mismatch at %u,%u\n", x, y);
+                    failures++;
+                }
+            }
+        }
+    }
+
+    // Track particle crop bounds only over non-transparent source texels within srcWidth x srcHeight.
+    unsigned char cropPal[256 * 4];
+    memset(cropPal, 0, sizeof(cropPal));
+    cropPal[1 * 4 + 0] = 200u;
+    cropPal[1 * 4 + 1] = 100u;
+    cropPal[1 * 4 + 2] = 50u;
+    cropPal[1 * 4 + 3] = 180u;
+    unsigned char cropSrc[8 * 8];
+    memset(cropSrc, 0, sizeof(cropSrc));
+    cropSrc[1 * 8 + 2] = 1u;
+    cropSrc[6 * 8 + 5] = 1u;
+    unsigned int crop[5] = {0, 0, 0, 0, 0};
+    if (!PortPaletteDecodeTiled(out8, 8u, 8u, PORT_DXT_GPU_RGBA8, true, cropPal, sizeof(cropPal), cropSrc,
+                                sizeof(cropSrc), 8u, 8u, PORT_PAL_8, crop) ||
+        !crop[4] || crop[0] != 2u || crop[1] != 1u || crop[2] != 5u || crop[3] != 6u) {
+        fprintf(stderr, "PAL8 particle crop bounds mismatch: %u,%u..%u,%u any=%u\n", crop[0], crop[1], crop[2], crop[3],
+                crop[4]);
+        failures++;
+    }
+    memset(cropSrc, 0, sizeof(cropSrc));
+    memset(crop, 0, sizeof(crop));
+    if (!PortPaletteDecodeTiled(out8, 8u, 8u, PORT_DXT_GPU_RGBA8, true, cropPal, sizeof(cropPal), cropSrc,
+                                sizeof(cropSrc), 8u, 8u, PORT_PAL_8, crop) ||
+        crop[4] != 0u) {
+        fprintf(stderr, "PAL8 fully transparent crop mismatch\n");
+        failures++;
+    }
+    unsigned char smallCropSrc[8];
+    memset(smallCropSrc, 0, sizeof(smallCropSrc));
+    smallCropSrc[7] = 0x10u;
+    memset(crop, 0, sizeof(crop));
+    if (!PortPaletteDecodeTiled(out4, 8u, 8u, PORT_DXT_GPU_RGBA8, true, cropPal, 128u, smallCropSrc,
+                                sizeof(smallCropSrc), 4u, 4u, PORT_PAL_4, crop) ||
+        !crop[4] || crop[0] != 3u || crop[1] != 3u || crop[2] != 3u || crop[3] != 3u) {
+        fprintf(stderr, "PAL4 sub-8 crop bounds mismatch: %u,%u..%u,%u any=%u\n", crop[0], crop[1], crop[2], crop[3],
+                crop[4]);
+        failures++;
+    }
+}
+
+static void CheckPaletteTiledParityAndRejection()
+{
+    unsigned char pal8[256 * 4];
+    unsigned int seed = 0x2468ace1u;
+    for (size_t i = 0; i < sizeof(pal8); i++) {
+        seed = seed * 1664525u + 1013904223u;
+        pal8[i] = (unsigned char)(seed >> 24);
+    }
+    const PortDxtGpuFormat gpuFormats[3] = {PORT_DXT_GPU_RGBA8, PORT_DXT_GPU_RGB565, PORT_DXT_GPU_RGBA4};
+    struct DimCase {
+        unsigned int srcW;
+        unsigned int srcH;
+        unsigned int dstW;
+        unsigned int dstH;
+    };
+    const DimCase cases[] = {
+        {1, 1, 8, 8},
+        {2, 2, 8, 8},
+        {3, 3, 8, 8},
+        {4, 4, 8, 8},
+        {6, 6, 8, 8},
+        {4, 16, 8, 16},
+        {16, 4, 16, 8},
+        {8, 8, 8, 8},
+        {16, 8, 16, 8},
+        {16, 16, 16, 16},
+    };
+
+    for (unsigned int c = 0u; c < sizeof(cases) / sizeof(cases[0]); c++) {
+        const DimCase &dc = cases[c];
+        for (int mode = 0; mode < 3; mode++) {
+            const PortPaletteFormat pf = mode == 0 ? PORT_PAL_8 : PORT_PAL_4;
+            const size_t palBytes = PortPaletteBytes(pf);
+            const size_t pixels = (size_t)dc.srcW * dc.srcH;
+            const size_t srcLen = mode == 1 ? ((pixels + 1u) / 2u) : pixels;
+            std::vector<unsigned char> src(srcLen);
+            for (size_t i = 0; i < srcLen; i++) {
+                seed = seed * 1664525u + 1013904223u;
+                src[i] = (unsigned char)(seed >> 24);
+            }
+            for (int gf = 0; gf < 3; gf++) {
+                const size_t texelBytes = gpuFormats[gf] == PORT_DXT_GPU_RGBA8 ? 4u : 2u;
+                const size_t outBytes = (size_t)dc.dstW * dc.dstH * texelBytes;
+                std::vector<unsigned char> actual(outBytes, 0xcdu);
+                std::vector<unsigned char> expected(outBytes, 0xeeu);
+                for (int alpha = 0; alpha < 2; alpha++) {
+                    memset(&actual[0], 0xcdu, outBytes);
+                    memset(&expected[0], 0xeeu, outBytes);
+                    if (!PortPaletteDecodeTiled(&actual[0], dc.dstW, dc.dstH, gpuFormats[gf], alpha != 0, pal8,
+                                                palBytes, &src[0], srcLen, dc.srcW, dc.srcH, pf, NULL)) {
+                        fprintf(stderr, "PortPaletteDecodeTiled failed %ux%u->%ux%u mode=%d gf=%d\n", dc.srcW, dc.srcH,
+                                dc.dstW, dc.dstH, mode, gf);
+                        failures++;
+                        continue;
+                    }
+                    ReferencePaletteDecodeTiled(&expected[0], dc.dstW, dc.dstH, gpuFormats[gf], alpha != 0, pal8,
+                                                &src[0], srcLen, dc.srcW, dc.srcH, pf);
+                    if (memcmp(&actual[0], &expected[0], outBytes) != 0) {
+                        fprintf(stderr, "palettised tiled mismatch %ux%u->%ux%u mode=%d gf=%d alpha=%d\n", dc.srcW,
+                                dc.srcH, dc.dstW, dc.dstH, mode, gf, alpha);
+                        failures++;
+                    }
+                }
+            }
+        }
+    }
+
+    // Reject malformed pointers, dimensions, formats, truncated palettes, and truncated pixel buffers.
+    std::vector<unsigned char> sentinel(8 * 8 * 4, 0xcdu);
+    std::vector<unsigned char> guard(8 * 8 * 4, 0xcdu);
+    unsigned char srcBuf[64];
+    memset(srcBuf, 0x55, sizeof(srcBuf));
+    const bool rejectedAll =
+        !PortPaletteDecodeTiled(NULL, 8u, 8u, PORT_DXT_GPU_RGBA8, true, pal8, 1024u, srcBuf, 64u, 8u, 8u, PORT_PAL_8,
+                                NULL) &&
+        !PortPaletteDecodeTiled(&sentinel[0], 8u, 8u, PORT_DXT_GPU_RGBA8, true, NULL, 1024u, srcBuf, 64u, 8u, 8u,
+                                PORT_PAL_8, NULL) &&
+        !PortPaletteDecodeTiled(&sentinel[0], 8u, 8u, PORT_DXT_GPU_RGBA8, true, pal8, 1024u, NULL, 64u, 8u, 8u,
+                                PORT_PAL_8, NULL) &&
+        !PortPaletteDecodeTiled(&sentinel[0], 4u, 8u, PORT_DXT_GPU_RGBA8, true, pal8, 1024u, srcBuf, 64u, 8u, 8u,
+                                PORT_PAL_8, NULL) &&
+        !PortPaletteDecodeTiled(&sentinel[0], 12u, 8u, PORT_DXT_GPU_RGBA8, true, pal8, 1024u, srcBuf, 64u, 8u, 8u,
+                                PORT_PAL_8, NULL) &&
+        !PortPaletteDecodeTiled(&sentinel[0], 8u, 8u, PORT_DXT_GPU_RGBA8, true, pal8, 1024u, srcBuf, 64u, 0u, 8u,
+                                PORT_PAL_8, NULL) &&
+        !PortPaletteDecodeTiled(&sentinel[0], 8u, 8u, PORT_DXT_GPU_RGBA8, true, pal8, 1024u, srcBuf, 64u, 0xffffffffu,
+                                0xffffffffu, PORT_PAL_8, NULL) &&
+        !PortPaletteDecodeTiled(&sentinel[0], 8u, 8u, (PortDxtGpuFormat)99, true, pal8, 1024u, srcBuf, 64u, 8u, 8u,
+                                PORT_PAL_8, NULL) &&
+        !PortPaletteDecodeTiled(&sentinel[0], 8u, 8u, PORT_DXT_GPU_RGBA8, true, pal8, 1024u, srcBuf, 64u, 8u, 8u,
+                                PORT_PAL_NONE, NULL) &&
+        !PortPaletteDecodeTiled(&sentinel[0], 8u, 8u, PORT_DXT_GPU_RGBA8, true, pal8, 1023u, srcBuf, 64u, 8u, 8u,
+                                PORT_PAL_8, NULL) &&
+        !PortPaletteDecodeTiled(&sentinel[0], 8u, 8u, PORT_DXT_GPU_RGBA8, true, pal8, 127u, srcBuf, 32u, 8u, 8u,
+                                PORT_PAL_4, NULL) &&
+        !PortPaletteDecodeTiled(&sentinel[0], 8u, 8u, PORT_DXT_GPU_RGBA8, true, pal8, 1024u, srcBuf, 63u, 8u, 8u,
+                                PORT_PAL_8, NULL) &&
+        !PortPaletteDecodeTiled(&sentinel[0], 8u, 8u, PORT_DXT_GPU_RGBA8, true, pal8, 128u, srcBuf, 31u, 8u, 8u,
+                                PORT_PAL_4, NULL) &&
+        !PortPaletteDecodeTiled(&sentinel[0], 8u, 8u, PORT_DXT_GPU_RGBA8, true, pal8, 128u, srcBuf, 0u, 8u, 8u,
+                                PORT_PAL_4, NULL);
+    if (!rejectedAll || memcmp(&sentinel[0], &guard[0], sentinel.size()) != 0) {
+        fprintf(stderr, "malformed palettised rejection check failed\n");
+        failures++;
+    }
+}
+
 int main()
 {
     CheckThreeColor(false);
@@ -266,6 +646,9 @@ int main()
     CheckEqualEndpoints();
     CheckTexelPacking();
     CheckDxtLevelBytesAndDecode();
+    CheckNativePaletteFormatAndAlpha();
+    CheckPaletteExactPixels();
+    CheckPaletteTiledParityAndRejection();
     if (failures)
         return 1;
     printf("dxt color ok\n");

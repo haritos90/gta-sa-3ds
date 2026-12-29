@@ -53,9 +53,7 @@ const uint32_t MAX_REMAP_SECTORS = GTASA_3DS_STREAMING_BUFFER_SECTORS / 2;
 const uint32_t MAX_REMAP_SECTORS = 768;
 #endif
 
-const char DATA_DIR[] = GTASA_3DS_ROOT_PATH;
-const char CACHE_DIR[] = GTASA_3DS_ROOT_PATH "/cache";
-const char CACHE_PATH[] = GTASA_3DS_ROOT_PATH "/cache/geometry.cache";
+char g_geoCachePathBuf[96];
 
 enum ModelState {
     MODEL_NONE = 0,
@@ -829,7 +827,8 @@ void ScanCachedSlots()
 
 const char *PortGeoCachePath()
 {
-    return CACHE_PATH;
+    snprintf(g_geoCachePathBuf, sizeof(g_geoCachePathBuf), "%s/cache/geometry.cache", PortDataRootPath());
+    return g_geoCachePathBuf;
 }
 
 void PortGeoCacheRegisterArchive(const char *path, int imgIndex, const void *directory, uint32_t directoryBytes)
@@ -891,11 +890,12 @@ void PortGeoCacheDirectoriesLoaded()
     __atomic_store_n(&cacheReady, false, __ATOMIC_RELEASE);
     cacheRebuilt = false;
 
+    const char *cachePath = PortGeoCachePath();
     if (archiveRegisterFailed) {
         FreeRegisteredArchives();
         initialized = true;
 #ifdef __3DS__
-        PortDiagFailure("register geometry cache archive", CACHE_PATH, ENOMEM);
+        PortDiagFailure("register geometry cache archive", cachePath, ENOMEM);
 #endif
         return;
     }
@@ -914,22 +914,24 @@ void PortGeoCacheDirectoriesLoaded()
         FreeRegisteredArchives();
         return;
     }
-    if (!EnsureDirectory(DATA_DIR) || !EnsureDirectory(CACHE_DIR)) {
+    char cacheDir[96];
+    snprintf(cacheDir, sizeof(cacheDir), "%s/cache", PortDataRootPath());
+    if (!EnsureDirectory(PortDataRootPath()) || !EnsureDirectory(cacheDir)) {
 #ifdef __3DS__
-        PortDiagFailure("mkdir geometry cache", CACHE_DIR, errno);
+        PortDiagFailure("mkdir geometry cache", cacheDir, errno);
 #endif
         FreeRegisteredArchives();
         initialized = true;
         return;
     }
 
-    int status = GeoCache::OpenOrCreate(CACHE_PATH, archiveList, archiveCount, TexCache::GENERATOR_CONSOLE, &geoCache,
+    int status = GeoCache::OpenOrCreate(cachePath, archiveList, archiveCount, TexCache::GENERATOR_CONSOLE, &geoCache,
                                         &cacheFile, &cacheRebuilt);
     initialized = true;
     if (status != GeoCache::REASON_OK) {
         FreeRegisteredArchives();
 #ifdef __3DS__
-        PortDiagFailure("open geometry cache", CACHE_PATH, status);
+        PortDiagFailure("open geometry cache", cachePath, status);
 #endif
         cacheFile = NULL;
         GeoCache::Release(&geoCache);
@@ -945,7 +947,7 @@ void PortGeoCacheDirectoriesLoaded()
 
     if (!AllocateBuffers()) {
 #ifdef __3DS__
-        PortDiagFailure("geometry cache buffers", CACHE_PATH, ENOMEM);
+        PortDiagFailure("geometry cache buffers", cachePath, ENOMEM);
 #endif
         fclose(cacheFile);
         cacheFile = NULL;
@@ -954,7 +956,7 @@ void PortGeoCacheDirectoriesLoaded()
     }
 
     // Open a dedicated unbuffered read handle so streaming reads never wait on the writer.
-    readFile = fopen(CACHE_PATH, "rb");
+    readFile = fopen(cachePath, "rb");
     if (readFile) {
         setvbuf(readFile, NULL, _IONBF, 0);
         sharedFileHandle = false;
@@ -968,7 +970,7 @@ void PortGeoCacheDirectoriesLoaded()
 #ifdef __3DS__
     EnsureSync();
     if (!PortMemoryWorkerStackAlloc(WORKER_STACK_BYTES)) {
-        PortDiagFailure("geometry cache stack", CACHE_PATH, ENOMEM);
+        PortDiagFailure("geometry cache stack", cachePath, ENOMEM);
         ReleaseBuffers();
         if (readFile) {
             fclose(readFile);
@@ -1000,7 +1002,7 @@ void PortGeoCacheDirectoriesLoaded()
         PortMemoryWorkerStackCancel(&workerWatermark);
         PortMemoryWorkerStackFree(WORKER_STACK_BYTES);
         workerStackReserved = false;
-        PortDiagFailure("geometry cache thread", CACHE_PATH, -1);
+        PortDiagFailure("geometry cache thread", cachePath, -1);
         ReleaseBuffers();
         if (readFile) {
             fclose(readFile);
@@ -1018,7 +1020,7 @@ void PortGeoCacheDirectoriesLoaded()
              alreadyCachedCount, clearedSlotCount);
     PortDiagEvent("geometry cache", detail);
 #endif
-    PortCdStreamRegisterDelegate(CACHE_PATH, PortGeoCacheReadSectors);
+    PortCdStreamRegisterDelegate(cachePath, PortGeoCacheReadSectors);
     __atomic_store_n(&cacheReady, true, __ATOMIC_RELEASE);
 }
 

@@ -27,6 +27,23 @@
 #include "PC/SoundBankSlots.h"
 #include "PC/SoundBanks.h"
 #include "PC/Sounds.h"
+#ifdef PLATFORM_3DS
+#include "AEPS2Adpcm.h"
+
+static inline UInt16 ResolveCollisionScriptBank(UInt16 pcBank,
+                                                int lookupIndex) {
+  const int32_t *scriptBanks = AEPS2ScriptBanksLookup();
+  if (scriptBanks && lookupIndex >= 0 &&
+      lookupIndex < (int)PS2A_SCRIPT_BANKS_COUNT &&
+      scriptBanks[lookupIndex] >= 0)
+    return (UInt16)scriptBanks[lookupIndex];
+  return pcBank;
+}
+#else
+static inline UInt16 ResolveCollisionScriptBank(UInt16 pcBank, int) {
+  return pcBank;
+}
+#endif
 // the original's file works out Camera.h and handlingMgr.h's constants at
 // startup (84c370-84c410, #383)
 
@@ -741,8 +758,9 @@ void CAECollisionAudioEntity::PlayOneShotCollisionSound(
     if (Surface == AE_SURFACE_TYPE_POOL_BALL &&
         OtherSurface == AE_SURFACE_TYPE_POOL_BALL) {
       BankSlotID = SND_BANK_SLOT_MISSION4;
-      if (!AEAudioHardware.IsSoundBankLoaded(SND_BANK_SCRIPT_POOL_MINIGAME,
-                                             BankSlotID))
+      if (!AEAudioHardware.IsSoundBankLoaded(
+              ResolveCollisionScriptBank(SND_BANK_SCRIPT_POOL_MINIGAME, 2),
+              BankSlotID))
         return;
       fImpulseMagnitude *= 5.0f;
     } else if (Surface == AE_SURFACE_TYPE_POOL_BALL ||
@@ -750,13 +768,15 @@ void CAECollisionAudioEntity::PlayOneShotCollisionSound(
       return;
     else if (Surface == AE_SURFACE_TYPE_BASKETBALL) {
       BankSlotID = SND_BANK_SLOT_MISSION4;
-      if (!AEAudioHardware.IsSoundBankLoaded(SND_BANK_SCRIPT_BASKETBALL,
-                                             SND_BANK_SLOT_MISSION4))
+      if (!AEAudioHardware.IsSoundBankLoaded(
+              ResolveCollisionScriptBank(SND_BANK_SCRIPT_BASKETBALL, 11),
+              SND_BANK_SLOT_MISSION4))
         return;
     } else if (Surface == AE_SURFACE_TYPE_PUNCHBAG) {
       BankSlotID = SND_BANK_SLOT_MISSION4;
-      if (!AEAudioHardware.IsSoundBankLoaded(SND_BANK_SCRIPT_GYM,
-                                             SND_BANK_SLOT_MISSION4))
+      if (!AEAudioHardware.IsSoundBankLoaded(
+              ResolveCollisionScriptBank(SND_BANK_SCRIPT_GYM, 20),
+              SND_BANK_SLOT_MISSION4))
         return;
     }
 

@@ -20,6 +20,7 @@
 #include "Control/tag.h"
 #include "Core/Camera.h"
 #include "Core/FileMgr.h"
+#include "Core/Game.h"
 #include "Core/KeyGen.h"
 #include "Core/Pad.h"
 #include "Core/Pools.h"
@@ -106,6 +107,10 @@ bool writeScriptWhole;
 bool deactivateStarterOnLoad;
 bool advanceStarterOnLoad;
 UInt32 starterIndexForLoadHook;
+bool useStructuredScriptBlock;
+int simpleVarsExtractCalls;
+int resetCheatsCalls;
+std::string testRootDirectory;
 
 bool heapFull;
 bool reserveHeld = true;
@@ -219,11 +224,17 @@ void CGenericGameStorage::DoGameSpecificStuffAfterSucessLoad()
         CTheScripts::ScriptsArray[starterIndexForLoadHook].PCPointer += sizeof(Int16);
 }
 
+uint8 CGame::bMissionPackGame;
 UInt8 CTheScripts::ScriptSpace[SIZE_SCRIPT_SPACE];
 CRunningScript CTheScripts::ScriptsArray[NUM_SCRIPTS];
 CRunningScript *CTheScripts::pActiveScripts;
 multi_script_struct CTheScripts::MultiScriptArray[NUM_MULTI_SCRIPTS];
 Bool8 CTheScripts::bScriptHasFadedOut;
+UInt32 CTheScripts::MainScriptSize;
+UInt32 CTheScripts::LargestMissionScriptSize;
+Int16 CTheScripts::NumberOfMissionScripts;
+Int16 CTheScripts::NumberOfExclusiveMissionScripts;
+UInt32 CTheScripts::LargestNumberOfMissionScriptLocalVariables;
 UInt32 CTheScripts::SavedScriptOffsetToLoaded(UInt32 Offset) { return Offset; }
 
 CPlaceable::CPlaceable() {}
@@ -326,6 +337,7 @@ void CGenericGameStorage::SortSaveList()
 void CSimpleVariablesSaveStructure::Construct()
 {
     memset(this, 0, sizeof(*this));
+    m_MissionPackGame = CGame::bMissionPackGame;
     if (useMissionKeyName)
         CGenericGameStorage::MakeSaveMissionName((char *)m_MissionName, "ITBEG");
     else
@@ -334,7 +346,11 @@ void CSimpleVariablesSaveStructure::Construct()
     m_SaveTime.wMonth = 12;
     m_SaveTime.wDay = (WORD)gameNumber;
 }
-void CSimpleVariablesSaveStructure::Extract(uint32 &) {}
+void CSimpleVariablesSaveStructure::Extract(uint32 &)
+{
+    CGame::bMissionPackGame = m_MissionPackGame;
+    simpleVarsExtractCalls++;
+}
 
 void WriteScriptOpcode(UInt32 offset, UInt16 opcode)
 {
@@ -342,8 +358,28 @@ void WriteScriptOpcode(UInt32 offset, UInt16 opcode)
     CTheScripts::ScriptSpace[offset + 1u] = (UInt8)((opcode >> 8) & 0xFFu);
 }
 
+static const UInt32 TEST_SCRIPT_TABLES_BYTES = 2290u;
+
 void CTheScripts::Save()
 {
+    if (useStructuredScriptBlock) {
+        Int32 globalsBytes = GetExpectedGlobalVariablesSize();
+        ScriptSpace[8] = (UInt8)gameNumber;
+        CGenericGameStorage::SaveDataToWorkBuffer(&globalsBytes, sizeof(globalsBytes));
+        CGenericGameStorage::SaveDataToWorkBuffer(ScriptSpace, globalsBytes);
+        Bytes tables(TEST_SCRIPT_TABLES_BYTES, 0);
+        CGenericGameStorage::SaveDataToWorkBuffer(&tables[0], (int32)tables.size());
+        CGenericGameStorage::SaveDataToWorkBuffer(&MainScriptSize, sizeof(MainScriptSize));
+        CGenericGameStorage::SaveDataToWorkBuffer(&LargestMissionScriptSize, sizeof(LargestMissionScriptSize));
+        CGenericGameStorage::SaveDataToWorkBuffer(&NumberOfMissionScripts, sizeof(NumberOfMissionScripts));
+        CGenericGameStorage::SaveDataToWorkBuffer(&NumberOfExclusiveMissionScripts,
+                                                  sizeof(NumberOfExclusiveMissionScripts));
+        CGenericGameStorage::SaveDataToWorkBuffer(&LargestNumberOfMissionScriptLocalVariables,
+                                                  sizeof(LargestNumberOfMissionScriptLocalVariables));
+        Int32 activeScripts = 0;
+        CGenericGameStorage::SaveDataToWorkBuffer(&activeScripts, sizeof(activeScripts));
+        return;
+    }
     Bytes data = ScriptBytes(gameNumber);
     if (writeScriptWhole) {
         CGenericGameStorage::SaveDataToWorkBuffer(&data[0], SCRIPT_BYTES);
@@ -354,6 +390,53 @@ void CTheScripts::Save()
 }
 void CTheScripts::Load()
 {
+    if (useStructuredScriptBlock) {
+        Int32 globalsBytes = 0;
+        CGenericGameStorage::LoadDataFromWorkBuffer(&globalsBytes, sizeof(globalsBytes));
+        if (CGenericGameStorage::GetStorageFailed())
+            return;
+        if (MainScriptSize > 0 && globalsBytes != GetExpectedGlobalVariablesSize()) {
+            PcSaveHelper.SetErrorCode(LOAD_NOT_SUCCESS_WRONG_DATA_SET);
+            CGenericGameStorage::SetStorageFailed(true);
+            return;
+        }
+        if (globalsBytes < 0 || (UInt32)globalsBytes > MainScriptSize) {
+            CGenericGameStorage::SetStorageFailed(true);
+            return;
+        }
+        Bytes loadedGlobals((size_t)globalsBytes);
+        if (globalsBytes > 0)
+            CGenericGameStorage::LoadDataFromWorkBuffer(&loadedGlobals[0], globalsBytes);
+        Bytes tables(TEST_SCRIPT_TABLES_BYTES);
+        CGenericGameStorage::LoadDataFromWorkBuffer(&tables[0], (int32)tables.size());
+        UInt32 savedMainSize = 0;
+        UInt32 savedLargestMissionSize = 0;
+        Int16 savedNumMissions = 0;
+        Int16 savedNumExclusiveMissions = 0;
+        UInt32 savedLargestMissionLocals = 0;
+        CGenericGameStorage::LoadDataFromWorkBuffer(&savedMainSize, sizeof(savedMainSize));
+        CGenericGameStorage::LoadDataFromWorkBuffer(&savedLargestMissionSize, sizeof(savedLargestMissionSize));
+        CGenericGameStorage::LoadDataFromWorkBuffer(&savedNumMissions, sizeof(savedNumMissions));
+        CGenericGameStorage::LoadDataFromWorkBuffer(&savedNumExclusiveMissions, sizeof(savedNumExclusiveMissions));
+        CGenericGameStorage::LoadDataFromWorkBuffer(&savedLargestMissionLocals, sizeof(savedLargestMissionLocals));
+        if (CGenericGameStorage::GetStorageFailed())
+            return;
+        if (MainScriptSize > 0 &&
+            !MatchesLoadedScriptHeader(globalsBytes, savedMainSize, savedLargestMissionSize,
+                                       savedNumMissions, savedNumExclusiveMissions,
+                                       savedLargestMissionLocals)) {
+            PcSaveHelper.SetErrorCode(LOAD_NOT_SUCCESS_WRONG_DATA_SET);
+            CGenericGameStorage::SetStorageFailed(true);
+            return;
+        }
+        Int32 activeScripts = 0;
+        CGenericGameStorage::LoadDataFromWorkBuffer(&activeScripts, sizeof(activeScripts));
+        if (CGenericGameStorage::GetStorageFailed())
+            return;
+        if (globalsBytes > 8)
+            loadedNumber = loadedGlobals[8];
+        return;
+    }
     Bytes data(SCRIPT_BYTES);
     CHECK(CGenericGameStorage::LoadDataFromWorkBuffer(&data[0], SCRIPT_BYTES));
     loadedNumber = data[0];
@@ -427,7 +510,7 @@ bool CPools::LoadObjectPool() { return true; }
 bool C3dMarkers::SaveUser3dMarkers() { return true; }
 bool C3dMarkers::LoadUser3dMarkers() { return true; }
 void CStreaming::DeleteAllRwObjects() { deletedWorlds++; }
-void CCheat::ResetCheats() {}
+void CCheat::ResetCheats() { resetCheatsCalls++; }
 void CPad::FixPadsAfterSave() {}
 uint32 CKeyGen::GetKey(const char *) { return 0; }
 
@@ -477,6 +560,12 @@ void AsciiToGxtChar(const char *text, char *output) { strcpy(output, text); }
 void CMessages::InsertNumberInString(char *text, int32 number, int32, int32, int32, int32, int32, char *output)
 {
     snprintf(output, SAVE_FILE_NAME_LENGTH, "%s %d", text, (int)number);
+}
+
+char CFileMgr::ms_rootDirName[FILEMGR_DIR_NAME_SIZE];
+void CFileMgr::Initialise()
+{
+    snprintf(ms_rootDirName, sizeof(ms_rootDirName), "%s", testRootDirectory.c_str());
 }
 
 s_native CFileMgr::OpenFile(const char *name, const char *mode)
@@ -1358,6 +1447,291 @@ void CheckSaveMissionNameTextUtf8()
     foreign_table[0xE9 - 0x80] = 0;
 }
 
+struct ScriptDatasetProfile {
+    Int32 globalsBytes;
+    UInt32 mainSize;
+    UInt32 largestMissionSize;
+    Int16 numMissions;
+    Int16 numExclusiveMissions;
+    UInt32 largestMissionLocals;
+};
+
+void ConfigureLoadedScript(const ScriptDatasetProfile &profile)
+{
+    memset(CTheScripts::ScriptSpace, 0, sizeof(CTheScripts::ScriptSpace));
+    CTheScripts::ScriptSpace[0] = 0x02;
+    CTheScripts::ScriptSpace[1] = 0x00;
+    CTheScripts::ScriptSpace[2] = 0x01;
+    memcpy(&CTheScripts::ScriptSpace[3], &profile.globalsBytes, sizeof(profile.globalsBytes));
+    CTheScripts::MainScriptSize = profile.mainSize;
+    CTheScripts::LargestMissionScriptSize = profile.largestMissionSize;
+    CTheScripts::NumberOfMissionScripts = profile.numMissions;
+    CTheScripts::NumberOfExclusiveMissionScripts = profile.numExclusiveMissions;
+    CTheScripts::LargestNumberOfMissionScriptLocalVariables = profile.largestMissionLocals;
+}
+
+void ResetLoadedScriptState()
+{
+    useStructuredScriptBlock = false;
+    CGame::bMissionPackGame = 0;
+    CTheScripts::MainScriptSize = 0;
+    CTheScripts::LargestMissionScriptSize = 0;
+    CTheScripts::NumberOfMissionScripts = 0;
+    CTheScripts::NumberOfExclusiveMissionScripts = 0;
+    CTheScripts::LargestNumberOfMissionScriptLocalVariables = 0;
+}
+
+void CheckScriptDataSetMismatchRejection()
+{
+    const ScriptDatasetProfile pcProfile = {43808, 194146u, 68439u, 135, 0, 964u};
+    const ScriptDatasetProfile ps2Profile = {43792, 196586u, 68437u, 151, 0, 964u};
+
+    Clear();
+    useStructuredScriptBlock = true;
+    CGame::bMissionPackGame = 0;
+
+    // Create a PC save in slot 0 and a PS2 save in slot 1.
+    ConfigureLoadedScript(pcProfile);
+    CHECK(Save(0, 11));
+    ConfigureLoadedScript(ps2Profile);
+    CHECK(Save(1, 22));
+
+    // Both saves list normally and pass checksum validation without appearing corrupt.
+    PcSaveHelper.PopulateSlotInfo();
+    CHECK(Lists(0, "Game 11") && Lists(1, "Game 22"));
+    CHECK(IsChecked(0) && IsChecked(1));
+    CHECK(strcmp(GetSavedGameDateAndTime(0), "11 MONTH12 2026 00:00:00") == 0);
+    CHECK(strcmp(GetSavedGameDateAndTime(1), "22 MONTH12 2026 00:00:00") == 0);
+
+    // PS2-on-PS2 succeeds in both CheckSlotDataValid and GenericLoad.
+    deletedWorlds = 0;
+    loadedNumber = 0;
+    bool wrongVersion = true;
+    CHECK(CGenericGameStorage::CheckSlotDataValid(1));
+    CHECK(deletedWorlds == 1);
+    CHECK(PcSaveHelper.GetErrorCode() == NO_ERR_SUCCESS);
+    CHECK(CGenericGameStorage::GenericLoad(wrongVersion));
+    CHECK(!wrongVersion);
+    CHECK(loadedNumber == 22);
+    CHECK(PcSaveHelper.GetErrorCode() == NO_ERR_SUCCESS);
+
+    // PC-on-PS2 fails Stage 1 without deleting the world and keeps the slot non-corrupt.
+    deletedWorlds = 0;
+    CHECK(!CGenericGameStorage::CheckSlotDataValid(0));
+    CHECK(deletedWorlds == 0);
+    CHECK(PcSaveHelper.GetErrorCode() == LOAD_NOT_SUCCESS_WRONG_DATA_SET);
+    PcSaveHelper.InvalidateSlotCache();
+    PcSaveHelper.PopulateSlotInfo();
+    CHECK(Lists(0, "Game 11") && Lists(1, "Game 22"));
+    CHECK(IsChecked(0) && IsChecked(1));
+
+    // PC-on-PC succeeds in both CheckSlotDataValid and GenericLoad.
+    ConfigureLoadedScript(pcProfile);
+    deletedWorlds = 0;
+    loadedNumber = 0;
+    wrongVersion = true;
+    CHECK(CGenericGameStorage::CheckSlotDataValid(0));
+    CHECK(deletedWorlds == 1);
+    CHECK(PcSaveHelper.GetErrorCode() == NO_ERR_SUCCESS);
+    CHECK(CGenericGameStorage::GenericLoad(wrongVersion));
+    CHECK(!wrongVersion);
+    CHECK(loadedNumber == 11);
+    CHECK(PcSaveHelper.GetErrorCode() == NO_ERR_SUCCESS);
+
+    // PS2-on-PC fails Stage 1 without deleting the world and keeps the slot non-corrupt.
+    deletedWorlds = 0;
+    CHECK(!CGenericGameStorage::CheckSlotDataValid(1));
+    CHECK(deletedWorlds == 0);
+    CHECK(PcSaveHelper.GetErrorCode() == LOAD_NOT_SUCCESS_WRONG_DATA_SET);
+    PcSaveHelper.InvalidateSlotCache();
+    PcSaveHelper.PopulateSlotInfo();
+    CHECK(Lists(0, "Game 11") && Lists(1, "Game 22"));
+    CHECK(IsChecked(0) && IsChecked(1));
+
+    // Verify Stage 1 and direct Stage 2 GenericLoad reject every individual header field mismatch.
+    const ScriptDatasetProfile fieldVariants[] = {
+        {pcProfile.globalsBytes + 16, pcProfile.mainSize, pcProfile.largestMissionSize,
+         pcProfile.numMissions, pcProfile.numExclusiveMissions, pcProfile.largestMissionLocals},
+        {pcProfile.globalsBytes, pcProfile.mainSize + 4u, pcProfile.largestMissionSize,
+         pcProfile.numMissions, pcProfile.numExclusiveMissions, pcProfile.largestMissionLocals},
+        {pcProfile.globalsBytes, pcProfile.mainSize, pcProfile.largestMissionSize + 2u,
+         pcProfile.numMissions, pcProfile.numExclusiveMissions, pcProfile.largestMissionLocals},
+        {pcProfile.globalsBytes, pcProfile.mainSize, pcProfile.largestMissionSize,
+         (Int16)(pcProfile.numMissions + 1), pcProfile.numExclusiveMissions, pcProfile.largestMissionLocals},
+        {pcProfile.globalsBytes, pcProfile.mainSize, pcProfile.largestMissionSize,
+         pcProfile.numMissions, (Int16)(pcProfile.numExclusiveMissions + 1), pcProfile.largestMissionLocals},
+        {pcProfile.globalsBytes, pcProfile.mainSize, pcProfile.largestMissionSize,
+         pcProfile.numMissions, pcProfile.numExclusiveMissions, pcProfile.largestMissionLocals + 4u},
+    };
+    for (size_t i = 0; i < sizeof(fieldVariants) / sizeof(fieldVariants[0]); i++) {
+        ConfigureLoadedScript(fieldVariants[i]);
+        CHECK(Save(2, (int)(30 + i)));
+
+        ConfigureLoadedScript(pcProfile);
+        deletedWorlds = 0;
+        CHECK(!CGenericGameStorage::CheckSlotDataValid(2));
+        CHECK(deletedWorlds == 0);
+        CHECK(PcSaveHelper.GetErrorCode() == LOAD_NOT_SUCCESS_WRONG_DATA_SET);
+
+        // CheckDataNotCorrupt left ms_LoadFileName pointing at slot 2 for direct Stage 2 load.
+        wrongVersion = false;
+        simpleVarsExtractCalls = 0;
+        resetCheatsCalls = 0;
+        CHECK(!CGenericGameStorage::GenericLoad(wrongVersion));
+        CHECK(wrongVersion);
+        CHECK(PcSaveHelper.GetErrorCode() == LOAD_NOT_SUCCESS_WRONG_DATA_SET);
+        // Extract runs once for loaded simple variables and once to restore simpleVarsCurrent.
+        CHECK(simpleVarsExtractCalls == 2);
+        // ResetCheats runs at load start and again before restoring simpleVarsCurrent on mismatch.
+        CHECK(resetCheatsCalls == 2);
+    }
+
+    // Mission-pack save defers validation past Stage 1 when base game (bMissionPackGame == 0) is active.
+    ConfigureLoadedScript(ps2Profile);
+    CGame::bMissionPackGame = 1;
+    CHECK(Save(3, 44));
+    ConfigureLoadedScript(pcProfile);
+    CGame::bMissionPackGame = 0;
+    deletedWorlds = 0;
+    CHECK(CGenericGameStorage::CheckSlotDataValid(3));
+    CHECK(deletedWorlds == 1);
+    CHECK(PcSaveHelper.GetErrorCode() == NO_ERR_SUCCESS);
+
+    // Stage 2 still rejects the mismatched save and restores CGame::bMissionPackGame back to 0.
+    wrongVersion = false;
+    CHECK(!CGenericGameStorage::GenericLoad(wrongVersion));
+    CHECK(wrongVersion);
+    CHECK(PcSaveHelper.GetErrorCode() == LOAD_NOT_SUCCESS_WRONG_DATA_SET);
+    CHECK(CGame::bMissionPackGame == 0);
+
+    ResetLoadedScriptState();
+}
+
+void WriteMainScmFile(const std::string &path, const ScriptDatasetProfile &profile)
+{
+    const UInt32 seg0 = 0u;
+    const UInt32 seg1 = (UInt32)profile.globalsBytes;
+    const UInt32 seg2 = seg1 + 64u;
+    const UInt32 seg3 = seg2 + 24u + (UInt32)profile.numMissions * 4u;
+    const UInt32 seg4 = seg3 + 16u;
+    const UInt32 seg5 = seg4 + 16u;
+    const UInt32 seg6 = seg5 + 16u;
+    Bytes scm(seg6 + 16u, 0);
+
+    const UInt32 offsets[6] = {seg0, seg1, seg2, seg3, seg4, seg5};
+    const Int32 targets[6] = {(Int32)seg1, (Int32)seg2, (Int32)seg3, (Int32)seg4, (Int32)seg5, (Int32)seg6};
+    for (int i = 0; i < 6; i++) {
+        scm[offsets[i] + 0u] = 0x02u;
+        scm[offsets[i] + 1u] = 0x00u;
+        scm[offsets[i] + 2u] = 0x01u;
+        memcpy(&scm[offsets[i] + 3u], &targets[i], sizeof(targets[i]));
+    }
+    scm[seg2 + 7u] = 0x01u;
+    memcpy(&scm[seg2 + 8u], &profile.mainSize, sizeof(profile.mainSize));
+    memcpy(&scm[seg2 + 12u], &profile.largestMissionSize, sizeof(profile.largestMissionSize));
+    memcpy(&scm[seg2 + 16u], &profile.numMissions, sizeof(profile.numMissions));
+    memcpy(&scm[seg2 + 18u], &profile.numExclusiveMissions, sizeof(profile.numExclusiveMissions));
+    memcpy(&scm[seg2 + 20u], &profile.largestMissionLocals, sizeof(profile.largestMissionLocals));
+    WriteWhole(path, scm);
+}
+
+void CheckMainMenuDiskScriptHeaderCheck()
+{
+    const ScriptDatasetProfile pcProfile = {43808, 194146u, 68439u, 135, 0, 964u};
+    const ScriptDatasetProfile ps2Profile = {43792, 196586u, 68437u, 151, 0, 964u};
+
+    Clear();
+    useStructuredScriptBlock = true;
+    CGame::bMissionPackGame = 0;
+
+    // Create PC save in slot 0, PS2 save in slot 1, and mission-pack save in slot 2.
+    ConfigureLoadedScript(pcProfile);
+    CHECK(Save(0, 11));
+    ConfigureLoadedScript(ps2Profile);
+    CHECK(Save(1, 22));
+    CGame::bMissionPackGame = 1;
+    CHECK(Save(2, 33));
+    CGame::bMissionPackGame = 0;
+
+    // Build a temporary game root holding data/script/main.scm.
+    char gameRoot[] = "/tmp/gtasa-3ds-mainscm-XXXXXX";
+    CHECK(mkdtemp(gameRoot) != NULL);
+    const std::string dataDir = std::string(gameRoot) + "/data";
+    const std::string scriptDir = dataDir + "/script";
+    const std::string mainScmPath = scriptDir + "/main.scm";
+    CHECK(mkdir(dataDir.c_str(), 0755) == 0);
+    CHECK(mkdir(scriptDir.c_str(), 0755) == 0);
+    testRootDirectory = std::string(gameRoot) + "/";
+    CFileMgr::Initialise();
+
+    // Simulate Main Menu state before scripts are loaded (MainScriptSize == 0).
+    ResetLoadedScriptState();
+    useStructuredScriptBlock = true;
+    WriteMainScmFile(mainScmPath, pcProfile);
+
+    // Matching PC save passes Stage 1 without mutating CTheScripts globals.
+    deletedWorlds = 0;
+    CHECK(CGenericGameStorage::CheckSlotDataValid(0));
+    CHECK(deletedWorlds == 1);
+    CHECK(PcSaveHelper.GetErrorCode() == NO_ERR_SUCCESS);
+    CHECK(CTheScripts::MainScriptSize == 0);
+    CHECK(CTheScripts::NumberOfMissionScripts == 0);
+
+    // Cross-edition PS2 save is rejected at Stage 1 from Main Menu without deleting the world.
+    deletedWorlds = 0;
+    CHECK(!CGenericGameStorage::CheckSlotDataValid(1));
+    CHECK(deletedWorlds == 0);
+    CHECK(PcSaveHelper.GetErrorCode() == LOAD_NOT_SUCCESS_WRONG_DATA_SET);
+    CHECK(CTheScripts::MainScriptSize == 0);
+
+    // Mission-pack save defers validation past Stage 1 even when main.scm is present on disk.
+    deletedWorlds = 0;
+    CHECK(CGenericGameStorage::CheckSlotDataValid(2));
+    CHECK(deletedWorlds == 1);
+    CHECK(PcSaveHelper.GetErrorCode() == NO_ERR_SUCCESS);
+
+    // Switching data/script/main.scm to PS2 flips acceptance cleanly.
+    WriteMainScmFile(mainScmPath, ps2Profile);
+    deletedWorlds = 0;
+    CHECK(CGenericGameStorage::CheckSlotDataValid(1));
+    CHECK(deletedWorlds == 1);
+    CHECK(PcSaveHelper.GetErrorCode() == NO_ERR_SUCCESS);
+    deletedWorlds = 0;
+    CHECK(!CGenericGameStorage::CheckSlotDataValid(0));
+    CHECK(deletedWorlds == 0);
+    CHECK(PcSaveHelper.GetErrorCode() == LOAD_NOT_SUCCESS_WRONG_DATA_SET);
+
+    // A save differing only in a post-globals header field is also rejected from Main Menu.
+    ScriptDatasetProfile numMissionsVariant = ps2Profile;
+    numMissionsVariant.numMissions = (Int16)(ps2Profile.numMissions + 1);
+    ConfigureLoadedScript(numMissionsVariant);
+    CHECK(Save(3, 44));
+    ResetLoadedScriptState();
+    useStructuredScriptBlock = true;
+    deletedWorlds = 0;
+    CHECK(!CGenericGameStorage::CheckSlotDataValid(3));
+    CHECK(deletedWorlds == 0);
+    CHECK(PcSaveHelper.GetErrorCode() == LOAD_NOT_SUCCESS_WRONG_DATA_SET);
+
+    // Malformed or missing main.scm falls back cleanly without blocking Stage 1.
+    WriteWhole(mainScmPath, Bytes(32, 0xFF));
+    deletedWorlds = 0;
+    CHECK(CGenericGameStorage::CheckSlotDataValid(0));
+    CHECK(deletedWorlds == 1);
+
+    CHECK(unlink(mainScmPath.c_str()) == 0);
+    deletedWorlds = 0;
+    CHECK(CGenericGameStorage::CheckSlotDataValid(0));
+    CHECK(deletedWorlds == 1);
+
+    CHECK(rmdir(scriptDir.c_str()) == 0);
+    CHECK(rmdir(dataDir.c_str()) == 0);
+    CHECK(rmdir(gameRoot) == 0);
+    testRootDirectory.clear();
+    CFileMgr::Initialise();
+    ResetLoadedScriptState();
+}
+
 }  // namespace
 
 char *GetSavedGameDateAndTime(int slot)
@@ -1391,6 +1765,8 @@ int main()
     CheckBackupIsPutBack();
     CheckMissionRetrySnapshotRoundTrip();
     CheckSaveMissionNameTextUtf8();
+    CheckScriptDataSetMismatchRejection();
+    CheckMainMenuDiskScriptHeaderCheck();
 
     Clear();
     CHECK(rmdir(userDirectory) == 0);

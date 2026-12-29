@@ -70,6 +70,8 @@
 #include "../Vehicles/train.h"
 #ifndef PLATFORM_3DS
 #include "SaveTranslation.h"
+#else
+#include "pcsave.h"
 #endif
 #include <string.h>
 
@@ -1975,8 +1977,19 @@ void CTheScripts::Save() {
 void CTheScripts::Load() {
   Int32 NumberOfBytesForGlobalVariables, NumberOfActiveScripts;
   UInt32 loop, EntType, BuildingIndex, EntityIndex, loop2;
+#ifndef PLATFORM_3DS
   Int16 TempInt16;
   Int32 TempInt32;
+#else
+  building_swap_struct PendingBuildingSwaps[NUM_BUILDING_SWAPS];
+  invisibility_setting_struct
+      PendingInvisibilitySettings[NUM_INVISIBILITY_SETTINGS];
+  anim_group_attached_to_char
+      PendingAttachedAnimGroups[NUM_ATTACHED_ANIM_GROUPS];
+  memset(PendingBuildingSwaps, 0, sizeof(PendingBuildingSwaps));
+  memset(PendingInvisibilitySettings, 0, sizeof(PendingInvisibilitySettings));
+  memset(PendingAttachedAnimGroups, 0, sizeof(PendingAttachedAnimGroups));
+#endif
   CRunningScript *pNewScript;
   CRunningScript *pTempNext, *pTempPrevious;
   UInt32 StackPointer;
@@ -1988,6 +2001,16 @@ void CTheScripts::Load() {
   CGenericGameStorage::LoadDataFromWorkBuffer(
       &NumberOfBytesForGlobalVariables,
       sizeof(NumberOfBytesForGlobalVariables));
+#ifdef PLATFORM_3DS
+  if (CGenericGameStorage::GetStorageFailed())
+    return;
+  if (MainScriptSize > 0 &&
+      NumberOfBytesForGlobalVariables != GetExpectedGlobalVariablesSize()) {
+    PcSaveHelper.SetErrorCode(LOAD_NOT_SUCCESS_WRONG_DATA_SET);
+    CGenericGameStorage::SetStorageFailed(true);
+    return;
+  }
+#endif
   // A memory-safety fix of PC's own code (#4427, saveA): PC takes every count,
   // index and offset of this block from the save as it is. A broken or edited
   // save (the checksum is a plain sum anyone can make again) wrote past the
@@ -2052,6 +2075,44 @@ void CTheScripts::Load() {
   }
 
   for (loop = 0; loop < NUM_BUILDING_SWAPS; loop++) {
+#ifdef PLATFORM_3DS
+    EntType = SAVED_ENTITY_NONE;
+    BuildingIndex = 0;
+    PendingBuildingSwaps[loop].pBuilding = nullptr;
+    PendingBuildingSwaps[loop].NewModelIndex = -1;
+    PendingBuildingSwaps[loop].OldModelIndex = -1;
+    CGenericGameStorage::LoadDataFromWorkBuffer(&EntType, sizeof(EntType));
+    CGenericGameStorage::LoadDataFromWorkBuffer(&BuildingIndex,
+                                                sizeof(BuildingIndex));
+    CGenericGameStorage::LoadDataFromWorkBuffer(
+        &PendingBuildingSwaps[loop].NewModelIndex, sizeof(Int32));
+    CGenericGameStorage::LoadDataFromWorkBuffer(
+        &PendingBuildingSwaps[loop].OldModelIndex, sizeof(Int32));
+
+    switch (EntType) {
+    case SAVED_ENTITY_NONE:
+      PendingBuildingSwaps[loop].pBuilding = nullptr;
+      break;
+    case SAVED_ENTITY_UNUSED:
+      BuildingIndex--;
+      break;
+    case SAVED_ENTITY_BUILDING:
+      BuildingIndex--;
+      if (BuildingIndex >= (UInt32)CPools::GetBuildingPool().GetSize() ||
+          (UInt32)PendingBuildingSwaps[loop].NewModelIndex >= NUM_MODEL_INFOS ||
+          (UInt32)PendingBuildingSwaps[loop].OldModelIndex >= NUM_MODEL_INFOS ||
+          CModelInfo::GetModelInfo(PendingBuildingSwaps[loop].NewModelIndex) ==
+              nullptr ||
+          CModelInfo::GetModelInfo(PendingBuildingSwaps[loop].OldModelIndex) ==
+              nullptr) {
+        PendingBuildingSwaps[loop].pBuilding = nullptr;
+        break;
+      }
+      PendingBuildingSwaps[loop].pBuilding =
+          CPools::GetBuildingPool().GetSlot(BuildingIndex);
+      break;
+    }
+#else
     CGenericGameStorage::LoadDataFromWorkBuffer(&EntType, sizeof(EntType));
     CGenericGameStorage::LoadDataFromWorkBuffer(&BuildingIndex,
                                                 sizeof(BuildingIndex));
@@ -2060,7 +2121,6 @@ void CTheScripts::Load() {
     CGenericGameStorage::LoadDataFromWorkBuffer(
         &BuildingSwapArray[loop].OldModelIndex, sizeof(Int32));
 
-#ifndef PLATFORM_3DS
     // #5949: with the PS2 asset set, PC's building and models as the running
     // game's, or the swap the save's record kept
     if (SaveTranslation::Active()) {
@@ -2089,7 +2149,6 @@ void CTheScripts::Load() {
         }
       }
     }
-#endif
 
     // the codes CTheScripts::Save writes (SAVED_ENTITY_*)
     switch (EntType) {
@@ -2123,14 +2182,49 @@ void CTheScripts::Load() {
       pBuilding->ReplaceWithNewModel(BuildingSwapArray[loop].NewModelIndex);
       CWorld::Add(pBuilding);
     }
+#endif
   }
 
   for (loop = 0; loop < NUM_INVISIBILITY_SETTINGS; loop++) {
+#ifdef PLATFORM_3DS
+    EntType = SAVED_ENTITY_NONE;
+    EntityIndex = 0;
+    PendingInvisibilitySettings[loop].pEntity = nullptr;
     CGenericGameStorage::LoadDataFromWorkBuffer(&EntType, sizeof(EntType));
     CGenericGameStorage::LoadDataFromWorkBuffer(&EntityIndex,
                                                 sizeof(EntityIndex));
 
-#ifndef PLATFORM_3DS
+    switch (EntType) {
+    case SAVED_ENTITY_NONE:
+      PendingInvisibilitySettings[loop].pEntity = nullptr;
+      break;
+    case SAVED_ENTITY_UNUSED:
+      EntityIndex--;
+      break;
+    case SAVED_ENTITY_BUILDING:
+      EntityIndex--;
+      if (EntityIndex < (UInt32)CPools::GetBuildingPool().GetSize())
+        PendingInvisibilitySettings[loop].pEntity =
+            CPools::GetBuildingPool().GetSlot(EntityIndex);
+      break;
+    case SAVED_ENTITY_OBJECT:
+      EntityIndex--;
+      if (EntityIndex < (UInt32)CPools::GetObjectPool().GetSize())
+        PendingInvisibilitySettings[loop].pEntity =
+            CPools::GetObjectPool().GetSlot(EntityIndex);
+      break;
+    case SAVED_ENTITY_DUMMY:
+      EntityIndex--;
+      if (EntityIndex < (UInt32)CPools::GetDummyPool().GetSize())
+        PendingInvisibilitySettings[loop].pEntity =
+            CPools::GetDummyPool().GetSlot(EntityIndex);
+      break;
+    }
+#else
+    CGenericGameStorage::LoadDataFromWorkBuffer(&EntType, sizeof(EntType));
+    CGenericGameStorage::LoadDataFromWorkBuffer(&EntityIndex,
+                                                sizeof(EntityIndex));
+
     // #5949: with the PS2 asset set, PC's building or dummy as the running
     // game's, or the one the save's record kept
     if (SaveTranslation::Active()) {
@@ -2154,7 +2248,6 @@ void CTheScripts::Load() {
         }
       }
     }
-#endif
 
     // the codes CTheScripts::Save writes (SAVED_ENTITY_*)
     switch (EntType) {
@@ -2197,11 +2290,8 @@ void CTheScripts::Load() {
     if (InvisibilitySettingArray[loop].pEntity) {
       InvisibilitySettingArray[loop].pEntity->m_nFlags.bIsVisible = false;
       InvisibilitySettingArray[loop].pEntity->m_nFlags.bUsesCollision = false;
-#ifdef PLATFORM_3DS
-      if (InvisibilitySettingArray[loop].pEntity->GetIsTypeBuilding())
-        CPhysical::PortInvalidateBuildingCollCache();
-#endif
     }
+#endif
   }
 
   for (loop = 0; loop < NUM_VEHICLE_MODELS_BLOCKED_BY_SCRIPT; loop++)
@@ -2213,6 +2303,20 @@ void CTheScripts::Load() {
                                                 sizeof(connect_lods_objects));
 
   for (loop = 0; loop < NUM_ATTACHED_ANIM_GROUPS; loop++) {
+#ifdef PLATFORM_3DS
+    PendingAttachedAnimGroups[loop].CharModelIndex = -1;
+    CGenericGameStorage::LoadDataFromWorkBuffer(
+        &PendingAttachedAnimGroups[loop], sizeof(anim_group_attached_to_char));
+    if (PendingAttachedAnimGroups[loop].CharModelIndex != -1 &&
+        ((UInt32)PendingAttachedAnimGroups[loop].CharModelIndex >=
+             NUM_MODEL_INFOS ||
+         CModelInfo::GetModelInfo(
+             PendingAttachedAnimGroups[loop].CharModelIndex) == nullptr ||
+         memchr(PendingAttachedAnimGroups[loop].AnimGroupName, '\0',
+                sizeof(PendingAttachedAnimGroups[loop].AnimGroupName)) ==
+             nullptr))
+      PendingAttachedAnimGroups[loop].CharModelIndex = -1;
+#else
     CGenericGameStorage::LoadDataFromWorkBuffer(
         &ScriptAttachedAnimGroups[loop], sizeof(anim_group_attached_to_char));
     // a model the game doesn't have, or a group name with no end, attaches
@@ -2230,18 +2334,78 @@ void CTheScripts::Load() {
       ScriptAttachAnimGroupToCharModel(
           ScriptAttachedAnimGroups[loop].CharModelIndex,
           ScriptAttachedAnimGroups[loop].AnimGroupName);
+#endif
   }
 
   CGenericGameStorage::LoadDataFromWorkBuffer(&bUsingAMultiScriptFile,
                                               sizeof(bUsingAMultiScriptFile));
   CGenericGameStorage::LoadDataFromWorkBuffer(&bPlayerHasMetDebbieHarry,
                                               sizeof(bPlayerHasMetDebbieHarry));
+#ifdef PLATFORM_3DS
+  UInt32 SavedMainScriptSize = 0;
+  UInt32 SavedLargestMissionScriptSize = 0;
+  Int16 SavedNumberOfMissionScripts = 0;
+  Int16 SavedNumberOfExclusiveMissionScripts = 0;
+  UInt32 SavedLargestNumberOfMissionScriptLocalVariables = 0;
+  CGenericGameStorage::LoadDataFromWorkBuffer(&SavedMainScriptSize,
+                                              sizeof(SavedMainScriptSize));
+  CGenericGameStorage::LoadDataFromWorkBuffer(
+      &SavedLargestMissionScriptSize, sizeof(SavedLargestMissionScriptSize));
+  CGenericGameStorage::LoadDataFromWorkBuffer(
+      &SavedNumberOfMissionScripts, sizeof(SavedNumberOfMissionScripts));
+  CGenericGameStorage::LoadDataFromWorkBuffer(
+      &SavedNumberOfExclusiveMissionScripts,
+      sizeof(SavedNumberOfExclusiveMissionScripts));
+  CGenericGameStorage::LoadDataFromWorkBuffer(
+      &SavedLargestNumberOfMissionScriptLocalVariables,
+      sizeof(SavedLargestNumberOfMissionScriptLocalVariables));
+  if (CGenericGameStorage::GetStorageFailed())
+    return;
+  if (MainScriptSize > 0 &&
+      !MatchesLoadedScriptHeader(
+          NumberOfBytesForGlobalVariables, SavedMainScriptSize,
+          SavedLargestMissionScriptSize, SavedNumberOfMissionScripts,
+          SavedNumberOfExclusiveMissionScripts,
+          SavedLargestNumberOfMissionScriptLocalVariables)) {
+    PcSaveHelper.SetErrorCode(LOAD_NOT_SUCCESS_WRONG_DATA_SET);
+    CGenericGameStorage::SetStorageFailed(true);
+    return;
+  }
+
+  // Apply deferred world and model mutations only after script header validation passes.
+  for (loop = 0; loop < NUM_BUILDING_SWAPS; loop++) {
+    BuildingSwapArray[loop] = PendingBuildingSwaps[loop];
+    if (BuildingSwapArray[loop].pBuilding) {
+      CBuilding *pBuilding = BuildingSwapArray[loop].pBuilding;
+      CWorld::Remove(pBuilding);
+      pBuilding->ReplaceWithNewModel(BuildingSwapArray[loop].NewModelIndex);
+      CWorld::Add(pBuilding);
+    }
+  }
+  for (loop = 0; loop < NUM_INVISIBILITY_SETTINGS; loop++) {
+    InvisibilitySettingArray[loop] = PendingInvisibilitySettings[loop];
+    if (InvisibilitySettingArray[loop].pEntity) {
+      InvisibilitySettingArray[loop].pEntity->m_nFlags.bIsVisible = false;
+      InvisibilitySettingArray[loop].pEntity->m_nFlags.bUsesCollision = false;
+      if (InvisibilitySettingArray[loop].pEntity->GetIsTypeBuilding())
+        CPhysical::PortInvalidateBuildingCollCache();
+    }
+  }
+  for (loop = 0; loop < NUM_ATTACHED_ANIM_GROUPS; loop++) {
+    ScriptAttachedAnimGroups[loop] = PendingAttachedAnimGroups[loop];
+    if (ScriptAttachedAnimGroups[loop].CharModelIndex != -1)
+      ScriptAttachAnimGroupToCharModel(
+          ScriptAttachedAnimGroups[loop].CharModelIndex,
+          ScriptAttachedAnimGroups[loop].AnimGroupName);
+  }
+#else
   // the script sizes stay those of the loaded script file
   CGenericGameStorage::LoadDataFromWorkBuffer(&TempInt32, sizeof(TempInt32));
   CGenericGameStorage::LoadDataFromWorkBuffer(&TempInt32, sizeof(TempInt32));
   CGenericGameStorage::LoadDataFromWorkBuffer(&TempInt16, sizeof(TempInt16));
   CGenericGameStorage::LoadDataFromWorkBuffer(&TempInt16, sizeof(TempInt16));
   CGenericGameStorage::LoadDataFromWorkBuffer(&TempInt32, sizeof(TempInt32));
+#endif
 
   NumberOfActiveScripts = 0;
   CRunningScript *pCurrActiveScript = pActiveScripts;
@@ -2357,8 +2521,16 @@ void CTheScripts::Load() {
   SAVED_SIZE(EntityIndex, 4);
   SAVED_SIZE(bUsingAMultiScriptFile, 1);
   SAVED_SIZE(bPlayerHasMetDebbieHarry, 1);
+#ifdef PLATFORM_3DS
+  SAVED_SIZE(SavedMainScriptSize, 4);
+  SAVED_SIZE(SavedLargestMissionScriptSize, 4);
+  SAVED_SIZE(SavedNumberOfMissionScripts, 2);
+  SAVED_SIZE(SavedNumberOfExclusiveMissionScripts, 2);
+  SAVED_SIZE(SavedLargestNumberOfMissionScriptLocalVariables, 4);
+#else
   SAVED_SIZE(TempInt32, 4);
   SAVED_SIZE(TempInt16, 2);
+#endif
   SAVED_SIZE(NumberOfActiveScripts, 4);
   SAVED_SIZE(ScriptIndex, 2);
   SAVED_SIZE(StackPointer, 4);

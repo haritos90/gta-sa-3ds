@@ -257,6 +257,11 @@ void CLoadingScreen::LoadSplashes() {
       sprintf(texName, "loadsc%d", splashOrder[i]);
 
     m_aSplashes[i].SetTexture(texName);
+#ifdef PLATFORM_3DS
+    // PS2 LOADSCS.TXD omits title_pc_US and places the title art in loadsc0.
+    if (i == 0 && !m_aSplashes[i].mpTexture)
+      m_aSplashes[i].SetTexture("loadsc0");
+#endif
   }
 #ifdef PLATFORM_3DS
   PortTitleLoaded = true;

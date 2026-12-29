@@ -148,7 +148,11 @@ public:
 };
 
 struct CStreamingFile {
+#ifdef PLATFORM_3DS
+  char m_name[64];
+#else
   char m_name[40]; // #4452: a streaming file's name, as Android has it
+#endif
   bool m_bRegister;
   int32 m_lsn;
 };

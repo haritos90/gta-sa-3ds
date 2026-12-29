@@ -582,6 +582,45 @@ bool UploadDXTNoFlush(RasterData *data, RwUInt32 level, const RwUInt8 *source, s
     return true;
 }
 
+bool UploadPalettisedNoFlush(RasterData *data, RwUInt32 level, const RwUInt8 *palette, size_t paletteBytes,
+                             const RwUInt8 *source, size_t sourceBytes, RwUInt32 width, RwUInt32 height,
+                             PortPaletteFormat palFormat, PortParticleCrop *cropOut)
+{
+    if (!data->allocated)
+        return true;
+    if (data->vram && data->vramGameTex && !DemoteVramGameTexture(data, false, false))
+        return true;
+    u32 levelBytes = 0;
+    void *storage = C3D_Tex2DGetImagePtr(&data->texture, (int)level, &levelBytes);
+    const RwUInt32 dstWidth = (RwUInt32)data->texture.width >> level;
+    const RwUInt32 dstHeight = (RwUInt32)data->texture.height >> level;
+    PortDxtGpuFormat gpuFmt = data->texture.fmt == GPU_RGBA8
+                                  ? PORT_DXT_GPU_RGBA8
+                                  : (data->texture.fmt == GPU_RGB565 ? PORT_DXT_GPU_RGB565 : PORT_DXT_GPU_RGBA4);
+    unsigned int cropBounds[5] = {0u, 0u, 0u, 0u, 0u};
+    unsigned long long start = PortCountersNow();
+    bool decoded = PortPaletteDecodeTiled(storage, dstWidth, dstHeight, gpuFmt, data->alpha, palette, paletteBytes,
+                                          source, sourceBytes, width, height, palFormat,
+                                          (cropOut && data->alpha) ? cropBounds : NULL);
+    PortCountersAdd(PORT_COST_TEXTURE, start);
+    if (!decoded)
+        return false;
+    if (cropOut) {
+        if (data->alpha) {
+            PortParticleCropAccum cropAccum;
+            PortParticleCropAccumInit(&cropAccum);
+            if (cropBounds[4]) {
+                PortParticleCropAccumAdd(&cropAccum, cropBounds[0], cropBounds[1]);
+                PortParticleCropAccumAdd(&cropAccum, cropBounds[2], cropBounds[3]);
+            }
+            PortParticleCropAccumFinish(cropAccum, dstWidth, dstHeight, cropOut);
+        } else {
+            *cropOut = PortParticleCropFull();
+        }
+    }
+    return true;
+}
+
 // Leave an over-budget texture unallocated so it consumes zero GPU memory:
 // - binds white texture, returns zeroes on lock, and skips uploads on unlock
 bool DegradeTexture(RasterData *data, int maxLevel, bool alpha, size_t bytes)
@@ -696,11 +735,7 @@ struct NativeTextureHeader {
 
 bool NativeHasAlpha(const NativeTextureHeader &header)
 {
-    if (header.d3dFormat == D3DFMT_A8R8G8B8 || header.d3dFormat == D3DFMT_DXT3 ||
-        header.d3dFormat == D3DFMT_DXT5 || header.d3dFormat == D3DFMT_A1R5G5B5 ||
-        header.d3dFormat == D3DFMT_A4R4G4B4)
-        return true;
-    return (header.flags & 1) != 0;
+    return PortNativeHasAlpha(header.id, header.d3dFormat, header.flags);
 }
 
 RwTexDictionary *NewestDictionaryCB(RwTexDictionary *dictionary, void *out)
@@ -1674,14 +1709,27 @@ RwBool NativeTextureRead(void *streamIn, void *textureOut, RwInt32)
     if (cached >= 0)
         return cached ? TRUE : FALSE;
     header.name[31] = header.mask[31] = '\0';
+    RwUInt32 structRemaining = length - (RwUInt32)sizeof(header);
+    PortPaletteFormat palFormat =
+        PortNativePaletteFormat(header.id, (RwUInt32)header.format, header.d3dFormat, header.flags);
+    size_t paletteBytes = PortPaletteBytes(palFormat);
+    RwUInt8 palette[256 * 4];
+    if (paletteBytes) {
+        if (structRemaining < paletteBytes || RwStreamRead(stream, palette, (RwUInt32)paletteBytes) != paletteBytes)
+            return FALSE;
+        structRemaining -= (RwUInt32)paletteBytes;
+    }
     bool alpha = NativeHasAlpha(header);
     RwUInt32 levels = header.numMipLevels ? header.numMipLevels : 1;
     RwUInt8 *preReadLevel0 = NULL;
     RwUInt32 preReadLevel0Size = 0;
-    if (IsAlphaFontCandidate(header, alpha)) {
+    bool hasPreReadLevel0 = false;
+    if (palFormat == PORT_PAL_NONE && IsAlphaFontCandidate(header, alpha)) {
         RwUInt32 size0 = 0;
-        if (RwStreamRead(stream, &size0, sizeof(size0)) != sizeof(size0) || size0 > MAX_TEXTURE_SOURCE_BYTES)
+        if (structRemaining < sizeof(size0) || RwStreamRead(stream, &size0, sizeof(size0)) != sizeof(size0) ||
+            size0 > MAX_TEXTURE_SOURCE_BYTES || size0 > structRemaining - sizeof(size0))
             return FALSE;
+        structRemaining -= (RwUInt32)sizeof(size0) + size0;
         RwUInt8 *pixels0 = size0 ? (RwUInt8 *)malloc(size0) : NULL;
         if (pixels0)
             PortMemoryRasterAlloc(size0);
@@ -1709,11 +1757,14 @@ RwBool NativeTextureRead(void *streamIn, void *textureOut, RwInt32)
             free(pixels0);
             for (RwUInt32 level = 1; level < levels; level++) {
                 RwUInt32 skipSize = 0;
-                if (RwStreamRead(stream, &skipSize, sizeof(skipSize)) != sizeof(skipSize) ||
-                    skipSize > MAX_TEXTURE_SOURCE_BYTES || !RwStreamSkip(stream, skipSize)) {
+                if (structRemaining < sizeof(skipSize) ||
+                    RwStreamRead(stream, &skipSize, sizeof(skipSize)) != sizeof(skipSize) ||
+                    skipSize > MAX_TEXTURE_SOURCE_BYTES || skipSize > structRemaining - sizeof(skipSize) ||
+                    !RwStreamSkip(stream, skipSize)) {
                     RwRasterDestroy(fontRaster);
                     return FALSE;
                 }
+                structRemaining -= (RwUInt32)sizeof(skipSize) + skipSize;
             }
             NoteDictionaryTexture(header, GetRasterData(fontRaster));
             RwTexture *fontTexture = RwTextureCreate(fontRaster);
@@ -1731,6 +1782,7 @@ RwBool NativeTextureRead(void *streamIn, void *textureOut, RwInt32)
         }
         preReadLevel0 = pixels0;
         preReadLevel0Size = size0;
+        hasPreReadLevel0 = true;
     }
     bool mipFallback = PortTexCacheMissed(stream, header.name);
     bool isRadar = mipFallback && TexCache::IsRadarTextureName(header.name);
@@ -1756,30 +1808,40 @@ RwBool NativeTextureRead(void *streamIn, void *textureOut, RwInt32)
     RwUInt32 width = header.width;
     RwUInt32 height = header.height;
 #ifdef GTASA_3DS_TEST_HARNESS
-    const bool radarTile = PortRadarUpscaleEnabled() && data && data->allocated && data->levels == 1 && data->texture.fmt == GPU_RGB565 &&
-                           header.d3dFormat == D3DFMT_DXT1 && width == PORT_RADAR_TILE_DIM &&
-                           height == PORT_RADAR_TILE_DIM && PortIsRadarTileName(header.name);
+    const bool radarTile = palFormat == PORT_PAL_NONE && PortRadarUpscaleEnabled() && data && data->allocated &&
+                           data->levels == 1 && data->texture.fmt == GPU_RGB565 && header.d3dFormat == D3DFMT_DXT1 &&
+                           width == PORT_RADAR_TILE_DIM && height == PORT_RADAR_TILE_DIM &&
+                           PortIsRadarTileName(header.name);
 #endif
 
     bool uploaded = false;
     for (RwUInt32 level = 0; level < levels; level++) {
         RwUInt32 size = 0;
         RwUInt8 *pixels = NULL;
-        if (level == 0 && preReadLevel0) {
+        if (level == 0 && hasPreReadLevel0) {
             size = preReadLevel0Size;
             pixels = preReadLevel0;
             preReadLevel0 = NULL;
-        } else if (RwStreamRead(stream, &size, sizeof(size)) != sizeof(size) || size > MAX_TEXTURE_SOURCE_BYTES) {
+            hasPreReadLevel0 = false;
+        } else if (structRemaining < sizeof(size) || RwStreamRead(stream, &size, sizeof(size)) != sizeof(size) ||
+                   size > MAX_TEXTURE_SOURCE_BYTES || size > structRemaining - sizeof(size)) {
             if (preReadLevel0) {
                 PortMemoryRasterFree(preReadLevel0Size);
                 free(preReadLevel0);
             }
             RwRasterDestroy(raster);
             return FALSE;
+        } else {
+            structRemaining -= (RwUInt32)sizeof(size) + size;
         }
         // Skip decoding and uploading mip levels outside the allocated GPU mip chain.
-        if (level >= skip && (level - skip) < data->levels && size && data->allocated) {
+        if (level >= skip && (level - skip) < data->levels && data->allocated &&
+            (size || palFormat != PORT_PAL_NONE)) {
             RwUInt32 dstLevel = level - skip;
+            if (!size) {
+                RwRasterDestroy(raster);
+                return FALSE;
+            }
             if (!pixels) {
                 pixels = (RwUInt8 *)PortMemoryMalloc(size, PORT_MEMORY_RETRIED);
                 if (pixels)
@@ -1804,8 +1866,22 @@ RwBool NativeTextureRead(void *streamIn, void *textureOut, RwInt32)
                 data->radarTile = RADAR_TILE_DECODED;
             } else
 #endif
-            if (header.d3dFormat == D3DFMT_DXT1 || header.d3dFormat == D3DFMT_DXT3 ||
-                header.d3dFormat == D3DFMT_DXT5) {
+            if (palFormat != PORT_PAL_NONE) {
+                const bool wantCrop = PortParticleCropScopeActive() && dstLevel == 0 &&
+                                      width == data->texture.width && height == data->texture.height;
+                PortParticleCrop crop;
+                if (!UploadPalettisedNoFlush(data, dstLevel, palette, paletteBytes, pixels, size, width, height,
+                                             palFormat, wantCrop ? &crop : NULL)) {
+                    PortMemoryRasterFree(size);
+                    free(pixels);
+                    RwRasterDestroy(raster);
+                    return FALSE;
+                }
+                uploaded = true;
+                if (wantCrop)
+                    PortParticleCropSet(raster, crop);
+            } else if (header.d3dFormat == D3DFMT_DXT1 || header.d3dFormat == D3DFMT_DXT3 ||
+                       header.d3dFormat == D3DFMT_DXT5) {
                 const bool wantCrop = PortParticleCropScopeActive() && dstLevel == 0 &&
                                       width == data->texture.width && height == data->texture.height;
                 PortParticleCrop crop;

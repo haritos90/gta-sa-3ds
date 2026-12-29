@@ -11,6 +11,9 @@
 // the original's file works out Camera.h and handlingMgr.h's constants at
 // startup (84c2b0-84c350, #383)
 #include "../Vehicles/handlingMgr.h"
+#ifdef PLATFORM_3DS
+#include "AEPS2Adpcm.h"
+#endif
 
 int gScriptBanksLookup[30] = {
     SND_BANK_SCRIPT_VIDEO_POKER,   SND_BANK_SCRIPT_SHOOTING_RANGE,
@@ -67,10 +70,26 @@ Bool8 CAEAudioUtility::GetBankAndSoundFromScriptSlotAudioEvent(
     return false;
 
   if (*pScriptSlotAudioEvent < AE_SCRIPT_SOUND_EVENTS_START) {
+#ifdef PLATFORM_3DS
+    const int32_t *scriptBanks = AEPS2ScriptBanksLookup();
+    const int idx = *pScriptSlotAudioEvent - 1800;
+    if (scriptBanks)
+      *pBankID = (idx >= 0 && idx < (int)PS2A_SCRIPT_BANKS_COUNT)
+                     ? (int)scriptBanks[idx]
+                     : (int)AEPS2ScriptNullBank();
+    else
+      *pBankID = gScriptBanksLookup[idx];
+#else
     *pBankID = gScriptBanksLookup[*pScriptSlotAudioEvent - 1800];
+#endif
     *pSoundID = -1;
   } else if (*pScriptSlotAudioEvent == 0xffff) {
+#ifdef PLATFORM_3DS
+    *pBankID = AEPS2AudioActive() ? (int)AEPS2ScriptNullBank()
+                                  : SND_BANK_SCRIPT_NULL;
+#else
     *pBankID = SND_BANK_SCRIPT_NULL;
+#endif
 
     if (Slot >= 0 && Slot < 4)
       *pSoundID = (Slot % 2) * 2;

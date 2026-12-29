@@ -4,6 +4,11 @@
 #include "AEStreamingDecoder.h"
 #include "AETrackLoader.h"
 #include "AEVorbisDecoder.h"
+#ifdef PLATFORM_3DS
+#include "AEPS2Adpcm.h"
+#include "AEPS2AdpcmDecoder.h"
+#include <new>
+#endif
 #include <stdlib.h>
 #include <string.h>
 #ifdef PLATFORM_3DS
@@ -84,6 +89,28 @@ public:
   ~PortStreamPhase2Scope() { Release(); }
 };
 } // namespace
+#endif
+
+#ifdef PLATFORM_3DS
+static CAEStreamingDecoder *CreateGameStreamDecoder(CAEDataStream *stream) {
+  if (!stream)
+    return nullptr;
+  CAEStreamingDecoder *decoder =
+      AEPS2AudioUsesAdpcmStreams()
+          ? static_cast<CAEStreamingDecoder *>(
+                new (std::nothrow) CAEPS2AdpcmDecoder(stream, false))
+          : static_cast<CAEStreamingDecoder *>(
+                new (std::nothrow) CAEVorbisDecoder(stream, false));
+  if (!decoder) {
+#ifdef __3DS__
+    delete stream;
+#else
+    IStream *volatile iface = stream;
+    iface->Release();
+#endif
+  }
+  return decoder;
+}
 #endif
 
 static bool LoadStreamActive(const bool *active) {
@@ -476,8 +503,13 @@ void CAEStreamThread::Service() {
     if (bUserNextTrack)
       nextTrack = AEUserRadioTrackManager.CreateDecoder(NextTrackID);
     else
+#ifdef PLATFORM_3DS
+      nextTrack =
+          CreateGameStreamDecoder(m_pTrackLoader->GetDataStream(NextTrackID));
+#else
       nextTrack = new CAEVorbisDecoder(
           m_pTrackLoader->GetDataStream(NextTrackID), false);
+#endif
 
     if (nextTrack && !nextTrack->Initialise()) {
       delete nextTrack;
@@ -498,8 +530,12 @@ void CAEStreamThread::Service() {
     if (bUserTrack)
       track = AEUserRadioTrackManager.CreateDecoder(TrackID);
     else
+#ifdef PLATFORM_3DS
+      track = CreateGameStreamDecoder(m_pTrackLoader->GetDataStream(TrackID));
+#else
       track =
           new CAEVorbisDecoder(m_pTrackLoader->GetDataStream(TrackID), false);
+#endif
 
     if (track && track->Initialise()) {
       long lengthMs = track->GetStreamLengthMs();
@@ -679,8 +715,13 @@ void CAEStreamThread::Service() {
     if (bUserNextTrack)
       nextTrack = AEUserRadioTrackManager.CreateDecoder(NextTrackID);
     else
+#ifdef PLATFORM_3DS
+      nextTrack =
+          CreateGameStreamDecoder(m_pTrackLoader->GetDataStream(NextTrackID));
+#else
       nextTrack = new CAEVorbisDecoder(
           m_pTrackLoader->GetDataStream(NextTrackID), false);
+#endif
 
     if (nextTrack && !nextTrack->Initialise()) {
       delete nextTrack;
@@ -699,8 +740,12 @@ void CAEStreamThread::Service() {
     if (bUserTrack)
       track = AEUserRadioTrackManager.CreateDecoder(TrackID);
     else
+#ifdef PLATFORM_3DS
+      track = CreateGameStreamDecoder(m_pTrackLoader->GetDataStream(TrackID));
+#else
       track =
           new CAEVorbisDecoder(m_pTrackLoader->GetDataStream(TrackID), false);
+#endif
 
     if (track && track->Initialise()) {
       // A fix of PC's own bug (#5676). PC's seeks to StartOffsetMs % the

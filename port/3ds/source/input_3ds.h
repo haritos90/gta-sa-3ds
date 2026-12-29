@@ -50,6 +50,8 @@ const int PORT_3DS_CSTICK_DEADZONE_MIN = 5;
 const int PORT_3DS_CSTICK_DEADZONE_MAX = 40;
 const int PORT_3DS_CSTICK_DEADZONE_DEFAULT = 15;
 const int PORT_3DS_CSTICK_DEADZONE_STEP = 5;
+// Minimum physical C-Stick throw that fires a digital D-Pad press when swapped.
+const int PORT_3DS_CSTICK_DPAD_THRESHOLD = 64;
 
 enum Port3dsStickCurve
 {
@@ -105,6 +107,11 @@ void Port3dsMapStick(int16_t rawX, int16_t rawY, const Port3dsStickConfig &cfg, 
 void Port3dsMapInput(const Port3dsInputState &input, Port3dsMappedState *output,
                      const Port3dsCStickConfig *cstick = NULL, const Port3dsStickConfig *circlePad = NULL,
                      int cstickCurveMode = PORT_3DS_STICK_CURVE_LINEAR);
+// Strip D-Pad bits held for camera panning before Select so they never trigger Select chords.
+void Port3dsFilterSwappedSelectDpad(Port3dsInputState *input, unsigned *swappedDpadHeld, bool enabled, bool inMenu,
+                                    bool dpadTaken, bool yieldGameplay);
+// Swap physical D-Pad and C-Stick during gameplay while yielding for menus, rhythm, and Select chords.
+void Port3dsSwapCStickDpad(Port3dsInputState *input, bool enabled, bool inMenu, bool dpadTaken, bool yieldGameplay);
 // Replace all four axes with the stick axes the control map assigns to them.
 // - deadzone, curve, and sensitivity belong to the physical stick
 // - sensitivity shapes movement, while camera axes stay full-range

@@ -6,6 +6,8 @@
 #include "Core/Timer.h"
 #include "Renderer/Streaming.h"
 
+static_assert(sizeof(((CStreamingFile *)0)->m_name) == 64, "3DS streaming image path buffer must hold 64 bytes");
+
 #include "heap_model_3ds.h"
 #include "heap_rescue_3ds.h"
 #include "memory_3ds.h"

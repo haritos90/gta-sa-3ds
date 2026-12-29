@@ -8,6 +8,14 @@
 #include "../Animation/AnimManager.h"
 #include "../Audio/AudioEngine.h"
 #include "../Audio/audiozones.h"
+#ifdef PLATFORM_3DS
+#include "../Audio/AEPS2Adpcm.h"
+
+static inline Int32 TranslatePositivePS2SpeechContext(Int32 speech) {
+  return speech > 0 ? (Int32)AEPS2TranslateScriptSpeechContext((int16_t)speech)
+                    : speech;
+}
+#endif
 #include "../Clothes/clothes.h"
 #include "../Core/Fire.h"
 #include "../Core/General.h"
@@ -1718,7 +1726,13 @@ Int8 CRunningScript::ProcessCommands2300To2399(Int32 CurrCommand) {
   case COMMAND_SET_CHAR_SAY_CONTEXT:
     CollectParameters(2);
     pPed = CPools::GetPedPool().GetAt(ScriptParams[0]);
+#ifdef PLATFORM_3DS
+    ScriptParams[0] = pPed->Say(
+        AEPS2TranslateScriptSpeechContext((int16_t)ScriptParams[1]), 0, 1.0f,
+        false, false, false);
+#else
     ScriptParams[0] = pPed->Say(ScriptParams[1], 0, 1.0f, false, false, false);
+#endif
     StoreParameters(1);
     return 0;
   case COMMAND_ADD_EXPLOSION_VARIABLE_SHAKE:
@@ -2649,9 +2663,17 @@ Int8 CRunningScript::ProcessCommands2400To2499(Int32 CurrCommand) {
     ReadTextLabelFromScript(YesNode, SCRIPT_TEXT_LABEL_LENGTH);
     ReadTextLabelFromScript(NoNode, SCRIPT_TEXT_LABEL_LENGTH);
     CollectParameters(3);
+#ifdef PLATFORM_3DS
+    CConversations::SetUpConversationNode(
+        ThisNode, YesNode, NoNode,
+        TranslatePositivePS2SpeechContext(ScriptParams[0]),
+        TranslatePositivePS2SpeechContext(ScriptParams[1]),
+        TranslatePositivePS2SpeechContext(ScriptParams[2]));
+#else
     CConversations::SetUpConversationNode(ThisNode, YesNode, NoNode,
                                           ScriptParams[0], ScriptParams[1],
                                           ScriptParams[2]);
+#endif
   }
     return 0;
   case COMMAND_SET_CCTV_EFFECT:
@@ -2689,15 +2711,26 @@ Int8 CRunningScript::ProcessCommands2400To2499(Int32 CurrCommand) {
   case COMMAND_SET_UP_CONVERSATION_END_NODE_WITH_SPEECH:
     ReadTextLabelFromScript(TextLabel, SCRIPT_TEXT_LABEL_LENGTH);
     CollectParameters(1);
+#ifdef PLATFORM_3DS
+    CConversations::SetUpConversationNode(
+        TextLabel, nullptr, nullptr,
+        TranslatePositivePS2SpeechContext(ScriptParams[0]), 0, 0);
+#else
     CConversations::SetUpConversationNode(TextLabel, nullptr, nullptr,
                                           ScriptParams[0], 0, 0);
+#endif
     return 0;
   case COMMAND_RANDOM_PASSENGER_SAY:
     CollectParameters(2);
     pVehicle = CPools::GetVehiclePool().GetAt(ScriptParams[0]);
     pPed = pVehicle->PickRandomPassenger();
     if (pPed) {
+#ifdef PLATFORM_3DS
+      pPed->Say(TranslatePositivePS2SpeechContext(ScriptParams[1]), 0, 1.0f,
+                FALSE, FALSE, FALSE);
+#else
       pPed->Say(ScriptParams[1], 0, 1.0f, FALSE, FALSE, FALSE);
+#endif
     }
     return 0;
   case COMMAND_HIDE_ALL_FRONTEND_BLIPS:

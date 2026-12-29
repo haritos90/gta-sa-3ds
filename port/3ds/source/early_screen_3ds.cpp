@@ -4,6 +4,8 @@
 
 #include "early_screen_3ds.h"
 
+#include "data_root_3ds.h"
+
 #include <3ds.h>
 
 #include <string.h>
@@ -266,4 +268,185 @@ void PortEarlyErrorScreen(const char *title, const char *const *lines, int lineC
     }
 
     aptUnhook(&cookie);
+}
+
+namespace {
+
+void DrawCenteredLine(u8 *frame, int y, int innerLeft, int innerRight, const char *text, u8 r, u8 g, u8 b)
+{
+    if (!text || !text[0])
+        return;
+    const int textW = (int)strlen(text) * 8;
+    int px = (TOP_W - textW) / 2;
+    if (px < innerLeft)
+        px = innerLeft;
+    DrawGlyphs(frame, px, y, 1, 1, innerRight, text, r, g, b);
+}
+
+void DrawEditionOptionBox(u8 *frame, int left, int top, int right, int bottom, bool selected, const char *label,
+                          const char *folder)
+{
+    if (selected) {
+        FillRect(frame, left, top, right, bottom, 226, 192, 99);
+        FillRect(frame, left + 1, top + 1, right - 1, bottom - 1, 28, 42, 62);
+        FillRect(frame, left + 1, top + 1, left + 4, bottom - 1, 226, 192, 99);
+    } else {
+        FillRect(frame, left, top, right, bottom, 64, 80, 100);
+        FillRect(frame, left + 1, top + 1, right - 1, bottom - 1, 18, 22, 30);
+    }
+    const u8 lr = selected ? 255 : 205;
+    const u8 lg = selected ? 236 : 212;
+    const u8 lb = selected ? 170 : 220;
+    const u8 pr = selected ? 172 : 138;
+    const u8 pg = selected ? 203 : 154;
+    const u8 pb = selected ? 241 : 174;
+    DrawGlyphs(frame, left + 10, top + 5, 1, 1, right - 8, selected ? ">" : " ", 226, 192, 99);
+    DrawGlyphs(frame, left + 22, top + 5, 1, 1, right - 8, label, lr, lg, lb);
+    DrawGlyphs(frame, left + 22, top + 17, 1, 1, right - 8, folder, pr, pg, pb);
+}
+
+void DrawBootPickerCard(u8 *frame, bool selectedPs2, bool remember)
+{
+    for (int y = 0; y < TOP_H; y++) {
+        u8 r = (u8)(22 - (14 * y) / TOP_H);
+        u8 g = (u8)(27 - (17 * y) / TOP_H);
+        u8 b = (u8)(36 - (22 * y) / TOP_H);
+        for (int x = 0; x < TOP_W; x++)
+            PlotRgb(frame, x, y, r, g, b);
+    }
+
+    const int cardLeft = 20;
+    const int cardTop = 14;
+    const int cardRight = 380;
+    const int cardBottom = 226;
+    const int innerLeft = 34;
+    const int innerRight = 366;
+    const int headerBottom = 48;
+
+    FillRect(frame, cardLeft - 2, cardTop - 2, cardRight + 2, cardBottom + 2, 0, 0, 0);
+    FillRect(frame, cardLeft, cardTop, cardRight, cardBottom, 172, 203, 241);
+    FillRect(frame, cardLeft + 1, cardTop + 1, cardRight - 1, cardBottom - 1, 12, 14, 18);
+    FillRect(frame, cardLeft + 1, cardTop + 1, cardRight - 1, headerBottom, 20, 27, 38);
+    FillRect(frame, innerLeft, headerBottom, innerRight, headerBottom + 1, 172, 203, 241);
+
+    DrawGlyphs(frame, innerLeft, 24, 2, 2, innerRight, "Select Game Edition", 172, 203, 241);
+    DrawGlyphs(frame, innerLeft, 57, 1, 1, innerRight, "Both PC and PS2 folders found on SD:", 172, 203, 241);
+
+    DrawEditionOptionBox(frame, innerLeft, 72, innerRight, 102, !selectedPs2, "PC 1.0 Edition", GTASA_3DS_ROOT);
+    DrawEditionOptionBox(frame, innerLeft, 108, innerRight, 138, selectedPs2, "PS2 Disc Edition", GTASA_3DS_PS2_ROOT);
+
+    const char *checkBox = remember ? "[X]" : "[ ]";
+    DrawGlyphs(frame, innerLeft + 4, 150, 1, 1, innerRight, checkBox,
+               remember ? 115 : 170, remember ? 215 : 182, remember ? 120 : 196);
+    DrawGlyphs(frame, innerLeft + 36, 150, 1, 1, innerRight, "Remember choice (Press X)", 230, 236, 242);
+
+    FillRect(frame, innerLeft, 170, innerRight, 171, 110, 134, 164);
+    DrawCenteredLine(frame, 179, innerLeft, innerRight, "Up/Down: Choose  A: Launch  B: Exit", 226, 192, 99);
+    DrawCenteredLine(frame, 195, innerLeft, innerRight, "Hold L at startup or use Options", 180, 192, 208);
+    DrawCenteredLine(frame, 207, innerLeft, innerRight, "to switch editions later.", 180, 192, 208);
+}
+
+void PresentBootPickerTop(bool selectedPs2, bool remember)
+{
+    if (!gspHasGpuRight())
+        return;
+    u16 w = 0, h = 0;
+    u8 *frame = gfxGetFramebuffer(GFX_TOP, GFX_LEFT, &w, &h);
+    if (!frame || w != TOP_H || h != TOP_W)
+        return;
+    DrawBootPickerCard(frame, selectedPs2, remember);
+    GSPGPU_FlushDataCache(frame, (u32)TOP_W * TOP_H * BPP);
+    gfxScreenSwapBuffers(GFX_TOP, false);
+}
+
+void PresentBootPickerAll(bool selectedPs2, bool remember)
+{
+    if (!gspHasGpuRight())
+        return;
+    gfxSetScreenFormat(GFX_TOP, GSP_BGR8_OES);
+    gfxSetDoubleBuffering(GFX_TOP, true);
+    PresentBootPickerTop(selectedPs2, remember);
+    gspWaitForVBlank();
+    PresentBootPickerTop(selectedPs2, remember);
+    ClearBottomBuffers();
+}
+
+void ClearTopBuffers()
+{
+    if (!gspHasGpuRight())
+        return;
+    for (int i = 0; i < 2; i++) {
+        u16 w = 0, h = 0;
+        u8 *frame = gfxGetFramebuffer(GFX_TOP, GFX_LEFT, &w, &h);
+        if (frame && w > 0 && h > 0) {
+            u32 bytes = (u32)w * (u32)h * gspGetBytesPerPixel(gfxGetScreenFormat(GFX_TOP));
+            memset(frame, 0, bytes);
+            GSPGPU_FlushDataCache(frame, bytes);
+        }
+        gfxScreenSwapBuffers(GFX_TOP, false);
+        if (i == 0)
+            gspWaitForVBlank();
+    }
+}
+
+}  // namespace
+
+bool PortEarlyBootPicker(bool initialPs2, bool initialRemember, bool *outPs2, bool *outRemember)
+{
+    const bool didInitGfx = !gfxGetFramebuffer(GFX_TOP, GFX_LEFT, NULL, NULL);
+    if (didInitGfx)
+        gfxInitDefault();
+
+    EarlyAptState aptState = {false};
+    aptHookCookie cookie;
+    aptHook(&cookie, EarlyAptHook, &aptState);
+
+    bool selectedPs2 = initialPs2;
+    bool remember = initialRemember;
+    bool launch = false;
+
+    PresentBootPickerAll(selectedPs2, remember);
+
+    // Drain currently held action keys so a held launch button does not confirm immediately.
+    const u32 actionMask = KEY_A | KEY_B | KEY_X | KEY_Y | KEY_START | KEY_UP | KEY_DOWN | KEY_CPAD_UP | KEY_CPAD_DOWN;
+    while (aptMainLoop()) {
+        if (__atomic_exchange_n(&aptState.needsRedraw, false, __ATOMIC_ACQ_REL))
+            PresentBootPickerAll(selectedPs2, remember);
+        hidScanInput();
+        if (!(hidKeysHeld() & actionMask))
+            break;
+        gspWaitForVBlank();
+    }
+
+    while (aptMainLoop()) {
+        if (__atomic_exchange_n(&aptState.needsRedraw, false, __ATOMIC_ACQ_REL))
+            PresentBootPickerAll(selectedPs2, remember);
+        hidScanInput();
+        const u32 down = hidKeysDown();
+        if (down & (KEY_UP | KEY_DOWN | KEY_CPAD_UP | KEY_CPAD_DOWN)) {
+            selectedPs2 = !selectedPs2;
+            PresentBootPickerTop(selectedPs2, remember);
+        } else if (down & (KEY_X | KEY_Y)) {
+            remember = !remember;
+            PresentBootPickerTop(selectedPs2, remember);
+        } else if (down & (KEY_A | KEY_START)) {
+            launch = true;
+            break;
+        } else if (down & KEY_B) {
+            launch = false;
+            break;
+        }
+        gspWaitForVBlank();
+    }
+
+    aptUnhook(&cookie);
+    ClearTopBuffers();
+    if (didInitGfx)
+        gfxExit();
+
+    if (outPs2)
+        *outPs2 = selectedPs2;
+    if (outRemember)
+        *outRemember = remember;
+    return launch;
 }

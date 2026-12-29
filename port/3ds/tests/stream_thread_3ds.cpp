@@ -7,6 +7,7 @@
 #include "Audio/AEStreamingChannel.h"
 #include "Audio/AETrackLoader.h"
 #include "Audio/AEUserRadioTrackManager.h"
+#include "Audio/AEPS2AdpcmDecoder.h"
 #include "Audio/AEVorbisDecoder.h"
 #include "Core/Timer.h"
 #include "audio_stats_3ds.h"
@@ -134,6 +135,15 @@ long CAEVorbisDecoder::GetStreamPlayTimeMs() { return 0; }
 void CAEVorbisDecoder::SetCursor(unsigned long) {}
 long CAEVorbisDecoder::GetSampleRate() { return 0; }
 int CAEVorbisDecoder::GetStreamID() { return 0; }
+CAEPS2AdpcmDecoder::CAEPS2AdpcmDecoder(CAEDataStream *stream, bool) : CAEStreamingDecoder(stream) {}
+CAEPS2AdpcmDecoder::~CAEPS2AdpcmDecoder() {}
+bool CAEPS2AdpcmDecoder::Initialise() { return m_pStream != NULL; }
+long CAEPS2AdpcmDecoder::FillBuffer(void *, unsigned long) { return 0; }
+long CAEPS2AdpcmDecoder::GetStreamLengthMs() { return 0; }
+long CAEPS2AdpcmDecoder::GetStreamPlayTimeMs() { return 0; }
+void CAEPS2AdpcmDecoder::SetCursor(unsigned long) {}
+long CAEPS2AdpcmDecoder::GetSampleRate() { return 0; }
+int CAEPS2AdpcmDecoder::GetStreamID() { return 0; }
 
 CAEAudioChannel::CAEAudioChannel(IDirectSound *, UInt16, UInt32, UInt16) {}
 CAEAudioChannel::~CAEAudioChannel() {}

@@ -43,6 +43,29 @@
 
 // ModelToVoice's tables, from the original's data
 #include "AEPedSpeechAudioEntityData.inl"
+#ifdef PLATFORM_3DS
+#include "AEPS2Adpcm.h"
+
+static inline const unsigned char (*GetGenSpeechLookupTable())[209][2] {
+  const uint8_t (*ps2)[PS2A_GEN_VOICES][2] = AEPS2GenSpeechLookup();
+  return ps2 ? ps2 : gGenSpeechLookup;
+}
+
+static inline const short (*GetPlySpeechLookupTable())[20][2] {
+  const int16_t (*ps2)[PS2A_PLY_VOICES][2] = AEPS2PlySpeechLookup();
+  return ps2 ? ps2 : gPlySpeechLookup;
+}
+
+static inline const short (*GetGfdSpeechLookupTable())[18][2] {
+  const int16_t (*ps2)[PS2A_GFD_VOICES][2] = AEPS2GfdSpeechLookup();
+  return ps2 ? ps2 : gGfdSpeechLookup;
+}
+
+static inline const short (*GetSpeechContextLookupTable())[8] {
+  const int16_t (*ps2)[PS2A_CTX_COLS] = AEPS2SpeechContextLookup();
+  return ps2 ? ps2 : gSpeechContextLookup;
+}
+#endif
 
 // AddSayEvent's fallback for CJ's weather replies (SilentPatch's):
 // GetSoundAndBankIDs takes the CD mood while it's set
@@ -665,6 +688,18 @@ static void SetSpecificSpeechContext(Int16 GlobalSpeechContext, Int16 PedType,
 }
 
 void CAEPedSpeechAudioEntity::FixSpeechLookups() {
+#ifdef PLATFORM_3DS
+  // Skip PC-specific row indices when PS2 speech tables replace them.
+  if (AEPS2AudioActive()) {
+    for (int32 i = 0; i < VOICE_GNG_END; i++)
+      MoveSpeechContext(gGngSpeechLookup, i, CONTEXT_GNG_ATTACK_PLAYER_LIKE,
+                        CONTEXT_GNG_ATTACK_BY_PLAYER_LIKE, (short)-1);
+    for (int32 i = 0; i < VOICE_EMG_END; i++)
+      MoveSpeechContext(gEmgSpeechLookup, i, CONTEXT_EMG_ARREST_CRIMINAL,
+                        CONTEXT_EMG_ARREST_CRIM, (short)-1);
+    return;
+  }
+#endif
   for (int32 i = 0; i < VOICE_GEN_END; i++) {
     MoveSpeechContext(gGenSpeechLookup, i, CONTEXT_GEN_CHA, CONTEXT_GEN_CHAT,
                       (unsigned char)255);
@@ -1098,6 +1133,20 @@ Int16 CAEPedSpeechAudioEntity::GetSpecificSpeechContext(
   if (m_PedType < 0 || m_PedType >= PED_TYPE_END)
     return -1;
 
+#ifdef PLATFORM_3DS
+  const short (*speechCtx)[8] = GetSpeechContextLookupTable();
+  i = 0;
+  while (i < 360 && speechCtx[i][0] != -1) {
+    if (speechCtx[i][0] == GlobalSpeechContext)
+      break;
+    i++;
+  }
+
+  if (i >= 360 || speechCtx[i][0] == -1)
+    return -1;
+
+  return speechCtx[i][m_PedType + 1];
+#else
   i = 0;
   while (gSpeechContextLookup[i][0] != -1) {
     if (gSpeechContextLookup[i][0] == GlobalSpeechContext)
@@ -1109,6 +1158,7 @@ Int16 CAEPedSpeechAudioEntity::GetSpecificSpeechContext(
     return -1;
 
   return gSpeechContextLookup[i][m_PedType + 1];
+#endif
 }
 
 Bool8 CAEPedSpeechAudioEntity::IsGlobalContextPain(Int16 GlobalSpeechContext) {
@@ -1265,6 +1315,20 @@ Int16 CAEPedSpeechAudioEntity::GetRepeatTime(Int16 GlobalSpeechContext) {
   if (GlobalSpeechContext < 0 || GlobalSpeechContext >= CONTEXT_GLOBAL_END)
     return 0;
 
+#ifdef PLATFORM_3DS
+  const short (*speechCtx)[8] = GetSpeechContextLookupTable();
+  i = 0;
+  while (i < 360 && speechCtx[i][0] != -1) {
+    if (speechCtx[i][0] == GlobalSpeechContext)
+      break;
+    i++;
+  }
+
+  if (i >= 360 || speechCtx[i][0] == -1)
+    return 0;
+
+  return speechCtx[i][SPEECH_LOOKUP_REPEAT_TIME];
+#else
   i = 0;
   while (gSpeechContextLookup[i][0] != -1) {
     if (gSpeechContextLookup[i][0] == GlobalSpeechContext)
@@ -1276,6 +1340,7 @@ Int16 CAEPedSpeechAudioEntity::GetRepeatTime(Int16 GlobalSpeechContext) {
     return 0;
 
   return gSpeechContextLookup[i][SPEECH_LOOKUP_REPEAT_TIME];
+#endif
 }
 
 void CAEPedSpeechAudioEntity::LoadAndPlaySpeech(UInt32 StartTimeDelay) {
@@ -1351,6 +1416,21 @@ void CAEPedSpeechAudioEntity::SetNextPlayTime(Int16 GlobalSpeechContext) {
   if (GlobalSpeechContext < 0 || GlobalSpeechContext >= CONTEXT_GLOBAL_END)
     return;
 
+#ifdef PLATFORM_3DS
+  const short (*speechCtx)[8] = GetSpeechContextLookupTable();
+  i = 0;
+  while (i < 360 && speechCtx[i][0] != -1) {
+    if (speechCtx[i][0] == GlobalSpeechContext)
+      break;
+    i++;
+  }
+
+  if (i >= 360 || speechCtx[i][0] == -1)
+    return;
+
+  TimeGap = speechCtx[i][SPEECH_LOOKUP_REPEAT_TIME] +
+            CAEAudioUtility::GetRandomNumberInRange(1, 1000);
+#else
   i = 0;
   while (gSpeechContextLookup[i][0] != -1) {
     if (gSpeechContextLookup[i][0] == GlobalSpeechContext)
@@ -1363,6 +1443,7 @@ void CAEPedSpeechAudioEntity::SetNextPlayTime(Int16 GlobalSpeechContext) {
 
   TimeGap = gSpeechContextLookup[i][SPEECH_LOOKUP_REPEAT_TIME] +
             CAEAudioUtility::GetRandomNumberInRange(1, 1000);
+#endif
 
   if (IsGlobalContextPain(GlobalSpeechContext)) {
     PainContext = GlobalSpeechContext - CONTEXT_GLOBAL_PAIN_COUGH;
@@ -1871,20 +1952,46 @@ Bool8 CAEPedSpeechAudioEntity::CanPedSayGlobalContext(Int16 GlobalContext) {
 
   switch (m_PedType) {
   case PED_TYPE_GEN:
+#ifdef PLATFORM_3DS
+    if (PedTypeSpecificSpeechContext >= CONTEXT_GEN_END ||
+        GetGenSpeechLookupTable()[PedTypeSpecificSpeechContext][m_VoiceID][0] ==
+            255)
+      return false;
+#else
     if (gGenSpeechLookup[PedTypeSpecificSpeechContext][m_VoiceID][0] == 255)
       return false;
+#endif
     break;
   case PED_TYPE_EMG:
+#ifdef PLATFORM_3DS
+    if (PedTypeSpecificSpeechContext >= CONTEXT_EMG_END ||
+        gEmgSpeechLookup[PedTypeSpecificSpeechContext][m_VoiceID][0] == -1)
+      return false;
+#else
     if (gEmgSpeechLookup[PedTypeSpecificSpeechContext][m_VoiceID][0] == -1)
       return false;
+#endif
     break;
   case PED_TYPE_PLAYER:
+#ifdef PLATFORM_3DS
+    if (PedTypeSpecificSpeechContext >= CONTEXT_PLY_END ||
+        GetPlySpeechLookupTable()[PedTypeSpecificSpeechContext][m_VoiceID][0] ==
+            -1)
+      return false;
+#else
     if (gPlySpeechLookup[PedTypeSpecificSpeechContext][m_VoiceID][0] == -1)
       return false;
+#endif
     break;
   case PED_TYPE_GANG:
+#ifdef PLATFORM_3DS
+    if (PedTypeSpecificSpeechContext >= CONTEXT_GNG_END ||
+        gGngSpeechLookup[PedTypeSpecificSpeechContext][m_VoiceID][0] == -1)
+      return false;
+#else
     if (gGngSpeechLookup[PedTypeSpecificSpeechContext][m_VoiceID][0] == -1)
       return false;
+#endif
     break;
   case PED_TYPE_GIRLFRIEND:
     return false;
@@ -1974,6 +2081,10 @@ Int16 CAEPedSpeechAudioEntity::GetSoundAndBankIDs(
   *pSpecificSpeechContext = PedTypeSpecificSpeechContext;
 
   if (IsGlobalContextPain(GlobalSpeechContext)) {
+#ifdef PLATFORM_3DS
+    if (PedTypeSpecificSpeechContext >= 22)
+      return -1;
+#endif
     if (m_PedType == PED_TYPE_PLAYER)
       PainVoice = VOICE_PAIN_CARL;
     else if (m_bFemale)
@@ -1990,61 +2101,109 @@ Int16 CAEPedSpeechAudioEntity::GetSoundAndBankIDs(
     switch (m_PedType) {
     // original bug: each test lets the END context through, one past its speech
     // table
-    case PED_TYPE_GEN:
+    case PED_TYPE_GEN: {
+#ifdef PLATFORM_3DS
+      if (PedTypeSpecificSpeechContext >= CONTEXT_GEN_END)
+        return -1;
+      const unsigned char (*genLookup)[209][2] = GetGenSpeechLookupTable();
+      m_BankID = gGenSpeechVoiceToBankLookup[m_VoiceID];
+      FirstID = genLookup[PedTypeSpecificSpeechContext][m_VoiceID][0];
+      LastID = genLookup[PedTypeSpecificSpeechContext][m_VoiceID][1];
+#else
       if (PedTypeSpecificSpeechContext > CONTEXT_GEN_END)
         return -1;
       m_BankID = gGenSpeechVoiceToBankLookup[m_VoiceID];
       FirstID = gGenSpeechLookup[PedTypeSpecificSpeechContext][m_VoiceID][0];
       LastID = gGenSpeechLookup[PedTypeSpecificSpeechContext][m_VoiceID][1];
+#endif
       if (FirstID == 255)
         return -1;
       break;
+    }
     case PED_TYPE_EMG:
+#ifdef PLATFORM_3DS
+      if (PedTypeSpecificSpeechContext >= CONTEXT_EMG_END)
+        return -1;
+#else
       if (PedTypeSpecificSpeechContext > CONTEXT_EMG_END)
         return -1;
+#endif
       m_BankID = gEmgSpeechVoiceToBankLookup[m_VoiceID];
       FirstID = gEmgSpeechLookup[PedTypeSpecificSpeechContext][m_VoiceID][0];
       LastID = gEmgSpeechLookup[PedTypeSpecificSpeechContext][m_VoiceID][1];
       if (FirstID == -1)
         return -1;
       break;
-    case PED_TYPE_PLAYER:
+    case PED_TYPE_PLAYER: {
+#ifdef PLATFORM_3DS
+      if (PedTypeSpecificSpeechContext >= CONTEXT_PLY_END)
+        return -1;
+      const short (*plyLookup)[20][2] = GetPlySpeechLookupTable();
+#else
       if (PedTypeSpecificSpeechContext > CONTEXT_PLY_END)
         return -1;
+#endif
       MoodToUse = s_bForceCJMoodCD
                       ? (Int16)MOOD_CD
                       : GetCurrentCJMood(); // AddSayEvent's weather fallback
       while (true) {
         VoiceToUse = GetVoiceForMood(MoodToUse);
+#ifdef PLATFORM_3DS
+        if (MoodToUse == MOOD_CR ||
+            plyLookup[PedTypeSpecificSpeechContext][VoiceToUse][0] != -1)
+          break;
+#else
         if (MoodToUse == MOOD_CR ||
             gPlySpeechLookup[PedTypeSpecificSpeechContext][VoiceToUse][0] != -1)
           break;
+#endif
         MoodToUse = GetNextMoodToUse(MoodToUse);
       }
       m_BankID = gPlySpeechVoiceToBankLookup[VoiceToUse];
+#ifdef PLATFORM_3DS
+      FirstID = plyLookup[PedTypeSpecificSpeechContext][VoiceToUse][0];
+      LastID = plyLookup[PedTypeSpecificSpeechContext][VoiceToUse][1];
+#else
       FirstID = gPlySpeechLookup[PedTypeSpecificSpeechContext][VoiceToUse][0];
       LastID = gPlySpeechLookup[PedTypeSpecificSpeechContext][VoiceToUse][1];
+#endif
       if (FirstID == -1)
         return -1;
       break;
+    }
     case PED_TYPE_GANG:
+#ifdef PLATFORM_3DS
+      if (PedTypeSpecificSpeechContext >= CONTEXT_GNG_END)
+        return -1;
+#else
       if (PedTypeSpecificSpeechContext > CONTEXT_GNG_END)
         return -1;
+#endif
       m_BankID = gGngSpeechVoiceToBankLookup[m_VoiceID];
       FirstID = gGngSpeechLookup[PedTypeSpecificSpeechContext][m_VoiceID][0];
       LastID = gGngSpeechLookup[PedTypeSpecificSpeechContext][m_VoiceID][1];
       if (FirstID == -1)
         return -1;
       break;
-    case PED_TYPE_GIRLFRIEND:
+    case PED_TYPE_GIRLFRIEND: {
+#ifdef PLATFORM_3DS
+      if (PedTypeSpecificSpeechContext >= CONTEXT_GFD_END)
+        return -1;
+      const short (*gfdLookup)[18][2] = GetGfdSpeechLookupTable();
+      m_BankID = gGfdSpeechVoiceToBankLookup[m_VoiceID];
+      FirstID = gfdLookup[PedTypeSpecificSpeechContext][m_VoiceID][0];
+      LastID = gfdLookup[PedTypeSpecificSpeechContext][m_VoiceID][1];
+#else
       if (PedTypeSpecificSpeechContext > CONTEXT_GFD_END)
         return -1;
       m_BankID = gGfdSpeechVoiceToBankLookup[m_VoiceID];
       FirstID = gGfdSpeechLookup[PedTypeSpecificSpeechContext][m_VoiceID][0];
       LastID = gGfdSpeechLookup[PedTypeSpecificSpeechContext][m_VoiceID][1];
+#endif
       if (FirstID == -1)
         return -1;
       break;
+    }
     default:
       return -1;
     }
