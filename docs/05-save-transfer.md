@@ -34,4 +34,5 @@ The slot digit `1`–`8` in the filename maps directly to slots 1–8 under **St
 - [02 — Offline texture cache conversion (`texcache-convert`)](02-texcache-convert.md)
 - [03 — SD card game data layout](03-game-data.md)
 - [04 — Install and update on New Nintendo 3DS](04-install-cia.md)
+- [06 — PlayStation 2 disc data setup](06-ps2-disc-data.md)
 - [Project overview](../README.md)

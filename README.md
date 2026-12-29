@@ -67,17 +67,19 @@ Running a full PC open-world engine on New Nintendo 3DS hardware required some s
 
 ## Quick setup
 
-Follow the five guides in order:
+Follow the guides for your source edition:
 
-1. [Downgrade to clean PC 1.0 (`01-downgrade-pc-1.0.md`)](docs/01-downgrade-pc-1.0.md) — using either option:
+1. [Downgrade to clean PC 1.0 (`01-downgrade-pc-1.0.md`)](docs/01-downgrade-pc-1.0.md) — using any of:
+   - **Unified 3DS prep (`texcache-convert --prepare-sd`):** [haritos90/gta-sa-3ds-texcache-convert](https://github.com/haritos90/gta-sa-3ds-texcache-convert/releases) (Windows/macOS/Linux) downgrades Steam, Rockstar Games Launcher, or Retail 1.01/2.0 installs and builds `textures.cache` in one pass.
    - **GUI:** [xxanqw/gtasa-open-downgrader](https://github.com/xxanqw/gtasa-open-downgrader) (Windows/Linux, Steam) — has graphical interface.
-   - **CLI (command-line interface — no GUI; run from a terminal or command prompt):** [haritos90/gta-sa-multiplatform-downgrader](https://github.com/haritos90/gta-sa-multiplatform-downgrader) (`--3ds`, Windows/macOS/Linux, Rockstar Games Launcher and Steam).
-2. [Offline texture cache conversion (`02-texcache-convert.md`)](docs/02-texcache-convert.md) — using either option:
-   - Precompute `textures.cache` on Windows, macOS, or Linux with prebuilt [`texcache-convert`](https://github.com/haritos90/gta-sa-3ds-texcache-convert/releases)
+   - **Standalone CLI (also for desktop PC users):** [haritos90/gta-sa-multiplatform-downgrader](https://github.com/haritos90/gta-sa-multiplatform-downgrader) (`--3ds`, Windows/macOS/Linux, Rockstar Games Launcher and Steam).
+2. [Offline texture cache and data conversion (`02-texcache-convert.md`)](docs/02-texcache-convert.md) — using either option:
+   - Precompute `textures.cache` (or prepare a full PC/PS2 SD folder) on Windows, macOS, or Linux with prebuilt [`texcache-convert`](https://github.com/haritos90/gta-sa-3ds-texcache-convert/releases)
    - Let console do the conversion (strongly NOT recommended: console generation **TAKES APPROXIMATELY 8.4–14 HOURS ON HARDWARE**).
 3. [SD card game data layout (`03-game-data.md`)](docs/03-game-data.md) — Copy PC US 1.0 folders and `textures.cache` onto the SD card and review the `sdmc:/3ds/gtasa/` tree and `user/sa.ini`.
 4. [Install and update on New Nintendo 3DS (`04-install-cia.md`)](docs/04-install-cia.md) — Install the `.cia` title via FBI Remote Install QR code or local `.cia`, dump optional `dspfirm.cdc`, and apply in-menu or custom-CIA updates.
 5. [Transfer PC 1.0 save games (`05-save-transfer.md`)](docs/05-save-transfer.md) — Optional copy of unmodified `GTASAsf1.b`–`GTASAsf8.b` saves between PC and `sdmc:/3ds/gtasa/user/` (the 3DS port also supports scrolling `GTASAsf<n>.b` save slots).
+6. [PlayStation 2 disc data setup (`06-ps2-disc-data.md`)](docs/06-ps2-disc-data.md) — Convert a verified PS2 DVD `.iso` with `texcache-convert` into `sdmc:/3ds/gtasa-ps2/` (standalone or alongside PC 1.0 with the startup edition picker).
 
 ### SD card layout summary
 

@@ -78,4 +78,5 @@ All game and port settings (display, bottom-screen HUD, graphics toggles, audio,
 - [02 — Offline texture cache conversion (`texcache-convert`)](02-texcache-convert.md)
 - [04 — Install and update on New Nintendo 3DS](04-install-cia.md)
 - [05 — Transfer PC 1.0 save games](05-save-transfer.md)
+- [06 — PlayStation 2 disc data setup](06-ps2-disc-data.md)
 - [Project overview](../README.md)

@@ -437,6 +437,7 @@ jobs:
               f"- [03. SD card game data layout (`03-game-data.md`)]({docs_base}/03-game-data.md)",
               f"- [04. Install engine via FBI remote install (`04-install-cia.md`)]({docs_base}/04-install-cia.md)",
               f"- [05. Optional PC 1.0 save transfer (`05-save-transfer.md`)]({docs_base}/05-save-transfer.md)",
+              f"- [06. PlayStation 2 disc data setup (`06-ps2-disc-data.md`)]({docs_base}/06-ps2-disc-data.md)",
               "",
           ]
 
@@ -539,8 +540,8 @@ jobs:
               lines.extend([
                   "### Requirements & Install Reminder",
                   "",
-                  f"- Requires a New Nintendo 3DS / New 2DS XL (`124 MiB`, `804 MHz` L2, Core 2) or Old Nintendo 3DS / Old 2DS (`80 MiB` Extended Memory Mode) with Luma3DS, `6 GiB` free SD space, and clean PC 1.0 files in `sdmc:/3ds/gtasa/` (downgrade with the [gtasa-open-downgrader](https://github.com/xxanqw/gtasa-open-downgrader) GUI or the [gta-sa-multiplatform-downgrader](https://github.com/haritos90/gta-sa-multiplatform-downgrader) CLI; see [`01-downgrade-pc-1.0.md`]({docs_base}/01-downgrade-pc-1.0.md)). Dumped `sdmc:/3ds/dspfirm.cdc` (via Luma3DS Rosalina `L + Down + Select` → `Miscellaneous options` → `Dump DSP firmware`, or `DSP1`) is preferred for audio; bundled BSD-2-Clause OpenDSP firmware acts as an automatic fallback when absent.",
-                  f"- Precompute `textures.cache` on Windows, macOS, or Linux with [gta-sa-3ds-texcache-convert]({texcache_releases_url}) (interactive guided terminal wizard with live progress bar; see [`02-texcache-convert.md`]({docs_base}/02-texcache-convert.md)); on-console texture conversion **TAKES APPROXIMATELY 8.4–14 HOURS ON HARDWARE**.",
+                  f"- Requires a New Nintendo 3DS / New 2DS XL (`124 MiB`, `804 MHz` L2, Core 2) or Old Nintendo 3DS / Old 2DS (`80 MiB` Extended Memory Mode) with Luma3DS, and either clean PC 1.0 files in `sdmc:/3ds/gtasa/` (`6 GiB` free; downgrade with [gta-sa-3ds-texcache-convert]({texcache_releases_url}), the [gtasa-open-downgrader](https://github.com/xxanqw/gtasa-open-downgrader) GUI, or the [gta-sa-multiplatform-downgrader](https://github.com/haritos90/gta-sa-multiplatform-downgrader) CLI; see [`01-downgrade-pc-1.0.md`]({docs_base}/01-downgrade-pc-1.0.md)) or converted PS2 disc data in `sdmc:/3ds/gtasa-ps2/` (`4.5 GiB` free; see [`06-ps2-disc-data.md`]({docs_base}/06-ps2-disc-data.md)). Dumped `sdmc:/3ds/dspfirm.cdc` (via Luma3DS Rosalina `L + Down + Select` → `Miscellaneous options` → `Dump DSP firmware`, or `DSP1`) is preferred for audio; bundled BSD-2-Clause OpenDSP firmware acts as an automatic fallback when absent.",
+                  f"- Prepare PC (`--prepare-sd` or PC 1.0 cache) or PS2 `.iso` SD card data and precompute `textures.cache` on Windows, macOS, or Linux with [gta-sa-3ds-texcache-convert]({texcache_releases_url}) (interactive guided terminal wizard with live progress bar; see [`02-texcache-convert.md`]({docs_base}/02-texcache-convert.md) and [`06-ps2-disc-data.md`]({docs_base}/06-ps2-disc-data.md)); on-console texture conversion **TAKES APPROXIMATELY 8.4–14 HOURS ON HARDWARE**.",
                   f"- Scan the QR code above in **FBI** (`Remote Install > Scan QR Code`), install `{cia_name}` manually (`sdmc:/cias/`), or update in-game via `Options > CHECK FOR UPDATES`. Verify downloads with `SHA256SUMS`.",
                   "",
                   "</details>",

@@ -1,6 +1,6 @@
-# Offline Texture Cache Conversion
+# Offline Data & Texture Cache Conversion
 
-This guide explains how to precompute `textures.cache` on Windows, macOS, or Linux using [`texcache-convert`](https://github.com/haritos90/gta-sa-3ds-texcache-convert) and copy it to the New Nintendo 3DS SD card.
+This guide explains how to precompute `textures.cache` (and optionally downgrade non-1.0 PC installs via `--prepare-sd` or convert PlayStation 2 `.iso` discs) on Windows, macOS, or Linux using [`texcache-convert`](https://github.com/haritos90/gta-sa-3ds-texcache-convert) and copy the output to the Nintendo 3DS SD card. For PlayStation 2 disc setup details, see [`06-ps2-disc-data.md`](06-ps2-disc-data.md).
 
 > **WARNING:** On-console generation of `textures.cache` **TAKES APPROXIMATELY 8.4–14 HOURS ON HARDWARE**. Precomputing `textures.cache` on Windows, macOS, or Linux with `texcache-convert` uses the same shared encoder (`rg_etc1` at `medium` quality), produces byte-identical native ETC1/ETC1A4 texture payloads (`3,654` texture dictionaries / `32,431` textures, `698.96 MiB`), and finishes in minutes.
 
@@ -167,4 +167,5 @@ cmake --build build -j$(nproc)
 - [03 — SD card game data layout](03-game-data.md)
 - [04 — Install and update on New Nintendo 3DS](04-install-cia.md)
 - [05 — Transfer PC 1.0 save games](05-save-transfer.md)
+- [06 — PlayStation 2 disc data setup](06-ps2-disc-data.md)
 - [Project overview](../README.md)

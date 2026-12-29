@@ -81,4 +81,5 @@ To update a custom-branded installation while preserving its HOME Menu icon, ban
 - [02 — Offline texture cache conversion (`texcache-convert`)](02-texcache-convert.md)
 - [03 — SD card game data layout](03-game-data.md)
 - [05 — Transfer PC 1.0 save games](05-save-transfer.md)
+- [06 — PlayStation 2 disc data setup](06-ps2-disc-data.md)
 - [Project overview](../README.md)

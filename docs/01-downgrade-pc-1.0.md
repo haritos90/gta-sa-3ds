@@ -1,6 +1,10 @@
 # Downgrading to Clean PC 1.0
 
-The New Nintendo 3DS port requires clean **PC US 1.0** game files from _Grand Theft Auto: San Andreas_. Version `1.01`, Rockstar Games Launcher (RGL), and un-downgraded Steam installations are not supported directly because their executables, `main.scm` and `script.img` mission scripts, and audio lookup tables differ from the PC 1.0 layout expected by the engine.
+The New Nintendo 3DS port accepts clean **PC US 1.0** game files in `sdmc:/3ds/gtasa/` (or converted PlayStation 2 disc data in `sdmc:/3ds/gtasa-ps2/`; see [`06-ps2-disc-data.md`](06-ps2-disc-data.md)). Version `1.01`, `2.0`, Rockstar Games Launcher (RGL), and un-downgraded Steam installations are not supported directly because their executables, `main.scm` and `script.img` mission scripts, and audio lookup tables differ from the PC 1.0 layout expected by the engine.
+
+## Unified 3DS tool: `texcache-convert` (Windows, macOS, and Linux, recommended for 3DS)
+
+[haritos90/gta-sa-3ds-texcache-convert](https://github.com/haritos90/gta-sa-3ds-texcache-convert/releases) combines non-destructive PC downgrading (Steam, RGL, and Retail `1.01`/`2.0` via a local `JPD_WithPatches.zip` archive) with `textures.cache` precomputation in one pass (`--prepare-sd` or guided interactive mode), producing an SD-ready folder for `sdmc:/3ds/gtasa/`. See [`02-texcache-convert.md`](02-texcache-convert.md) for download and usage instructions.
 
 ## GUI downgrader: `gtasa-open-downgrader` (Windows and Linux, Steam)
 
@@ -78,4 +82,5 @@ md5sum audio/CONFIG/TrakLkup.dat && sha256sum data/script/main.scm data/script/s
 - [03 — SD card game data layout](03-game-data.md)
 - [04 — Install and update on New Nintendo 3DS](04-install-cia.md)
 - [05 — Transfer PC 1.0 save games](05-save-transfer.md)
+- [06 — PlayStation 2 disc data setup](06-ps2-disc-data.md)
 - [Project overview](../README.md)
