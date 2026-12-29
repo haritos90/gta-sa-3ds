@@ -71,7 +71,7 @@ Builds compiled from source with custom title artwork (`-DGTASA_GAME_DATA_DIR=..
 To update a custom-branded installation while preserving its HOME Menu icon, banner, and tune:
 
 1. Pull the latest repository changes with `git pull`.
-2. Reconfigure and rebuild `--target gtasa-3ds-cia` with the same `-DGTASA_GAME_DATA_DIR=...` or `-DGTASA_CIA_*_FILE=...` flags (see [Building from source with icon, banner and tune from game files](../README.md#building-from-source-with-icon-banner-and-tune-from-game-files)).
+2. Reconfigure and rebuild `--target gtasa-3ds-cia` with the same `-DGTASA_GAME_DATA_DIR=...` or `-DGTASA_CIA_*_FILE=...` flags (see [Build the `.cia` package](../README.md#build-the-cia-package)).
 3. If updating at the same `port/3ds/VERSION` (for example between tagged releases or while changing custom artwork), pass `-DGTASA_CIA_VERSION_MICRO=<1..15>` and increment the micro value so the CIA TMD version increases and the 3DS HOME Menu refreshes its cached icon and banner.
 4. Copy the rebuilt `build/3ds-custom/gtasa-3ds-link.cia` to `sdmc:/cias/` and install it over the existing title with **FBI**.
 
