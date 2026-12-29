@@ -135,7 +135,7 @@ bool FormatLauncherAuxPath(char *out, size_t outSize, const char *suffix)
 }
 
 // Restore a backup left behind by an interrupted replacement, or prune stale backups.
-bool RecoverLauncherConfig()
+bool RecoverLauncherConfig(bool requirePrune)
 {
     char bakPath[LAUNCHER_PATH_BUF_BYTES];
     if (!FormatLauncherAuxPath(bakPath, sizeof(bakPath), ".bak"))
@@ -147,7 +147,8 @@ bool RecoverLauncherConfig()
     if (!bakExists)
         return true;
     if (iniExists) {
-        RemoveIfExists(bakPath);
+        if (!RemoveIfExists(bakPath) && requirePrune)
+            return false;
         return true;
     }
     return rename(bakPath, GTASA_3DS_LAUNCHER_INI_PATH) == 0;
@@ -160,7 +161,7 @@ bool LoadLauncherConfigInternal(PortDataLauncherConfig *out, bool *missingOut)
     out->remembered = PORT_DATA_CHOICE_NONE;
     out->oneShot = PORT_DATA_CHOICE_NONE;
 
-    RecoverLauncherConfig();
+    RecoverLauncherConfig(false);
 
     FILE *file = fopen(GTASA_3DS_LAUNCHER_INI_PATH, "rb");
     if (!file) {
@@ -194,6 +195,11 @@ bool LoadLauncherConfigInternal(PortDataLauncherConfig *out, bool *missingOut)
             int ch;
             while ((ch = fgetc(file)) != EOF && ch != '\n') {
             }
+            char *trim = line;
+            while (*trim && IsSpaceChar(*trim))
+                trim++;
+            if (*trim == '[')
+                inLauncherSection = false;
             continue;
         }
 
@@ -270,18 +276,17 @@ bool WriteLauncherConfig(const PortDataLauncherConfig &cfg)
         return false;
 
     if (cfg.remembered == PORT_DATA_CHOICE_NONE && cfg.oneShot == PORT_DATA_CHOICE_NONE) {
-        bool ok = RemoveIfExists(GTASA_3DS_LAUNCHER_INI_PATH);
         if (!RemoveIfExists(bakPath))
-            ok = false;
-        RemoveIfExists(tmpPath);
-        if (!ok)
             return false;
+        if (!RemoveIfExists(GTASA_3DS_LAUNCHER_INI_PATH))
+            return false;
+        RemoveIfExists(tmpPath);
         g_cachedRemembered = PORT_DATA_CHOICE_NONE;
         g_launcherCacheValid = true;
         return true;
     }
 
-    if (!RecoverLauncherConfig())
+    if (!RecoverLauncherConfig(true))
         return false;
 
     mkdir("sdmc:/3ds", 0755);

@@ -463,8 +463,10 @@ Bool8 CAudioEngine::Initialise() {
         if (soundMgrInitialised)
           AESoundManager.Terminate();
         // Join audio threads before freeing shared event volumes and PS2 tables.
-        if (hwAttempted)
+        if (hwAttempted) {
           AEAudioHardware.Terminate();
+          AEUserRadioTrackManager.Shutdown();
+        }
         delete[] CAEAudioEntity::m_pAudioEventVolumes;
         CAEAudioEntity::m_pAudioEventVolumes = nullptr;
         AEPS2AudioShutdown();

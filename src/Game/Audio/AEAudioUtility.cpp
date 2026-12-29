@@ -85,8 +85,7 @@ Bool8 CAEAudioUtility::GetBankAndSoundFromScriptSlotAudioEvent(
     *pSoundID = -1;
   } else if (*pScriptSlotAudioEvent == 0xffff) {
 #ifdef PLATFORM_3DS
-    *pBankID = AEPS2AudioActive() ? (int)AEPS2ScriptNullBank()
-                                  : SND_BANK_SCRIPT_NULL;
+    *pBankID = (int)AEPS2ResolveScriptNullBank(SND_BANK_SCRIPT_NULL);
 #else
     *pBankID = SND_BANK_SCRIPT_NULL;
 #endif

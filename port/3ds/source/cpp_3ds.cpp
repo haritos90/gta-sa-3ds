@@ -9,6 +9,8 @@
 #include <3ds.h>
 #include <malloc.h>
 #include <stdlib.h>
+
+#include "diagnostics_3ds.h"
 #endif
 
 namespace {
@@ -31,8 +33,9 @@ uint32_t LoadAcquireU32(const uint8_t *p)
         const uint32_t *aligned = (const uint32_t *)(const void *)p;
         return __atomic_load_n(aligned, __ATOMIC_ACQUIRE);
     }
+    const uint32_t value = ReadLe32(p);
     __atomic_thread_fence(__ATOMIC_ACQUIRE);
-    return ReadLe32(p);
+    return value;
 }
 
 bool IsFiniteFloat(float value)
@@ -99,6 +102,9 @@ const uint64_t kKeepAliveMs = 50u;
 const uint64_t kStaleInputMs = 120u;
 const uint64_t kRxTimeoutMs = 500u;
 const uint32_t kMaxSendFailures = 3u;
+const uint32_t kMaxQuarantines = 4u;
+const uint32_t kMaxNew3dsChecks = 4u;
+const uint64_t kNew3dsRetryDelayMs = 1000u;
 
 enum CppState {
     STATE_IDLE = 0,
@@ -119,6 +125,8 @@ uint32_t g_connectFrames = 0u;
 uint32_t g_calAttempt = 0u;
 bool g_calRetried = false;
 uint32_t g_sendFailures = 0u;
+uint32_t g_quarantineCount = 0u;
+bool g_irDisabled = false;
 
 Handle g_irHandle = 0;
 Handle g_sharedMemHandle = 0;
@@ -133,13 +141,30 @@ int g_lastX = 0;
 int g_lastY = 0;
 unsigned g_lastButtons = 0u;
 
+uint64_t MonotonicMs()
+{
+    const u64 ticks = svcGetSystemTick();
+    const u64 freq = (u64)SYSCLOCK_ARM11;
+    return (ticks / freq) * 1000ULL + ((ticks % freq) * 1000ULL) / freq;
+}
+
 bool IsNew3dsCached()
 {
     static int cached = -1;
+    static uint32_t checkFailures = 0u;
+    static uint64_t nextRetryMs = 0u;
     if (cached < 0) {
-        bool isNew3ds = true;
-        if (R_FAILED(APT_CheckNew3DS(&isNew3ds)))
+        if (checkFailures >= kMaxNew3dsChecks)
             return true;
+        const uint64_t nowMs = MonotonicMs();
+        if (checkFailures > 0u && nowMs < nextRetryMs)
+            return true;
+        bool isNew3ds = true;
+        if (R_FAILED(APT_CheckNew3DS(&isNew3ds))) {
+            checkFailures++;
+            nextRetryMs = nowMs + kNew3dsRetryDelayMs;
+            return true;
+        }
         cached = isNew3ds ? 1 : 0;
     }
     return cached != 0;
@@ -163,15 +188,31 @@ bool HasOpenHandles()
 
 bool SharedMemIsWritable(const uint8_t *ptr)
 {
-    if (!ptr)
+    if (!ptr || (((uintptr_t)ptr) & (kSharedMemSize - 1u)) != 0u)
         return false;
     MemInfo memInfo;
     PageInfo pageInfo;
     memset(&memInfo, 0, sizeof(memInfo));
     memset(&pageInfo, 0, sizeof(pageInfo));
-    if (R_FAILED(svcQueryMemory(&memInfo, &pageInfo, (u32)(uintptr_t)ptr)))
+    const u32 addr = (u32)(uintptr_t)ptr;
+    if (R_FAILED(svcQueryMemory(&memInfo, &pageInfo, addr)))
         return false;
-    return (memInfo.perm & MEMPERM_WRITE) != 0u;
+    if (memInfo.state == MEMSTATE_FREE)
+        return false;
+    if (addr < memInfo.base_addr || addr - memInfo.base_addr > memInfo.size ||
+        memInfo.size - (addr - memInfo.base_addr) < kSharedMemSize)
+        return false;
+    return (memInfo.perm & MEMPERM_READWRITE) == MEMPERM_READWRITE;
+}
+
+void QuarantineSharedMem()
+{
+    g_sharedMem = NULL;
+    g_quarantineCount++;
+    if (g_quarantineCount >= kMaxQuarantines && !g_irDisabled) {
+        g_irDisabled = true;
+        PortDiagEvent("cpp ir", "shared memory quarantine cap reached");
+    }
 }
 
 Result IrFinalizeIrnop(Handle handle)
@@ -331,14 +372,14 @@ void TeardownSession(CppState nextState, uint64_t nowMs, bool releaseBuffer)
     // Reuse or free shared memory only after finalize succeeds and write permission returns.
     if (g_sharedMem != NULL) {
         if (!finalizeOk || !SharedMemIsWritable(g_sharedMem)) {
-            g_sharedMem = NULL;
+            QuarantineSharedMem();
         } else if (releaseBuffer) {
             free(g_sharedMem);
             g_sharedMem = NULL;
         }
     }
 
-    if (nextState == STATE_BACKOFF) {
+    if (nextState == STATE_BACKOFF && !g_irDisabled) {
         if (g_backoffMs < kBackoffInitialMs)
             g_backoffMs = kBackoffInitialMs;
         else if (g_backoffMs < kBackoffMaxMs)
@@ -346,17 +387,15 @@ void TeardownSession(CppState nextState, uint64_t nowMs, bool releaseBuffer)
     } else {
         g_backoffMs = 0u;
     }
-    g_state = nextState;
+    g_state = g_irDisabled ? STATE_IDLE : nextState;
     g_stateStartMs = nowMs;
 }
 
 bool SendPollCommand(uint64_t nowMs)
 {
     static const uint8_t kPollCmd[3] = {0x01u, 0x10u, 0x87u};
-    if (R_FAILED(IrSendIrnop(g_irHandle, kPollCmd, sizeof(kPollCmd))))
-        return false;
     g_lastSendMs = nowMs;
-    return true;
+    return R_SUCCEEDED(IrSendIrnop(g_irHandle, kPollCmd, sizeof(kPollCmd)));
 }
 
 bool SendCalibrationRead(uint16_t offset)
@@ -380,15 +419,23 @@ void BeginCalibration(uint64_t nowMs)
 
 void StartConnecting(uint64_t nowMs)
 {
+    if (g_irDisabled)
+        return;
     if (HasOpenHandles())
         TeardownSession(STATE_IDLE, nowMs, false);
 
     if (g_sharedMem != NULL && !SharedMemIsWritable(g_sharedMem))
-        g_sharedMem = NULL;
+        QuarantineSharedMem();
+    if (g_irDisabled)
+        return;
     if (g_sharedMem == NULL) {
         g_sharedMem = (uint8_t *)memalign(kSharedMemSize, kSharedMemSize);
-        if (!g_sharedMem || !SharedMemIsWritable(g_sharedMem)) {
-            g_sharedMem = NULL;
+        if (!g_sharedMem) {
+            TeardownSession(STATE_BACKOFF, nowMs, false);
+            return;
+        }
+        if (!SharedMemIsWritable(g_sharedMem)) {
+            QuarantineSharedMem();
             TeardownSession(STATE_BACKOFF, nowMs, false);
             return;
         }
@@ -463,9 +510,8 @@ void PollCalibrating(uint64_t nowMs)
         size_t payloadLen = 0u;
         if (PortCppReadRingPacket(g_sharedMem, kSharedMemSize, idx, kRecvPacketCount, kRecvDataSize, payload,
                                   sizeof(payload), &payloadLen) &&
-            payloadLen >= 5u && payload[0] == 0x11u &&
-            ReadLe16(payload + 1u) == expectedOffset &&
-            (size_t)ReadLe16(payload + 3u) == payloadLen - 5u) {
+            payloadLen >= 3u && payload[0] == 0x11u &&
+            ReadLe16(payload + 1u) == expectedOffset) {
             PortCppCalibration parsed;
             if (PortCppParseCalibrationResponse(payload, payloadLen, expectedOffset, &parsed)) {
                 g_calibration = parsed;
@@ -824,6 +870,11 @@ void PortCppPoll(uint64_t nowMs, Port3dsInputState *nativeInput)
 #ifdef __3DS__
     if (IsNew3dsCached())
         return;
+    if (g_irDisabled) {
+        if (HasOpenHandles() || g_state != STATE_IDLE)
+            TeardownSession(STATE_IDLE, nowMs, false);
+        return;
+    }
     if (!g_enabled) {
         if (HasOpenHandles() || g_sharedMem != NULL || g_state != STATE_IDLE)
             TeardownSession(STATE_IDLE, nowMs, true);

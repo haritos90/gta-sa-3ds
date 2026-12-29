@@ -129,12 +129,21 @@ inline int16_t TranslateRawContext(int16_t ctx, const int16_t *removedIds,
 
 void AEPS2AudioShutdown() {
   StoreActive(false);
+#if defined(__GNUC__) || defined(__clang__)
+  PS2AudioTables *tables =
+      __atomic_exchange_n(&s_tables, nullptr, __ATOMIC_ACQ_REL);
+  __atomic_store_n(&s_flags, 0u, __ATOMIC_RELEASE);
+  __atomic_store_n(&s_scriptNullBank, -1, __ATOMIC_RELEASE);
+  __atomic_store_n(&s_scannerBankBase, -1, __ATOMIC_RELEASE);
+  __atomic_store_n(&s_removedCtxCount, 0u, __ATOMIC_RELEASE);
+#else
   PS2AudioTables *tables = s_tables;
   s_tables = nullptr;
   s_flags = 0u;
   s_scriptNullBank = -1;
   s_scannerBankBase = -1;
   s_removedCtxCount = 0u;
+#endif
   for (uint32_t i = 0u; i < PS2A_MAX_REMOVED_CTX; i++)
     s_removedCtxIds[i] = -1;
   delete tables;
@@ -333,13 +342,21 @@ bool AEPS2AudioLoadFromMemory(const uint8_t *data, size_t size) {
     }
   }
 
-  s_tables = tables;
-  s_flags = flags;
-  s_scriptNullBank = scriptNullBank;
-  s_scannerBankBase = scannerBankBase;
-  s_removedCtxCount = removedCtxCount;
   for (uint32_t i = 0u; i < PS2A_MAX_REMOVED_CTX; i++)
     s_removedCtxIds[i] = i < removedCtxCount ? removedIds[i] : -1;
+#if defined(__GNUC__) || defined(__clang__)
+  __atomic_store_n(&s_removedCtxCount, removedCtxCount, __ATOMIC_RELEASE);
+  __atomic_store_n(&s_scriptNullBank, scriptNullBank, __ATOMIC_RELEASE);
+  __atomic_store_n(&s_scannerBankBase, scannerBankBase, __ATOMIC_RELEASE);
+  __atomic_store_n(&s_flags, flags, __ATOMIC_RELEASE);
+  __atomic_store_n(&s_tables, tables, __ATOMIC_RELEASE);
+#else
+  s_removedCtxCount = removedCtxCount;
+  s_scriptNullBank = scriptNullBank;
+  s_scannerBankBase = scannerBankBase;
+  s_flags = flags;
+  s_tables = tables;
+#endif
   StoreActive(true);
   return true;
 }
@@ -410,6 +427,28 @@ int32_t AEPS2ScriptNullBank() { return LoadActive() ? s_scriptNullBank : -1; }
 
 int32_t AEPS2ScannerBankBase() { return LoadActive() ? s_scannerBankBase : -1; }
 
+int16_t AEPS2ResolveScannerBank(int16_t pcFallback) {
+  if (!LoadActive())
+    return pcFallback;
+#if defined(__GNUC__) || defined(__clang__)
+  const int32_t base = __atomic_load_n(&s_scannerBankBase, __ATOMIC_ACQUIRE);
+#else
+  const int32_t base = s_scannerBankBase;
+#endif
+  return base >= 0 ? (int16_t)base : pcFallback;
+}
+
+int16_t AEPS2ResolveScriptNullBank(int16_t pcFallback) {
+  if (!LoadActive())
+    return pcFallback;
+#if defined(__GNUC__) || defined(__clang__)
+  const int32_t bank = __atomic_load_n(&s_scriptNullBank, __ATOMIC_ACQUIRE);
+#else
+  const int32_t bank = s_scriptNullBank;
+#endif
+  return bank >= 0 ? (int16_t)bank : pcFallback;
+}
+
 const uint8_t (*AEPS2GenSpeechLookup())[PS2A_GEN_VOICES][2] {
   return LoadActive() && s_tables ? s_tables->genSpeechLookup : nullptr;
 }
@@ -429,8 +468,14 @@ const int16_t (*AEPS2SpeechContextLookup())[PS2A_CTX_COLS] {
 int32_t AEPS2TranslateScriptSpeechContext(int32_t ctx) {
   if (!LoadActive() || ctx <= 0 || ctx >= (int32_t)CONTEXT_GLOBAL_END)
     return ctx;
+#if defined(__GNUC__) || defined(__clang__)
+  const uint32_t removedCount =
+      __atomic_load_n(&s_removedCtxCount, __ATOMIC_ACQUIRE);
+#else
+  const uint32_t removedCount = s_removedCtxCount;
+#endif
   return (int32_t)TranslateRawContext((int16_t)ctx, s_removedCtxIds,
-                                      s_removedCtxCount);
+                                      removedCount);
 }
 
 void AEPS2DecodeAdpcmBlock(const uint8_t block[16], int16_t out[28],

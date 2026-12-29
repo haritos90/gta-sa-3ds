@@ -774,13 +774,32 @@ int PortUpdateNetRelaunchCia(uint64_t titleId)
         PortUpdateNetDiag("relaunch skipped", "homebrew context");
         return -1;
     }
+    if (titleId == 0) {
+        PortUpdateNetDiag("relaunch skipped", "missing title id");
+        return -1;
+    }
     u64 ownTitleId = 0;
     Result res = APT_GetProgramID(&ownTitleId);
-    if (R_FAILED(res) || ownTitleId == 0 || (titleId != 0 && ownTitleId != titleId)) {
+    if (R_FAILED(res) || ownTitleId == 0 || ownTitleId != titleId) {
         char detail[80];
         snprintf(detail, sizeof(detail), "tid=%016llX expected=%016llX res=0x%08lX",
                  (unsigned long long)ownTitleId, (unsigned long long)titleId, (unsigned long)res);
         PortUpdateNetDiag("relaunch skipped", detail);
+        return -1;
+    }
+    APT_AppletPos outPos = APTPOS_NONE;
+    NS_APPID reqAppId = APPID_NONE;
+    NS_APPID menuAppId = APPID_NONE;
+    NS_APPID activeAppId = APPID_NONE;
+    res = APT_GetAppletManInfo(APTPOS_NONE, &outPos, &reqAppId, &menuAppId, &activeAppId);
+    if (R_FAILED(res) || menuAppId == APPID_NONE) {
+        PortUpdateNetDiag("relaunch skipped", "HOME Menu applet id unavailable");
+        return -1;
+    }
+    bool registered = false;
+    res = APT_IsRegistered(menuAppId, &registered);
+    if (R_FAILED(res) || !registered) {
+        PortUpdateNetDiag("relaunch skipped", "HOME Menu not registered");
         return -1;
     }
     /* Hand off to libctru aptExit chainloader so APT_CloseApplication is skipped cleanly. */

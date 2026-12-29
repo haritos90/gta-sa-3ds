@@ -981,15 +981,21 @@ PortTestQueueAction PortTestQueueInit()
             }
             state.index = frozenIdx + 1;
             state.phase = PHASE_STAGED;
-            SaveState(state);
+            if (!SaveState(state)) {
+                RestoreBackups();
+                QueueLog("freeze recovery failed to persist staged state; self-restart skipped");
+                return PORT_TEST_QUEUE_EXIT_NOW;
+            }
             char armReason[128];
             armReason[0] = '\0';
             int armed = CallArmSelfRestart(armReason, sizeof(armReason));
 #ifndef GTASA_3DS_HOST_TEST
-            if (armed) {
+            if (armed && !hasCustomHooks) {
                 PortUpdateWriteRestartSkipMarker(UserRoot());
-                if (!hasCustomHooks && PortDataBothAvailable())
-                    PortDataWriteOneShotChoice(PortDataIsPs2() ? PORT_DATA_CHOICE_PS2 : PORT_DATA_CHOICE_PC);
+                if (PortDataBothAvailable() &&
+                    !PortDataWriteOneShotChoice(PortDataIsPs2() ? PORT_DATA_CHOICE_PS2 : PORT_DATA_CHOICE_PC)) {
+                    QueueLog("freeze recovery failed to persist OneShot edition");
+                }
             }
 #endif
             QueueLog("freeze recovery staged %02d-%s self-restart %s (%s)", state.index, plan.entries[state.index].name,
@@ -1083,15 +1089,21 @@ void PortTestQueueFinish(const char *exitReason)
         }
         state.index = finishedIdx + 1;
         state.phase = PHASE_STAGED;
-        SaveState(state);
+        if (!SaveState(state)) {
+            RestoreBackups();
+            QueueLog("failed to persist staged state; self-restart skipped");
+            return;
+        }
         char armReason[128];
         armReason[0] = '\0';
         int armed = CallArmSelfRestart(armReason, sizeof(armReason));
 #ifndef GTASA_3DS_HOST_TEST
-        if (armed) {
+        if (armed && !hasCustomHooks) {
             PortUpdateWriteRestartSkipMarker(UserRoot());
-            if (!hasCustomHooks && PortDataBothAvailable())
-                PortDataWriteOneShotChoice(PortDataIsPs2() ? PORT_DATA_CHOICE_PS2 : PORT_DATA_CHOICE_PC);
+            if (PortDataBothAvailable() &&
+                !PortDataWriteOneShotChoice(PortDataIsPs2() ? PORT_DATA_CHOICE_PS2 : PORT_DATA_CHOICE_PC)) {
+                QueueLog("failed to persist OneShot edition");
+            }
         }
 #endif
         QueueLog("staged %02d-%s self-restart %s (%s)", state.index, plan.entries[state.index].name,

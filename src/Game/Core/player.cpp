@@ -821,6 +821,11 @@ void CPlayerCrossHair::Render(Int32 PlayerIndex) {
 
     RwRenderStateSet(rwRENDERSTATEZWRITEENABLE, (void *)TRUE);
     RwRenderStateSet(rwRENDERSTATEZTESTENABLE, (void *)TRUE);
+#ifdef PLATFORM_3DS
+    RwRenderStateSet(rwRENDERSTATESRCBLEND, (void *)rwBLENDSRCALPHA);
+    RwRenderStateSet(rwRENDERSTATEDESTBLEND, (void *)rwBLENDINVSRCALPHA);
+    RwRenderStateSet(rwRENDERSTATEVERTEXALPHAENABLE, (void *)FALSE);
+#endif
   }
 }
 

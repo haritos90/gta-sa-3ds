@@ -25,6 +25,7 @@
 #include "mission_retry_3ds.h"
 #include "old_layout_3ds.h"
 #include "paths_public_3ds.h"
+#include "pixel_font_3ds.h"
 #include "platform/platform.h"
 #include "progress_screen_3ds.h"
 #include "registry_3ds.h"
@@ -567,18 +568,40 @@ void ApplyProfileToRuntimeAndCaches(CMenuManager *menu, const PortSettingsProfil
     CFont::PortSetEdgeWays(clean.graphics.fontEdgeWays);
 }
 
+// Exit pixel-font tiers when baked letters cannot fit, then re-measure for uniform scaling.
+void FitSingleLineFooterScale(char *text, float maxWidth, float *sx, float *sy)
+{
+    float used = CFont::GetStringWidth(text, true, false);
+    if (used <= maxWidth || CFont::PortFitPixelLetters(text, maxWidth))
+        return;
+    if (PortPixelFontReady())
+    {
+        const float exitSy = (PORT_PIXEL_FONT_TIER_MIN_HEIGHT[0] - 0.1f) / PORT_PIXEL_FONT_SCALE_HEIGHT;
+        if (*sy > exitSy)
+        {
+            const float shrink = exitSy / *sy;
+            *sx *= shrink;
+            *sy = exitSy;
+            CFont::SetScaleLang(*sx, *sy);
+            used = CFont::GetStringWidth(text, true, false);
+        }
+    }
+    if (used > maxWidth)
+    {
+        PortUiFitScaleUniform(maxWidth, used, sx, sy);
+        CFont::SetScaleLang(*sx, *sy);
+    }
+}
+
 // Keep right-aligned footer hints on one line without colliding with the back label.
 void PrintHelperFooter(char *text, float baseSx, float baseSy, float maxWidth, float x, float bottomY)
 {
+    if (!text)
+        return;
     float sx = baseSx;
     float sy = baseSy;
     CFont::SetScaleLang(sx, sy);
-    float used = text ? CFont::GetStringWidth(text, true, false) : 0.0f;
-    if (used > maxWidth && (!text || !CFont::PortFitPixelLetters(text, maxWidth)))
-    {
-        PortUiFitScaleUniform(maxWidth, used, &sx, &sy);
-        CFont::SetScaleLang(sx, sy);
-    }
+    FitSingleLineFooterScale(text, maxWidth, &sx, &sy);
     CFont::PrintStringFromBottom(x, bottomY, text);
 }
 
@@ -2641,6 +2664,8 @@ bool PortFrontendHandleOption(CMenuManager *menu, uint8 action, int8 leftRight)
             gSuppressNextSelectAudio = (leftRight == 0);
             return true;
         }
+        if (leftRight != 0)
+            AudioEngine.ReportFrontendAudioEvent(AUDIO_EVENT_FRONTEND_SELECT, 0.0f, 1.0f);
         PortBottomUiMarkDirty();
         return true;
     }
@@ -3044,11 +3069,14 @@ void PortFrontendDrawVersionLabel(CMenuManager *menu)
                                        PortLocGet("upd.track.unstable"), ascii, sizeof(ascii)))
     {
         const char *fallback = (rawVer && rawVer[0] != '\0') ? rawVer : "0.0.0";
-        while (*fallback == ' ' || *fallback == '\t')
+        while (*fallback == ' ' || *fallback == '\t' || *fallback == '\r' || *fallback == '\n')
             fallback++;
         if ((*fallback == 'v' || *fallback == 'V') && fallback[1] >= '0' && fallback[1] <= '9')
             fallback++;
-        snprintf(ascii, sizeof(ascii), "v%s", fallback);
+        if (fallback[0] >= '0' && fallback[0] <= '9')
+            snprintf(ascii, sizeof(ascii), "v%s", fallback);
+        else
+            snprintf(ascii, sizeof(ascii), "%s", fallback);
     }
 
     float sx = 0.0f;
@@ -3068,12 +3096,7 @@ void PortFrontendDrawVersionLabel(CMenuManager *menu)
     CFont::SetColor(CRGBA(172, 203, 241, 255));
     AsciiToGxtChar(ascii, gGxtString);
     const float maxWidth = menu->StretchX(240.0f);
-    const float measured = CFont::GetStringWidth(gGxtString, true, false);
-    if (measured > maxWidth && !CFont::PortFitPixelLetters(gGxtString, maxWidth))
-    {
-        PortUiFitScaleUniform(maxWidth, measured, &sx, &sy);
-        CFont::SetScaleLang(sx, sy);
-    }
+    FitSingleLineFooterScale(gGxtString, maxWidth, &sx, &sy);
     // Mirror the helper footer margin so both corners share one baseline.
     CFont::PrintStringFromBottom(menu->StretchX(640.0f - HELPER_TEXT_X),
                                  RsGlobal.screenHeight - menu->StretchY(HELPER_TEXT_BOTTOM), gGxtString);
@@ -3242,6 +3265,15 @@ bool PortFrontendGetEntryLabel(const CMenuManager *menu, Int32 optionIndex, char
     {
         AsciiToGxtChar(PortLocGet(PortDataIsPs2() ? "menu.opt.switch_to_pc" : "menu.opt.switch_to_ps2"), gGxtString);
         *outLabel = gGxtString;
+        PortUpdateStatus status;
+        PortUpdateGetStatus(&status);
+        const bool busy = status.state == PORT_UPDATE_DOWNLOADING || status.state == PORT_UPDATE_VERIFYING ||
+                          status.state == PORT_UPDATE_INSTALLING || status.state == PORT_UPDATE_READY_RESTART;
+        if (!status.isCia || busy)
+        {
+            const bool isSelected = optionIndex == menu->CurrentOption && menu->InOptionsMenu;
+            CFont::SetColor(isSelected ? CRGBA(108, 128, 148, 255) : CRGBA(54, 66, 80, 255));
+        }
         return true;
     }
 

@@ -1,6 +1,8 @@
 #ifndef GTASA_3DS_STARTUP_H
 #define GTASA_3DS_STARTUP_H
 
+#include <stdio.h>
+
 // Stage-by-stage startup profiler active in counters builds until player control begins:
 // - each mark closes the active stage and records card I/O and wait timings
 enum PortStartupWait {
@@ -19,6 +21,8 @@ enum PortStartupWait {
 // - the port owns the buffer: stdio's own frees
 //   with newlib's free, not the wrapped one
 void PortReadBuffered(void *file);
+// After a transient zero-byte read: clears cached EOF so a retry can read again
+void PortReadBufferedClearEof(FILE *file);
 // After that file's close: frees its buffer
 void PortReadBufferedEnd(void *file);
 // Logo and title fades end once a button is pressed

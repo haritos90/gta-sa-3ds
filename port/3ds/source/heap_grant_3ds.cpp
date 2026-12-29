@@ -93,22 +93,38 @@ extern "C" void __system_allocateHeaps(void)
     fake_heap_end = fake_heap_start + __ctru_heap_size;
 }
 
+bool PortHeapGrantParseMemoryCaps(const char *text, unsigned int *texOut, unsigned int *streamOut)
+{
+    if (!text || !texOut || !streamOut)
+        return false;
+    // Reject negative signs before sscanf because %u wraps them modulo 2^32.
+    if (strchr(text, '-') != NULL)
+        return false;
+    unsigned int texture = 0u, streaming = 0u;
+    char trailing = '\0';
+    if (sscanf(text, "%u %u %c", &texture, &streaming, &trailing) != 2 || texture < 1u || texture > 64u ||
+        streaming < 1u || streaming > 64u) {
+        return false;
+    }
+    *texOut = texture;
+    *streamOut = streaming;
+    return true;
+}
+
 namespace {
 
 // Parse custom texture and streaming caps (1 to 64 MiB each) from the test file.
-void ApplyMemoryCaps()
+void ApplyMemoryCaps(bool isPs2)
 {
-    char text[32];
-    unsigned texture = 0, streaming = 0;
-    char trailing = '\0';
+    char text[128];
+    unsigned int texture = 0u, streaming = 0u;
     if (PortReadMemoryCapsFile(text, sizeof(text)) < 0)
         return;
-    if (sscanf(text, "%u %u %c", &texture, &streaming, &trailing) != 2 || texture < 1 || texture > 64 ||
-        streaming < 1 || streaming > 64) {
+    if (!PortHeapGrantParseMemoryCaps(text, &texture, &streaming)) {
         PortDiagEvent("test switch", "memory caps ignored");
         return;
     }
-    PortHeapSplitSetCapsForDataSet(&grant.split, texture * 1024 * 1024, streaming * 1024 * 1024, PortDataIsPs2());
+    PortHeapSplitSetCapsForDataSet(&grant.split, texture * 1024u * 1024u, streaming * 1024u * 1024u, isPs2);
     char detail[96];
     snprintf(detail, sizeof(detail), "memory caps texture=%lu KiB streaming=%lu KiB", Kib(grant.split.texture),
              Kib(grant.split.streaming));
@@ -117,11 +133,25 @@ void ApplyMemoryCaps()
 
 }  // namespace
 
+void PortHeapGrantRebalancePs2Full()
+{
+    if (grant.split.mode != PORT_HEAP_FULL)
+        return;
+    PortHeapSplitApplyPs2FullGrant(&grant.split);
+    ApplyMemoryCaps(true);
+    PortMemorySetBudgets(grant.split.texture, grant.split.streaming);
+    char detail[96];
+    snprintf(detail, sizeof(detail), "ps2 detected texturePool=%lu KiB streaming=%lu KiB",
+             Kib(grant.split.texture), Kib(grant.split.streaming));
+    PortDiagEvent("memory budget", detail);
+}
+
 bool PortHeapGrantReport()
 {
-    if (PortDataIsPs2())
+    const bool isPs2 = PortDataIsPs2();
+    if (isPs2)
         PortHeapSplitApplyPs2FullGrant(&grant.split);
-    ApplyMemoryCaps();
+    ApplyMemoryCaps(isPs2);
     if (grant.split.mode == PORT_HEAP_FULL || grant.split.mode == PORT_HEAP_REDUCED)
         PortMemorySetBudgets(grant.split.texture, grant.split.streaming);
     char detail[320];

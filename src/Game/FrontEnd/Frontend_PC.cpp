@@ -3997,6 +3997,7 @@ void CMenuManager::UserInput() {
       case MENUOPT_3DS_GAME_RESET_PC:
       case MENUOPT_3DS_GAME_RESET_PS2:
       case MENUOPT_3DS_BANNER_APPLY:
+      case MENUOPT_3DS_EDITION_REMEMBER:
       case MENUOPT_3DS_EDITION_SWITCH:
       case MENUOPT_3DS_GFX_CANCEL:
 #endif

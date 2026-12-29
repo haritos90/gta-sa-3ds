@@ -82,7 +82,7 @@ struct PortOldLayoutLatch {
 
 // Advance latch state for one frame and return the active control.
 PortOldLayoutControl PortOldLayoutStep(PortOldLayoutLatch *latch, PortOldLayoutControl touched, unsigned nowMs,
-                                       bool keepsLooks);
+                                       bool keepsLooks, bool cancelledBySlide = false);
 
 // Default Gyro Aim mode for the console model when sa.ini omits it.
 int PortOldLayoutDefaultGyroMode(bool isOld3ds);

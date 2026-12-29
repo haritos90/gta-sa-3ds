@@ -1621,6 +1621,9 @@ void CVisibilityPlugins::RenderReallyDrawLastObjects() {
   // frame's RenderAlphaEdges, they were drawn a frame late, through pointers to
   // entities that may have gone by then
   CRenderer::RenderAlphaEdges();
+#ifdef PLATFORM_3DS
+  RwRenderStateSet(rwRENDERSTATECULLMODE, (void *)rwCULLMODECULLBACK);
+#endif
 
   RwRenderStateSet(rwRENDERSTATEFOGENABLE, (void *)FALSE);
 }

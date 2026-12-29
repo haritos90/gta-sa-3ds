@@ -62,6 +62,10 @@ void PortHeapSplitApplyPs2FullGrant(PortHeapSplit *split);
 const char *PortHeapModeName(PortHeapMode mode);
 
 // Defined in heap_grant_3ds.cpp.
+// Parse custom texture and streaming caps (1 to 64 MiB each), rejecting negatives and trailing tokens.
+bool PortHeapGrantParseMemoryCaps(const char *text, unsigned int *texOut, unsigned int *streamOut);
+// Re-apply full-grant PS2 pool budgets and custom memory caps after PS2 assets are detected.
+void PortHeapGrantRebalancePs2Full();
 // Report returns false when the grant is below the minimum.
 bool PortHeapGrantReport();
 void PortHeapGrantHalt();

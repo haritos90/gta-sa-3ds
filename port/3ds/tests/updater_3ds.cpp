@@ -440,6 +440,8 @@ void TestReleaseChannels()
     CHECK(strcmp(footer, "v1.8.2 (Estable)") == 0);
     CHECK(PortUpdateFormatVersionFooter("  \tv1.8.2  ", "Stable", "Unstable", footer, sizeof(footer)));
     CHECK(strcmp(footer, "v1.8.2 (Stable)") == 0);
+    CHECK(PortUpdateFormatVersionFooter("\n v1.8.2 \r\n", "Stable", "Unstable", footer, sizeof(footer)));
+    CHECK(strcmp(footer, "v1.8.2 (Stable)") == 0);
     CHECK(PortUpdateFormatVersionFooter(" \tV2.1.0-rc.1\r\n", "Stable", "Unstable", footer, sizeof(footer)));
     CHECK(strcmp(footer, "v2.1.0-rc.1 (Unstable)") == 0);
     CHECK(PortUpdateFormatVersionFooter("2.1.0-unstable", "Stable", "Unstable", footer, sizeof(footer)));
@@ -453,6 +455,11 @@ void TestReleaseChannels()
     CHECK(PortUpdateFormatVersionFooter("0.1.0-alpha.123456789012345678901234567890", "Stable", "Unstable", footer,
                                         sizeof(footer)));
     CHECK(strcmp(footer, "v0.1.0-alpha.123456789012345678901234567890 (Unstable)") == 0);
+    CHECK(PortUpdateFormatVersionFooter("0.1.0-alpha.1234567890123456789012345678901234567890+build.7", "Stable",
+                                        "Unstable", footer, sizeof(footer)));
+    CHECK(strcmp(footer, "v0.1.0-alpha.1234567890123456789012345678901234567890 (Unstable)") == 0);
+    CHECK(PortUpdateFormatVersionFooter("1.2.3-foo bar", "Stable", "Unstable", footer, sizeof(footer)));
+    CHECK(strcmp(footer, "v1.2.3-foo bar") == 0);
     CHECK(PortUpdateFormatVersionFooter("2.0.0-rc_1", "Stable", "Unstable", footer, sizeof(footer)));
     CHECK(strcmp(footer, "v2.0.0-rc_1 (Unstable)") == 0);
     CHECK(PortUpdateFormatVersionFooter("1.2", "Stable", "Unstable", footer, sizeof(footer)));

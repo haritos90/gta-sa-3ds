@@ -69,24 +69,38 @@ long CAEDataStream::GetCurrentPosition() {
 
 int CAEDataStream::Seek(long pos, int whence) {
 #ifdef PLATFORM_3DS
+  const int64_t maxTarget = (int64_t)INT_MAX < (int64_t)LONG_MAX
+                                ? (int64_t)INT_MAX
+                                : (int64_t)LONG_MAX;
+  if ((int64_t)m_start > maxTarget)
+    return -1;
   int64_t target = 0;
   switch (whence) {
   case FILE_BEGIN:
+    if (pos < 0 || (int64_t)pos > maxTarget - (int64_t)m_start)
+      return -1;
     target = (int64_t)m_start + (int64_t)pos;
     break;
   case FILE_CURRENT:
+    if ((pos > 0 && (int64_t)pos > maxTarget - (int64_t)m_cur) ||
+        (pos < 0 && (int64_t)pos < (int64_t)m_start - (int64_t)m_cur))
+      return -1;
     target = (int64_t)m_cur + (int64_t)pos;
     whence = FILE_BEGIN;
     break;
-  case FILE_END:
-    target = (int64_t)m_start + (int64_t)m_size - (int64_t)pos;
+  case FILE_END: {
+    const int64_t endPos = (int64_t)m_start + (int64_t)m_size;
+    if ((int64_t)pos < endPos - maxTarget ||
+        (int64_t)pos > endPos - (int64_t)m_start)
+      return -1;
+    target = endPos - (int64_t)pos;
     whence = FILE_BEGIN;
     break;
+  }
   default:
     return -1;
   }
-  if (target < (int64_t)m_start || target > (int64_t)INT_MAX ||
-      target > (int64_t)LONG_MAX)
+  if (target < (int64_t)m_start || target > maxTarget)
     return -1;
   pos = (long)target;
 #else
@@ -137,7 +151,7 @@ bool CAEDataStream::Initialise() {
                        OPEN_EXISTING, 0, nullptr);
 
   if (m_File != INVALID_HANDLE_VALUE) {
-    if (m_size == 0) {
+    if (m_size == 0 && m_start == 0) {
       DWORD fileSize = GetFileSize(m_File, nullptr);
       if (fileSize != INVALID_FILE_SIZE)
         m_size = fileSize;

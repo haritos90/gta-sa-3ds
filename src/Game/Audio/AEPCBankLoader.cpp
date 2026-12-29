@@ -986,9 +986,16 @@ void CAEBankLoader::UpdateVirtualChannels(tVirtualChannelSettings *pSettings,
                                                   &LoopStartOffset))
                     uRawBytes = (UInt32)adpcmLen;
                 }
-                const UInt32 uSoundBytes =
-                    adpcmSfx ? (UInt32)AEPS2AdpcmToPcmBytes(uRawBytes)
-                             : uRawBytes;
+                UInt32 uSoundBytes = uRawBytes;
+                if (adpcmSfx) {
+                  const size_t pcmBytes = AEPS2AdpcmToPcmBytes(uRawBytes);
+                  if (pcmBytes == 0u || pcmBytes > 0xFFFFFFFFu) {
+                    pSoundLengths[VirtualChannel] = -1;
+                    pLoopTimes[VirtualChannel] = -1;
+                    continue;
+                  }
+                  uSoundBytes = (UInt32)pcmBytes;
+                }
                 const Int16 SoundLength =
                     (Int16)CAEAudioUtility::ConvertFromBytesToMS(
                         uSoundBytes, sound.Frequency, 1);
@@ -996,12 +1003,15 @@ void CAEBankLoader::UpdateVirtualChannels(tVirtualChannelSettings *pSettings,
                 if (adpcmSfx) {
                   if (LoopStartOffset >= 0) {
                     const UInt32 alignedLoop = (UInt32)LoopStartOffset & ~15u;
-                    const UInt32 loopBytes =
-                        (UInt32)AEPS2AdpcmToPcmBytes((size_t)alignedLoop);
-                    if (loopBytes < uSoundBytes) {
-                      LoopStartTime =
-                          (Int16)CAEAudioUtility::ConvertFromBytesToMS(
-                              loopBytes, sound.Frequency, 1);
+                    if (alignedLoop < uRawBytes) {
+                      const size_t loopBytes =
+                          AEPS2AdpcmToPcmBytes((size_t)alignedLoop);
+                      if (!(loopBytes == 0u && alignedLoop >= 16u) &&
+                          loopBytes < (size_t)uSoundBytes) {
+                        LoopStartTime =
+                            (Int16)CAEAudioUtility::ConvertFromBytesToMS(
+                                (UInt32)loopBytes, sound.Frequency, 1);
+                      }
                     }
                   }
                 } else if (LoopStartOffset >= 0 &&

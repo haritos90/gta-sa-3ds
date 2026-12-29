@@ -614,22 +614,38 @@ static bool EqualsAsciiCaseInsensitive(const char *a, const char *b)
     return *a == '\0' && *b == '\0';
 }
 
-static bool HasSemverPrereleasePrefix(const char *text)
+static bool IsTrimSpace(char c)
+{
+    return c == ' ' || c == '\t' || c == '\r' || c == '\n';
+}
+
+static bool HasSemverPrereleasePrefix(const char *text, size_t len, size_t *outDisplayLen)
 {
     uint32_t major = 0;
     uint32_t minor = 0;
     uint32_t patch = 0;
     const char *p = text;
-    if (!ParseUint32Part(&p, &major) || *p != '.')
+    const char *end = text + len;
+    if (!ParseUint32Part(&p, &major) || p >= end || *p != '.')
         return false;
     p++;
-    if (!ParseUint32Part(&p, &minor) || *p != '.')
+    if (!ParseUint32Part(&p, &minor) || p >= end || *p != '.')
         return false;
     p++;
-    if (!ParseUint32Part(&p, &patch) || *p != '-')
+    if (!ParseUint32Part(&p, &patch) || p >= end || *p != '-')
         return false;
     p++;
-    return *p != '\0' && *p != ' ' && *p != '\t' && *p != '\r' && *p != '\n';
+    if (p >= end || *p == '+' || IsTrimSpace(*p))
+        return false;
+    const char *plus = NULL;
+    for (const char *scan = p; scan < end; scan++) {
+        if (IsTrimSpace(*scan))
+            return false;
+        if (*scan == '+' && !plus)
+            plus = scan;
+    }
+    *outDisplayLen = plus ? (size_t)(plus - text) : len;
+    return true;
 }
 
 bool PortUpdateFormatVersionFooter(const char *version, const char *stableLabel, const char *unstableLabel,
@@ -638,11 +654,10 @@ bool PortUpdateFormatVersionFooter(const char *version, const char *stableLabel,
     if (!out || outSize == 0)
         return false;
     const char *raw = (version && version[0] != '\0') ? version : "0.0.0";
-    while (*raw == ' ' || *raw == '\t')
+    while (IsTrimSpace(*raw))
         raw++;
     size_t rawLen = strlen(raw);
-    while (rawLen > 0 && (raw[rawLen - 1] == ' ' || raw[rawLen - 1] == '\t' ||
-                          raw[rawLen - 1] == '\r' || raw[rawLen - 1] == '\n'))
+    while (rawLen > 0 && IsTrimSpace(raw[rawLen - 1]))
         rawLen--;
     if (rawLen == 0) {
         raw = "0.0.0";
@@ -656,6 +671,7 @@ bool PortUpdateFormatVersionFooter(const char *version, const char *stableLabel,
     const bool valid = PortUpdateParseVersion(raw, &parsed);
     const char *stableTrack = (stableLabel && stableLabel[0] != '\0') ? stableLabel : "Stable";
     const char *unstableTrack = (unstableLabel && unstableLabel[0] != '\0') ? unstableLabel : "Unstable";
+    size_t displayLen = rawLen;
     int written = 0;
     if (valid) {
         if (parsed.prerelease[0] != '\0') {
@@ -670,8 +686,8 @@ bool PortUpdateFormatVersionFooter(const char *version, const char *stableLabel,
             written = snprintf(out, outSize, "v%u.%u.%u (%s)", (unsigned)parsed.major, (unsigned)parsed.minor,
                                (unsigned)parsed.patch, stableTrack);
         }
-    } else if (HasSemverPrereleasePrefix(raw)) {
-        written = snprintf(out, outSize, "v%.*s (%s)", (int)rawLen, raw, unstableTrack);
+    } else if (HasSemverPrereleasePrefix(raw, rawLen, &displayLen)) {
+        written = snprintf(out, outSize, "v%.*s (%s)", (int)displayLen, raw, unstableTrack);
     } else if (raw[0] >= '0' && raw[0] <= '9') {
         written = snprintf(out, outSize, "v%.*s", (int)rawLen, raw);
     } else {

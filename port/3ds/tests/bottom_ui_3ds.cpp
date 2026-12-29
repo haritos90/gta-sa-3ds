@@ -38,6 +38,9 @@ bool RectInsideRoundedBezel(PortBottomUiView view, const PortBottomRect &map, co
     float inset = 0.0f;
     float radius = 0.0f;
     PortBottomGetMapBezelMetrics(view, &inset, &radius);
+    // Match the inner stroke edge of the rounded bezel (1.75 px inside the outer clip).
+    inset += 1.75f;
+    radius = radius > 1.75f ? radius - 1.75f : 0.0f;
     const float cx = 0.5f * (float)(map.x0 + map.x1);
     const float cy = 0.5f * (float)(map.y0 + map.y1);
     const float halfW = 0.5f * (float)(map.x1 - map.x0) - inset;
@@ -282,7 +285,10 @@ void CheckLayouts()
     CHECK(RectEquals(oldStickHorizon, 10, 175, 72, 231));
     CHECK(RectContainsRect(oldStickLayout.mapViewport, oldStickAlt));
     CHECK(RectContainsRect(oldStickLayout.mapViewport, oldStickHorizon));
+    const PortBottomRect oldStickInterior = {oldStickLayout.mapViewport.x1 - 76, oldStickLayout.mapViewport.y1 - 28,
+                                             oldStickLayout.mapViewport.x1 - 10, oldStickLayout.mapViewport.y1 - 10};
     CHECK(RectInsideRoundedBezel(PORT_BOTTOM_VIEW_OLD_3DS, oldStickLayout.mapViewport, oldMapBadge));
+    CHECK(RectInsideRoundedBezel(PORT_BOTTOM_VIEW_OLD_3DS, oldStickLayout.mapViewport, oldStickInterior));
     CHECK(RectInsideRoundedBezel(PORT_BOTTOM_VIEW_OLD_3DS, oldStickLayout.mapViewport, oldStickAlt));
     CHECK(RectInsideRoundedBezel(PORT_BOTTOM_VIEW_OLD_3DS, oldStickLayout.mapViewport, oldStickHorizon));
     CHECK(!RectsOverlap(oldStickAlt, oldStickHorizon));
@@ -300,7 +306,10 @@ void CheckLayouts()
     CHECK(RectEquals(dpadHorizon, 10, 175, 72, 231));
     CHECK(RectContainsRect(dpadLayout.mapViewport, dpadAlt));
     CHECK(RectContainsRect(dpadLayout.mapViewport, dpadHorizon));
+    const PortBottomRect dpadInterior = {dpadLayout.mapViewport.x1 - 76, dpadLayout.mapViewport.y1 - 28,
+                                         dpadLayout.mapViewport.x1 - 10, dpadLayout.mapViewport.y1 - 10};
     CHECK(RectInsideRoundedBezel(PORT_BOTTOM_VIEW_OLD_3DS_DPAD, dpadLayout.mapViewport, oldMapBadge));
+    CHECK(RectInsideRoundedBezel(PORT_BOTTOM_VIEW_OLD_3DS_DPAD, dpadLayout.mapViewport, dpadInterior));
     CHECK(RectInsideRoundedBezel(PORT_BOTTOM_VIEW_OLD_3DS_DPAD, dpadLayout.mapViewport, dpadAlt));
     CHECK(RectInsideRoundedBezel(PORT_BOTTOM_VIEW_OLD_3DS_DPAD, dpadLayout.mapViewport, dpadHorizon));
     CHECK(!RectsOverlap(dpadAlt, dpadHorizon));
@@ -317,7 +326,10 @@ void CheckLayouts()
     CHECK(RectEquals(shoulderHorizon, 10, 175, 72, 231));
     CHECK(RectContainsRect(shoulderLayout.mapViewport, shoulderAlt));
     CHECK(RectContainsRect(shoulderLayout.mapViewport, shoulderHorizon));
+    const PortBottomRect shoulderInterior = {shoulderLayout.mapViewport.x1 - 76, shoulderLayout.mapViewport.y1 - 28,
+                                             shoulderLayout.mapViewport.x1 - 10, shoulderLayout.mapViewport.y1 - 10};
     CHECK(RectInsideRoundedBezel(PORT_BOTTOM_VIEW_SHOULDER_MAP, shoulderLayout.mapViewport, oldMapBadge));
+    CHECK(RectInsideRoundedBezel(PORT_BOTTOM_VIEW_SHOULDER_MAP, shoulderLayout.mapViewport, shoulderInterior));
     CHECK(RectInsideRoundedBezel(PORT_BOTTOM_VIEW_SHOULDER_MAP, shoulderLayout.mapViewport, shoulderAlt));
     CHECK(RectInsideRoundedBezel(PORT_BOTTOM_VIEW_SHOULDER_MAP, shoulderLayout.mapViewport, shoulderHorizon));
     CHECK(!RectsOverlap(shoulderAlt, shoulderHorizon));

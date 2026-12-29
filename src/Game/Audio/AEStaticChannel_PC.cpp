@@ -183,9 +183,10 @@ Bool8 CAEStaticChannel::SetAudioData(void *buffer, UInt32 numBytes,
       return false;
     // Skip Sony SPU silent lead-in blocks so full loops avoid pre-loop copies.
     AEPS2StripSilentAdpcmLeadIn(&adpcmSrc, &adpcmSrcBytes, &effectiveLoop);
-    numBytes = (UInt32)AEPS2AdpcmToPcmBytes(adpcmSrcBytes);
-    if (!numBytes)
+    const size_t pcmBytes = AEPS2AdpcmToPcmBytes(adpcmSrcBytes);
+    if (pcmBytes == 0u || pcmBytes > 0xFFFFFFFFu)
       return false;
+    numBytes = (UInt32)pcmBytes;
   } else
 #endif
   {
@@ -234,12 +235,14 @@ Bool8 CAEStaticChannel::SetAudioData(void *buffer, UInt32 numBytes,
   if (useAdpcm) {
     if (effectiveLoop >= 0) {
       adpcmLoopOffset = (UInt32)effectiveLoop & ~15u;
-      const UInt64 loopStartBytes =
-          (UInt64)AEPS2AdpcmToPcmBytes(adpcmLoopOffset);
-      if (loopStartBytes < numBytes) {
-        m_bLooping = true;
-        m_dwLoopStart = (UInt32)loopStartBytes;
-        m_dwLoopEnd = numBytes;
+      if (adpcmLoopOffset < adpcmSrcBytes) {
+        const size_t loopStartBytes = AEPS2AdpcmToPcmBytes(adpcmLoopOffset);
+        if (!(loopStartBytes == 0u && adpcmLoopOffset >= 16u) &&
+            loopStartBytes < (size_t)numBytes) {
+          m_bLooping = true;
+          m_dwLoopStart = (UInt32)loopStartBytes;
+          m_dwLoopEnd = numBytes;
+        }
       }
     }
   } else
@@ -262,6 +265,7 @@ Bool8 CAEStaticChannel::SetAudioData(void *buffer, UInt32 numBytes,
       m_bLooping = false;
       m_dwLoopStart = 0;
       m_dwLoopEnd = 0;
+      m_dwLoopLength = 0;
       m_dwLoopSlots = 0;
       return false;
     }

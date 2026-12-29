@@ -187,10 +187,13 @@ void ResetRetryPromptTouch()
     g_retryPromptPressedHit = PORT_MISSION_RETRY_HIT_NONE;
 }
 
+bool g_oldLayoutSlidOut = false;
+
 void ResetOldLayoutLatch()
 {
     memset(&g_oldLayoutLatch, 0, sizeof(g_oldLayoutLatch));
     g_oldLayoutActing = PORT_OLD_LAYOUT_NONE;
+    g_oldLayoutSlidOut = false;
 }
 
 PortBottomMenuItemId ResolveActiveMenuItem(const char **outFallbackScreen);
@@ -352,6 +355,19 @@ bool IsRadioTuning(int8 station)
     return AudioEngine.IsRadioRetuneInProgress() || station != AudioEngine.GetCurrentRadioStationID();
 }
 
+void SyncOldLayoutPauseMap()
+{
+    const bool wasPauseMap = g_uiState.oldLayoutPauseMap;
+    const bool pauseMap =
+        FrontEndMenuManager.PortCurrentScreen() == SCR_MAP && FrontEndMenuManager.m_nLegendMenu < 0;
+    g_uiState.oldLayoutPauseMap = pauseMap;
+    if (wasPauseMap && !pauseMap && g_uiState.pointerDown &&
+        g_uiState.pressedHit == PORT_BOTTOM_HIT_OLD_LAYOUT) {
+        PortBottomTouchCancel(g_uiState);
+        ResetOldLayoutLatch();
+    }
+}
+
 // Follow every lasting refusal of the game's weapon switch. An aim is none: a chosen weapon waits for its end.
 bool IsWeaponChangeLocked(CPlayerPed *ped)
 {
@@ -369,8 +385,7 @@ void SyncLiveInteractionFlags()
 {
     g_uiState.waypointActive = FrontEndMenuManager.waypoint_blip != 0;
     g_uiState.poolActive = PortPoolUiSync();
-    g_uiState.oldLayoutPauseMap =
-        FrontEndMenuManager.PortCurrentScreen() == SCR_MAP && FrontEndMenuManager.m_nLegendMenu < 0;
+    SyncOldLayoutPauseMap();
     g_uiState.oldConsole = PortFrontendConsoleModel() == PORT_CONSOLE_OLD_3DS;
     g_uiState.swapCStickDpad = GetSwapCStickDpad();
 
@@ -1563,10 +1578,14 @@ PortBottomRect ComputeInteriorBadgeRect(const PortBottomLayout &layout)
 {
     const int badgeW = 66;
     const int badgeH = 18;
+    const bool roundedBezel = layout.view == PORT_BOTTOM_VIEW_OLD_3DS ||
+                              layout.view == PORT_BOTTOM_VIEW_OLD_3DS_DPAD ||
+                              layout.view == PORT_BOTTOM_VIEW_SHOULDER_MAP;
+    const int margin = roundedBezel ? 10 : 6;
     PortBottomRect r;
-    r.x1 = layout.mapViewport.x1 - 6;
+    r.x1 = layout.mapViewport.x1 - margin;
     r.x0 = r.x1 - badgeW;
-    r.y1 = (layout.view == PORT_BOTTOM_VIEW_FULL_MAP) ? 231 : (layout.mapViewport.y1 - 6);
+    r.y1 = (layout.view == PORT_BOTTOM_VIEW_FULL_MAP) ? 231 : (layout.mapViewport.y1 - margin);
     r.y0 = r.y1 - badgeH;
     return r;
 }
@@ -4168,7 +4187,13 @@ void PortBottomUiTouchMove(int x, int y)
     float sinH = 0.0f;
     float cosH = 1.0f;
     GetHeadingSinCos(g_uiState.rotateWithCamera, &sinH, &cosH);
+    const PortOldLayoutControl prevOld = PortBottomActiveOldControl(g_uiState);
     PortBottomTouchMove(g_uiState, x, y, sinH, cosH);
+    if (prevOld != PORT_OLD_LAYOUT_NONE && prevOld != PORT_OLD_LAYOUT_STICK &&
+        g_uiState.pointerDown && g_uiState.pressedHit == PORT_BOTTOM_HIT_OLD_LAYOUT &&
+        g_uiState.oldLayoutStartPage == PORT_OLD_LAYOUT_PAGE_NONE) {
+        g_oldLayoutSlidOut = true;
+    }
 }
 
 void PortBottomUiTouchUp(int x, int y)
@@ -4232,9 +4257,13 @@ void PortBottomUiMergeTouchSticks(int *ioLeftX, int *ioLeftY, int *ioRightX, int
 unsigned PortBottomUiOldLayoutInput(Port3dsInputState *input)
 {
     EnsureInitialized();
-    g_uiState.oldLayoutPauseMap =
-        FrontEndMenuManager.PortCurrentScreen() == SCR_MAP && FrontEndMenuManager.m_nLegendMenu < 0;
+    SyncOldLayoutPauseMap();
     const PortOldLayoutPage page = PortBottomOldLayoutPage(g_uiState);
+    if (g_uiState.pointerDown && g_uiState.pressedHit == PORT_BOTTOM_HIT_OLD_LAYOUT &&
+        g_uiState.oldLayoutStartPage != PORT_OLD_LAYOUT_PAGE_NONE && page != g_uiState.oldLayoutStartPage) {
+        PortBottomTouchCancel(g_uiState);
+        g_oldLayoutSlidOut = true;
+    }
     if (page == PORT_OLD_LAYOUT_PAGE_NONE) {
         ResetOldLayoutLatch();
         return 0;
@@ -4247,9 +4276,12 @@ unsigned PortBottomUiOldLayoutInput(Port3dsInputState *input)
     PortOldLayoutControl touched = PortBottomActiveOldControl(g_uiState);
     if (backDisabled && touched == PORT_OLD_LAYOUT_BACK)
         touched = PORT_OLD_LAYOUT_NONE;
+    const bool cancelledBySlide = g_oldLayoutSlidOut;
+    g_oldLayoutSlidOut = false;
     const bool keepsLooks = isPlayPage && use == OLD_USE_LOOK &&
                             IsOldLayoutLook(touched != PORT_OLD_LAYOUT_NONE ? touched : g_oldLayoutActing);
-    g_oldLayoutActing = PortOldLayoutStep(&g_oldLayoutLatch, touched, (unsigned)osGetTime(), keepsLooks);
+    g_oldLayoutActing = PortOldLayoutStep(&g_oldLayoutLatch, touched, (unsigned)osGetTime(), keepsLooks,
+                                          cancelledBySlide);
     if (backDisabled && g_oldLayoutActing == PORT_OLD_LAYOUT_BACK) {
         g_oldLayoutLatch.latched = PORT_OLD_LAYOUT_NONE;
         g_oldLayoutActing = PORT_OLD_LAYOUT_NONE;

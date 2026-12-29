@@ -98,7 +98,9 @@ bool IsRootNameContinuation(char c)
 
 bool IsRootPathBoundary(const char *raw, const char *match, size_t needleLen)
 {
-    const bool leftOk = (match == raw) || !IsRootNameContinuation(match[-1]);
+    const bool leftOk = (match == raw) ||
+                        (!IsRootNameContinuation(match[-1]) && match[-1] != '/' && match[-1] != '\\' &&
+                         match[-1] != '.');
     const bool rightOk = !IsRootNameContinuation(match[needleLen]);
     return leftOk && rightOk;
 }

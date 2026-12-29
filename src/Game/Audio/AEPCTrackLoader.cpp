@@ -186,6 +186,11 @@ CAEDataStream *CAETrackLoader::GetDataStream(unsigned int TrackID) {
   if (fileOffset > UINT_MAX - (unsigned int)sizeof(tTrackHeader))
     return nullptr;
 
+#ifdef PLATFORM_3DS
+  if (m_pTrackLookupTable[TrackID].NumBytes == 0u)
+    return nullptr;
+#endif
+
   unsigned int size;
 
   // A fix of PC's own bug (#4427). This runs on the stream thread

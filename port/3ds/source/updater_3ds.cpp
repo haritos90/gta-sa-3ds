@@ -77,6 +77,9 @@ bool mockActive;
 bool autoOpenPending;
 #endif
 bool restartPending;
+bool restartWroteOneShot;
+bool restartWroteSkipMarker;
+char restartSkipUserDir[96];
 bool skipInitialBanner;
 uint64_t readyRestartAtMs;
 PortUpdateBannerInstallFn bannerInstallHook;
@@ -1233,6 +1236,9 @@ extern "C" void PortUpdateInit(int argc, char **argv, bool installedCia)
     readyRestartAtMs = 0;
     UnlockState();
     restartPending = false;
+    restartWroteOneShot = false;
+    restartWroteSkipMarker = false;
+    restartSkipUserDir[0] = '\0';
     skipInitialBanner = PortUpdateConsumeRestartSkipMarker(PortGameUserDirectory());
     if (skipInitialBanner)
         PortDiagEvent("updater", "skip initial banner");
@@ -1488,40 +1494,88 @@ extern "C" bool PortUpdateAutoRestartReady()
     return ready;
 }
 
+static bool CanRelaunchSelf(uint64_t expectedTitleId)
+{
+#ifdef __3DS__
+    if (envIsHomebrew())
+        return false;
+    u64 ownTitleId = 0;
+    Result res = APT_GetProgramID(&ownTitleId);
+    if (R_FAILED(res) || ownTitleId == 0)
+        return false;
+    if (expectedTitleId != 0 && ownTitleId != expectedTitleId)
+        return false;
+    APT_AppletPos outPos = APTPOS_NONE;
+    NS_APPID reqAppId = APPID_NONE;
+    NS_APPID menuAppId = APPID_NONE;
+    NS_APPID activeAppId = APPID_NONE;
+    res = APT_GetAppletManInfo(APTPOS_NONE, &outPos, &reqAppId, &menuAppId, &activeAppId);
+    if (R_FAILED(res) || menuAppId == APPID_NONE)
+        return false;
+    bool registered = false;
+    res = APT_IsRegistered(menuAppId, &registered);
+    return R_SUCCEEDED(res) && registered;
+#else
+    (void)expectedTitleId;
+    return false;
+#endif
+}
+
 extern "C" void PortUpdateRequestRestart()
 {
     FlushPendingBannerPreset();
     restartPending = true;
+    restartWroteOneShot = false;
+    restartWroteSkipMarker = false;
+    restartSkipUserDir[0] = '\0';
+    if (!CanRelaunchSelf(0)) {
+        PortDiagEvent("relaunch", "preflight unavailable");
+        return;
+    }
     // Pin the current edition explicitly instead of trusting any stale OneShot entry.
-    if (PortDataBothAvailable())
-        PortDataWriteOneShotChoice(PortDataIsPs2() ? PORT_DATA_CHOICE_PS2 : PORT_DATA_CHOICE_PC);
-    PortUpdateWriteRestartSkipMarker(PortGameUserDirectory());
+    if (PortDataBothAvailable() &&
+        PortDataWriteOneShotChoice(PortDataIsPs2() ? PORT_DATA_CHOICE_PS2 : PORT_DATA_CHOICE_PC)) {
+        restartWroteOneShot = true;
+    }
+    const char *userDir = PortGameUserDirectory();
+    if (userDir && userDir[0] && PortUpdateWriteRestartSkipMarker(userDir)) {
+        restartWroteSkipMarker = true;
+        snprintf(restartSkipUserDir, sizeof(restartSkipUserDir), "%s", userDir);
+    }
 }
 
 bool PortUpdateRequestEditionSwitch(bool targetPs2)
 {
     if (!PortDataBothAvailable())
         return false;
+    if (stateInitialized)
+        ReapWorkerIfDone(false);
     bool isCia = false;
+    bool busy = false;
     if (stateInitialized) {
         LockState();
         isCia = currentStatus.isCia;
+        const PortUpdateState state = currentStatus.state;
+        const bool running = __atomic_load_n(&workerRunning, __ATOMIC_ACQUIRE) != 0;
+        busy = running || state == PORT_UPDATE_DOWNLOADING || state == PORT_UPDATE_VERIFYING ||
+               state == PORT_UPDATE_INSTALLING || state == PORT_UPDATE_READY_RESTART;
         UnlockState();
     }
-#ifdef __3DS__
-    if (!isCia || envIsHomebrew())
+    if (!isCia || busy || !CanRelaunchSelf(0))
         return false;
-#else
-    if (!isCia)
-        return false;
-#endif
     const PortDataRootChoice targetChoice = targetPs2 ? PORT_DATA_CHOICE_PS2 : PORT_DATA_CHOICE_PC;
     if (!PortDataWriteOneShotChoice(targetChoice))
         return false;
     FlushPendingBannerPreset();
     restartPending = true;
+    restartWroteOneShot = true;
+    restartWroteSkipMarker = false;
+    restartSkipUserDir[0] = '\0';
     const char *markerUserDir = targetPs2 ? GTASA_3DS_PS2_USER_PATH : GTASA_3DS_USER_PATH;
-    PortUpdateWriteRestartSkipMarker(markerUserDir);
+    if (PortUpdateWriteRestartSkipMarker(markerUserDir)) {
+        restartWroteSkipMarker = true;
+        snprintf(restartSkipUserDir, sizeof(restartSkipUserDir), "%s", markerUserDir);
+    }
     return true;
 }
 
@@ -1544,6 +1598,14 @@ extern "C" void PortUpdateFinishRestart(uint64_t titleId)
 {
     if (!restartPending)
         return;
-    if (PortUpdateNetRelaunchCia(titleId) != 0)
+    if (PortUpdateNetRelaunchCia(titleId) != 0) {
+        if (restartWroteSkipMarker && restartSkipUserDir[0])
+            PortUpdateConsumeRestartSkipMarker(restartSkipUserDir);
+        if (restartWroteOneShot)
+            PortDataWriteOneShotChoice(PORT_DATA_CHOICE_NONE);
+        restartWroteSkipMarker = false;
+        restartSkipUserDir[0] = '\0';
+        restartWroteOneShot = false;
         PortDiagEvent("relaunch", "unavailable");
+    }
 }

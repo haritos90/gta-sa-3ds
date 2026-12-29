@@ -331,10 +331,13 @@ void TestRuntimeBootResolution()
         CHECK(iniFile != NULL);
         if (iniFile) {
             std::string longComment = "; " + std::string(300, 'x') + "Remembered=pc\n";
+            std::string longSection = "[Other" + std::string(300, 'y') + "]\n";
             fputs("[Other]\nRemembered=pc\nOneShot=pc\n", iniFile);
             fputs("[Launcher]\n", iniFile);
             fputs(longComment.c_str(), iniFile);
             fputs("Remembered=ps2\n", iniFile);
+            fputs(longSection.c_str(), iniFile);
+            fputs("Remembered=pc\nOneShot=pc\n", iniFile);
             fputs("[Extra]\nRemembered=pc\nOneShot=pc\n", iniFile);
             fclose(iniFile);
         }
@@ -353,6 +356,25 @@ void TestRuntimeBootResolution()
     CHECK(strcmp(playerDir, ("sdmc:" + PS2_ROOT + "/cache/player").c_str()) == 0);
     CHECK(strcmp(rootPath, ("sdmc:" + PS2_ROOT).c_str()) == 0);
     CHECK(strcmp(userPath, ("sdmc:" + PS2_ROOT + "/user").c_str()) == 0);
+
+    // Read-only directory falls back to reading .bak directly when recovery rename fails.
+    CHECK(rename(launcherIni.c_str(), launcherBak.c_str()) == 0);
+    const std::string dir3ds = card + "/3ds";
+    if (geteuid() != 0) {
+        CHECK(chmod(dir3ds.c_str(), 0555) == 0);
+        CHECK(PortDataLoadLauncherConfig(&cfg));
+        CHECK(cfg.remembered == PORT_DATA_CHOICE_PS2 && cfg.oneShot == PORT_DATA_CHOICE_NONE);
+        CHECK(!Exists(launcherIni) && Exists(launcherBak));
+        CHECK(chmod(dir3ds.c_str(), 0755) == 0);
+    }
+    CHECK(PortDataLoadLauncherConfig(&cfg));
+    CHECK(cfg.remembered == PORT_DATA_CHOICE_PS2 && Exists(launcherIni) && !Exists(launcherBak));
+
+    // Clearing both keys fails without deleting .ini when removing .bak fails.
+    CHECK(mkdir(launcherBak.c_str(), 0755) == 0);
+    CHECK(!PortDataSaveRememberedChoice(PORT_DATA_CHOICE_NONE));
+    CHECK(Exists(launcherIni) && PortDataGetRememberedChoice() == PORT_DATA_CHOICE_PS2);
+    CHECK(rmdir(launcherBak.c_str()) == 0);
 
     // Clearing Remembered removes gtasa-launcher.ini and shows picker again.
     CHECK(PortDataSaveRememberedChoice(PORT_DATA_CHOICE_NONE));

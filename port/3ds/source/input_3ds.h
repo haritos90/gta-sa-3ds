@@ -107,6 +107,8 @@ void Port3dsMapStick(int16_t rawX, int16_t rawY, const Port3dsStickConfig &cfg, 
 void Port3dsMapInput(const Port3dsInputState &input, Port3dsMappedState *output,
                      const Port3dsCStickConfig *cstick = NULL, const Port3dsStickConfig *circlePad = NULL,
                      int cstickCurveMode = PORT_3DS_STICK_CURVE_LINEAR);
+// Clear latched swap, chord-suppression, and C-Stick hysteresis state.
+void Port3dsResetSwapState(void);
 // Strip D-Pad bits held for camera panning before Select so they never trigger Select chords.
 void Port3dsFilterSwappedSelectDpad(Port3dsInputState *input, unsigned *swappedDpadHeld, bool enabled, bool inMenu,
                                     bool dpadTaken, bool yieldGameplay);

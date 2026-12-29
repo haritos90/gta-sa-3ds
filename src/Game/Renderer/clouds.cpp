@@ -527,6 +527,8 @@ void CClouds::Render() {
   }
 #ifdef PLATFORM_3DS
   RwRenderStateSet(rwRENDERSTATEVERTEXALPHAENABLE, (void *)FALSE);
+  RwRenderStateSet(rwRENDERSTATEZWRITEENABLE, (void *)TRUE);
+  RwRenderStateSet(rwRENDERSTATEZTESTENABLE, (void *)TRUE);
 #endif
 }
 

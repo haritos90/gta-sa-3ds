@@ -36,6 +36,9 @@ bool RectInsideRoundedBezel(PortBottomUiView view, const PortBottomRect &map, co
     float inset = 0.0f;
     float radius = 0.0f;
     PortBottomGetMapBezelMetrics(view, &inset, &radius);
+    // Match the inner stroke edge of the rounded bezel (1.75 px inside the outer clip).
+    inset += 1.75f;
+    radius = radius > 1.75f ? radius - 1.75f : 0.0f;
     const float cx = 0.5f * (float)(map.x0 + map.x1);
     const float cy = 0.5f * (float)(map.y0 + map.y1);
     const float halfW = 0.5f * (float)(map.x1 - map.x0) - inset;
@@ -133,6 +136,12 @@ void CheckZones()
     CHECK(layout.starY + starTall + hudEdge < layout.cashRect.y0 - hudEdge);
     CHECK(layout.cashRect.y0 + cashTall + hudEdge < PORT_OLD_LAYOUT_HUD_BOTTOM - 1);
     CHECK(layout.clockRect.y1 < layout.cashRect.y0 && layout.cashRect.y1 <= PORT_OLD_LAYOUT_HUD_BOTTOM - 2);
+    // Verify all six wanted stars clear the bars horizontally, each other, and the screen edge.
+    const int starHalfW = 5;
+    CHECK(layout.starCenterX[0] - starHalfW - hudEdge > layout.armourBar.x1);
+    CHECK(layout.starCenterX[PORT_BOTTOM_WANTED_STARS - 1] + starHalfW + hudEdge < PORT_BOTTOM_SCREEN_WIDTH);
+    for (int i = 1; i < PORT_BOTTOM_WANTED_STARS; i++)
+        CHECK(layout.starCenterX[i] - layout.starCenterX[i - 1] > 2 * (starHalfW + hudEdge));
     for (int i = 0; i < layout.buttonCount; i++) {
         const PortBottomRect &r = layout.buttons[i].rect;
         CHECK(r.x0 >= 0 && r.y0 >= 0 && r.x1 <= PORT_BOTTOM_SCREEN_WIDTH && r.y1 <= PORT_BOTTOM_SCREEN_HEIGHT);
@@ -157,7 +166,10 @@ void CheckZones()
     CHECK(horizon.x0 >= layout.mapViewport.x0 && horizon.y0 >= layout.mapViewport.y0 &&
           horizon.x1 <= layout.mapViewport.x1 && horizon.y1 <= layout.mapViewport.y1);
     const PortBottomRect mapBadge = {10, 84, 44, 102};
+    const PortBottomRect interiorBadge = {layout.mapViewport.x1 - 76, layout.mapViewport.y1 - 28,
+                                          layout.mapViewport.x1 - 10, layout.mapViewport.y1 - 10};
     CHECK(RectInsideRoundedBezel(PORT_BOTTOM_VIEW_OLD_3DS, layout.mapViewport, mapBadge));
+    CHECK(RectInsideRoundedBezel(PORT_BOTTOM_VIEW_OLD_3DS, layout.mapViewport, interiorBadge));
     CHECK(RectInsideRoundedBezel(PORT_BOTTOM_VIEW_OLD_3DS, layout.mapViewport, alt));
     CHECK(RectInsideRoundedBezel(PORT_BOTTOM_VIEW_OLD_3DS, layout.mapViewport, horizon));
 }
@@ -245,6 +257,24 @@ void CheckLatch()
     // Unsigned millisecond wraparound still classifies a short tap correctly.
     CHECK(PortOldLayoutStep(&latch, zl, 0xFFFFFFF0u, true) == zl);
     CHECK(PortOldLayoutStep(&latch, none, 0x40u, true) == zl);
+    // Sliding off a short tap cancels it without latching look ON.
+    memset(&latch, 0, sizeof(latch));
+    CHECK(PortOldLayoutStep(&latch, zl, 70000, true) == zl);
+    CHECK(PortOldLayoutStep(&latch, none, 70080, true, true) == none);
+    CHECK(PortOldLayoutStep(&latch, none, 70120, true) == none);
+    // Wobbling off a long hold leaves it unlatched without resetting timing state.
+    CHECK(PortOldLayoutStep(&latch, zr, 71000, true) == zr);
+    CHECK(PortOldLayoutStep(&latch, zr, 71000 + PORT_OLD_LAYOUT_TAP_MS + 50, true) == zr);
+    CHECK(PortOldLayoutStep(&latch, none, 71000 + PORT_OLD_LAYOUT_TAP_MS + 60, true, true) == none);
+    CHECK(PortOldLayoutStep(&latch, none, 71000 + PORT_OLD_LAYOUT_TAP_MS + 70, true) == none);
+    CHECK(latch.touched == none && latch.latched == none && !latch.ending);
+    // Wobbling off an unlatch tap completes the unlatch without re-latching.
+    CHECK(PortOldLayoutStep(&latch, zl, 72000, true) == zl);
+    CHECK(PortOldLayoutStep(&latch, none, 72080, true) == zl);
+    CHECK(PortOldLayoutStep(&latch, zl, 72200, true) == zl);
+    CHECK(PortOldLayoutStep(&latch, none, 72250, true, true) == none);
+    CHECK(PortOldLayoutStep(&latch, none, 72300, true) == none);
+    CHECK(!latch.ending && latch.latched == none);
 }
 
 void CheckViews()
@@ -319,9 +349,10 @@ void CheckViews()
     PortBottomTouchMove(state, 85, 160, 0.0f, 1.0f);
     CHECK(PortBottomActiveOldControl(state) == PORT_OLD_LAYOUT_NONE &&
           state.touchActionCounter == pauseBeforeSlide + 1);
+    // Sliding back onto the originally pressed button stays released until touch-up.
     PortBottomTouchMove(state, 85, 212, 0.0f, 1.0f);
-    CHECK(PortBottomActiveOldControl(state) == PORT_OLD_LAYOUT_ZL &&
-          state.touchActionCounter == pauseBeforeSlide + 2);
+    CHECK(PortBottomActiveOldControl(state) == PORT_OLD_LAYOUT_NONE &&
+          state.touchActionCounter == pauseBeforeSlide + 1);
     PortBottomTouchUp(state, 85, 212);
     CHECK(PortBottomActiveOldControl(state) == PORT_OLD_LAYOUT_NONE);
 
@@ -503,7 +534,10 @@ void CheckSwappedDpadAutoAdjust()
     CHECK(horizon.x0 >= dpadLayout.mapViewport.x0 && horizon.y0 >= dpadLayout.mapViewport.y0 &&
           horizon.x1 <= dpadLayout.mapViewport.x1 && horizon.y1 <= dpadLayout.mapViewport.y1);
     const PortBottomRect dpadBadge = {10, 84, 44, 102};
+    const PortBottomRect dpadInterior = {dpadLayout.mapViewport.x1 - 76, dpadLayout.mapViewport.y1 - 28,
+                                         dpadLayout.mapViewport.x1 - 10, dpadLayout.mapViewport.y1 - 10};
     CHECK(RectInsideRoundedBezel(PORT_BOTTOM_VIEW_OLD_3DS_DPAD, dpadLayout.mapViewport, dpadBadge));
+    CHECK(RectInsideRoundedBezel(PORT_BOTTOM_VIEW_OLD_3DS_DPAD, dpadLayout.mapViewport, dpadInterior));
     CHECK(RectInsideRoundedBezel(PORT_BOTTOM_VIEW_OLD_3DS_DPAD, dpadLayout.mapViewport, alt));
     CHECK(RectInsideRoundedBezel(PORT_BOTTOM_VIEW_OLD_3DS_DPAD, dpadLayout.mapViewport, horizon));
 
@@ -561,10 +595,10 @@ void CheckSwappedDpadAutoAdjust()
         PortBottomTouchMove(state, 100, 150, 0.0f, 1.0f);
         CHECK(PortBottomActiveOldControl(state) == PORT_OLD_LAYOUT_NONE);
         CHECK(state.touchActionCounter == afterSlideOut);
-        // Sliding back onto the originally pressed arm restores it and triggers one redraw.
+        // Sliding back onto the originally pressed arm stays released until touch-up.
         PortBottomTouchMove(state, cx, cy, 0.0f, 1.0f);
-        CHECK(PortBottomActiveOldControl(state) == dirs[i]);
-        CHECK(state.touchActionCounter == afterSlideOut + 1);
+        CHECK(PortBottomActiveOldControl(state) == PORT_OLD_LAYOUT_NONE);
+        CHECK(state.touchActionCounter == afterSlideOut);
         CHECK(PortBottomTouchUp(state, cx, cy) == PORT_BOTTOM_ACT_NONE);
         CHECK(PortBottomActiveOldControl(state) == PORT_OLD_LAYOUT_NONE);
     }
@@ -588,12 +622,29 @@ void CheckSwappedDpadAutoAdjust()
         PortBottomTouchMove(state, shoulderX[i], PORT_OLD_LAYOUT_STRIP_BOTTOM + 10, 0.0f, 1.0f);
         CHECK(PortBottomActiveOldControl(state) == PORT_OLD_LAYOUT_NONE);
         CHECK(state.touchActionCounter == beforeJitter + 1);
-        // Sliding back onto the originally pressed shoulder button restores it cleanly.
+        // Sliding back onto the originally pressed shoulder button stays released until touch-up.
         PortBottomTouchMove(state, shoulderX[i], 16, 0.0f, 1.0f);
-        CHECK(PortBottomActiveOldControl(state) == shoulderCtrl[i]);
-        CHECK(state.touchActionCounter == beforeJitter + 2);
+        CHECK(PortBottomActiveOldControl(state) == PORT_OLD_LAYOUT_NONE);
+        CHECK(state.touchActionCounter == beforeJitter + 1);
         PortBottomTouchCancel(state);
     }
+
+    // Resistive jitter across the zero-gap ZL/BACK seam latches release until a fresh touchdown.
+    PortBottomTouchDown(state, 106, 16, 0.0f, 1.0f);
+    CHECK(PortBottomActiveOldControl(state) == PORT_OLD_LAYOUT_ZL);
+    const uint32_t beforeSeamJitter = state.touchActionCounter;
+    PortBottomTouchMove(state, 107, 16, 0.0f, 1.0f);
+    CHECK(PortBottomActiveOldControl(state) == PORT_OLD_LAYOUT_NONE);
+    CHECK(state.touchActionCounter == beforeSeamJitter + 1);
+    PortBottomTouchMove(state, 106, 16, 0.0f, 1.0f);
+    PortBottomTouchMove(state, 107, 16, 0.0f, 1.0f);
+    PortBottomTouchMove(state, 106, 16, 0.0f, 1.0f);
+    CHECK(PortBottomActiveOldControl(state) == PORT_OLD_LAYOUT_NONE);
+    CHECK(state.touchActionCounter == beforeSeamJitter + 1);
+    PortBottomTouchUp(state, 106, 16);
+    PortBottomTouchDown(state, 106, 16, 0.0f, 1.0f);
+    CHECK(PortBottomActiveOldControl(state) == PORT_OLD_LAYOUT_ZL);
+    PortBottomTouchCancel(state);
 
     // Virtual camera stick drags keep requesting redraws so the floating knob tracks thumb motion.
     PortBottomUiState stickState = Playing();
@@ -679,7 +730,10 @@ void CheckShoulderMapLayout()
     CHECK(horizon.x0 >= layout.mapViewport.x0 && horizon.y0 >= layout.mapViewport.y0 &&
           horizon.x1 <= layout.mapViewport.x1 && horizon.y1 <= layout.mapViewport.y1);
     const PortBottomRect shoulderBadge = {10, 84, 44, 102};
+    const PortBottomRect shoulderInterior = {layout.mapViewport.x1 - 76, layout.mapViewport.y1 - 28,
+                                             layout.mapViewport.x1 - 10, layout.mapViewport.y1 - 10};
     CHECK(RectInsideRoundedBezel(PORT_BOTTOM_VIEW_SHOULDER_MAP, layout.mapViewport, shoulderBadge));
+    CHECK(RectInsideRoundedBezel(PORT_BOTTOM_VIEW_SHOULDER_MAP, layout.mapViewport, shoulderInterior));
     CHECK(RectInsideRoundedBezel(PORT_BOTTOM_VIEW_SHOULDER_MAP, layout.mapViewport, alt));
     CHECK(RectInsideRoundedBezel(PORT_BOTTOM_VIEW_SHOULDER_MAP, layout.mapViewport, horizon));
 

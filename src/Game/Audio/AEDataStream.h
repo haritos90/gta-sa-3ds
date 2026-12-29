@@ -37,6 +37,7 @@ public:
   unsigned int GetSize() const { return m_size; }
 #ifdef PLATFORM_3DS
   void SetEncrypted(bool encrypted) { m_bEncrypted = encrypted; }
+  bool IsEncrypted() const { return m_bEncrypted; }
 #endif
   // libGTASA's DWARF declares this (AEDataStream.h:43); no libGTASA unit
   // defines it

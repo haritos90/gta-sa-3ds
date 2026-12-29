@@ -1950,6 +1950,10 @@ void C3dMarkers::Render() {
           m_aMarkerArray[i].DeleteMarkerObject();
       }
     }
+#ifdef PLATFORM_3DS
+    RwRenderStateSet(rwRENDERSTATECULLMODE, (void *)rwCULLMODECULLBACK);
+    RwRenderStateSet(rwRENDERSTATEVERTEXALPHAENABLE, (void *)FALSE);
+#endif
     return;
   }
 
@@ -1993,6 +1997,9 @@ void C3dMarkers::Render() {
 
   DirectionArrowsDraw();
   RwRenderStateSet(rwRENDERSTATECULLMODE, (void *)rwCULLMODECULLBACK);
+#ifdef PLATFORM_3DS
+  RwRenderStateSet(rwRENDERSTATEVERTEXALPHAENABLE, (void *)FALSE);
+#endif
 }
 
 RpClump *C3dMarkers::LoadMarker(const char *name) {
@@ -2603,11 +2610,17 @@ void CCheckpoints::Update() {
 void CCheckpoints::Render() {
 #if defined(PLATFORM_3DS) && defined(GTASA_3DS_TEST_HARNESS)
   // A scripted shot without the HUD leaves the race checkpoints out too.
-  if (PortTestHudHidden())
+  if (PortTestHudHidden()) {
+    RwRenderStateSet(rwRENDERSTATECULLMODE, (void *)rwCULLMODECULLBACK);
     return;
+  }
 #endif
-  if (s_numActiveCheckpoints <= 0)
+  if (s_numActiveCheckpoints <= 0) {
+#ifdef PLATFORM_3DS
+    RwRenderStateSet(rwRENDERSTATECULLMODE, (void *)rwCULLMODECULLBACK);
+#endif
     return;
+  }
 
   for (int32 i = 0; i < MAX_NUM_CHECKPOINTS; i++) {
     if (m_aCheckPtArray[i].m_bIsUsed) {

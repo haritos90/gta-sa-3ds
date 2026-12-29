@@ -143,6 +143,16 @@ void PortReadBuffered(void *file)
     LightLock_Unlock(&readBuffersLock);
 }
 
+void PortReadBufferedClearEof(FILE *file)
+{
+    if (!file)
+        return;
+    LightLock_Lock(&readBuffersLock);
+    if (ReadBuffer *slot = FindReadBuffer(file))
+        slot->endKnown = false;
+    LightLock_Unlock(&readBuffersLock);
+}
+
 void PortReadBufferedEnd(void *file)
 {
     if (!file)

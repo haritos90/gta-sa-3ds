@@ -1107,6 +1107,50 @@ void TestDataSetSubtitles()
     CHECK(PortTexCachePlan() == PORT_TEXCACHE_DONE);
     CHECK(!Exists(CACHE));
     CHECK(PortTexCacheDetectedDataSet() == PORT_TEXCACHE_DATASET_PC);
+
+    // Absent, truncated, bad-magic, overflowing-count, and corrupt/non-TXD archives fall back to UNKNOWN.
+    CHECK(unlink(ARCHIVE.c_str()) == 0);
+    CHECK(PortTexCachePlan() == PORT_TEXCACHE_DONE);
+    CHECK(!Exists(CACHE));
+    CHECK(PortTexCacheDetectedDataSet() == PORT_TEXCACHE_DATASET_UNKNOWN);
+
+    WriteFile(ARCHIVE, Bytes(7, 'V'));
+    CHECK(PortTexCachePlan() == PORT_TEXCACHE_DONE);
+    CHECK(!Exists(CACHE));
+    CHECK(PortTexCacheDetectedDataSet() == PORT_TEXCACHE_DATASET_UNKNOWN);
+
+    Bytes badMagic(8, 0);
+    memcpy(&badMagic[0], "NOPE", 4);
+    badMagic[4] = 1;
+    WriteFile(ARCHIVE, badMagic);
+    CHECK(PortTexCachePlan() == PORT_TEXCACHE_DONE);
+    CHECK(!Exists(CACHE));
+    CHECK(PortTexCacheDetectedDataSet() == PORT_TEXCACHE_DATASET_UNKNOWN);
+
+    Bytes overflowCount(8, 0);
+    memcpy(&overflowCount[0], "VER2", 4);
+    overflowCount[4] = 100;
+    WriteFile(ARCHIVE, overflowCount);
+    CHECK(PortTexCachePlan() == PORT_TEXCACHE_DONE);
+    CHECK(!Exists(CACHE));
+    CHECK(PortTexCacheDetectedDataSet() == PORT_TEXCACHE_DATASET_UNKNOWN);
+
+    Bytes corruptImg(TexCache::SECTOR_BYTES * 2, 0xFF);
+    memset(&corruptImg[0], 0, TexCache::SECTOR_BYTES);
+    memcpy(&corruptImg[0], "VER2", 4);
+    corruptImg[4] = 2;
+    // Entry 0: non-TXD (.dff) entry
+    corruptImg[8] = 1;
+    corruptImg[12] = 1;
+    memcpy(&corruptImg[16], "car.dff", 7);
+    // Entry 1: TXD entry pointing to 0xFF garbage
+    corruptImg[40] = 1;
+    corruptImg[44] = 1;
+    memcpy(&corruptImg[48], "bad.txd", 7);
+    WriteFile(ARCHIVE, corruptImg);
+    CHECK(PortTexCachePlan() == PORT_TEXCACHE_DONE);
+    CHECK(!Exists(CACHE));
+    CHECK(PortTexCacheDetectedDataSet() == PORT_TEXCACHE_DATASET_UNKNOWN);
 #ifndef GTASA_3DS_SEPARATE_ROOT
     PortDataSetActive(true);
     CHECK(PortTexCachePlan() == PORT_TEXCACHE_DONE);

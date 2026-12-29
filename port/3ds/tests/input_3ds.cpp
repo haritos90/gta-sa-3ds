@@ -1354,6 +1354,63 @@ static void CheckSwapCStickDpad()
         Port3dsFilterSwappedSelectDpad(&frame, &swappedHeld, true, false, false, true);
         CHECK(swappedHeld == 0);
     }
+
+    // Tilting C-Stick from neutral under Select does not arm hysteresis, while releasing an active tilt does.
+    {
+        Port3dsResetSwapState();
+        Port3dsInputState frame = {PORT3DS_BUTTON_SELECT, 0, 0, 120, 0};
+        Port3dsSwapCStickDpad(&frame, true, false, false, false);
+        CHECK(frame.buttons == PORT3DS_BUTTON_SELECT);
+        frame = Port3dsInputState();
+        frame.cStickX = 55;
+        Port3dsSwapCStickDpad(&frame, true, false, false, false);
+        CHECK(frame.buttons == 0);
+
+        frame = Port3dsInputState();
+        frame.cStickX = 120;
+        Port3dsSwapCStickDpad(&frame, true, false, false, false);
+        CHECK(frame.buttons == PORT3DS_BUTTON_DPAD_RIGHT);
+        frame = Port3dsInputState();
+        frame.buttons = PORT3DS_BUTTON_SELECT;
+        Port3dsSwapCStickDpad(&frame, true, false, false, false);
+        frame = Port3dsInputState();
+        frame.cStickX = 55;
+        Port3dsSwapCStickDpad(&frame, true, false, false, false);
+        CHECK(frame.buttons == 0);
+    }
+
+    // Port3dsResetSwapState clears chord tracking, suppression, pan carry-over, and C-Stick hysteresis.
+    {
+        unsigned swappedHeld = 0;
+        Port3dsInputState frame = {PORT3DS_BUTTON_DPAD_UP, 0, 0, 0, 0};
+        Port3dsFilterSwappedSelectDpad(&frame, &swappedHeld, true, false, false, false);
+        Port3dsSwapCStickDpad(&frame, true, false, false, false);
+        frame = Port3dsInputState();
+        frame.buttons = PORT3DS_BUTTON_DPAD_UP | PORT3DS_BUTTON_SELECT | PORT3DS_BUTTON_DPAD_RIGHT;
+        frame.cStickX = 120;
+        Port3dsFilterSwappedSelectDpad(&frame, &swappedHeld, true, false, false, false);
+        Port3dsSwapCStickDpad(&frame, true, false, false, false);
+        frame = Port3dsInputState();
+        frame.buttons = PORT3DS_BUTTON_DPAD_RIGHT;
+        frame.cStickX = 120;
+        Port3dsFilterSwappedSelectDpad(&frame, &swappedHeld, true, false, false, false);
+        Port3dsSwapCStickDpad(&frame, true, false, false, false);
+        CHECK(frame.cStickX == 0 && frame.buttons == PORT3DS_BUTTON_DPAD_RIGHT);
+
+        Port3dsResetSwapState();
+        swappedHeld = 0;
+        frame = Port3dsInputState();
+        frame.buttons = PORT3DS_BUTTON_DPAD_RIGHT;
+        frame.cStickX = 55;
+        Port3dsFilterSwappedSelectDpad(&frame, &swappedHeld, true, false, false, false);
+        Port3dsSwapCStickDpad(&frame, true, false, false, false);
+        CHECK(frame.cStickX == 156 && frame.buttons == 0);
+
+        frame = Port3dsInputState();
+        frame.buttons = PORT3DS_BUTTON_SELECT;
+        Port3dsSwapCStickDpad(&frame, true, false, false, false);
+        CHECK(frame.cStickX == 0 && frame.cStickY == 0);
+    }
 }
 
 int main()

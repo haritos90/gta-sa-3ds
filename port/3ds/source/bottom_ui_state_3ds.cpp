@@ -843,8 +843,15 @@ void PortBottomTouchMove(PortBottomUiState &state, int x, int y, float sinHeadin
         const PortOldLayoutControl prev = PortBottomActiveOldControl(state);
         state.lastX = x;
         state.lastY = y;
-        if (prev == PORT_OLD_LAYOUT_STICK || PortBottomActiveOldControl(state) != prev)
+        const PortOldLayoutControl next = PortBottomActiveOldControl(state);
+        if (prev == PORT_OLD_LAYOUT_STICK) {
             state.touchActionCounter++;
+        } else if (next != prev) {
+            // Keep non-stick controls released after slide-out so seam jitter cannot double-trigger.
+            if (next == PORT_OLD_LAYOUT_NONE)
+                state.oldLayoutStartPage = PORT_OLD_LAYOUT_PAGE_NONE;
+            state.touchActionCounter++;
+        }
         return;
     }
 

@@ -98,15 +98,17 @@ static CAEStreamingDecoder *CreateGameStreamDecoder(CAEDataStream *stream) {
   if (!stream)
     return nullptr;
 
-  unsigned char magic[4] = {0u, 0u, 0u, 0u};
-  const size_t got = stream->FillBuffer(magic, sizeof(magic));
-  if (stream->Seek(0, FILE_BEGIN) < 0) {
-    stream->Release();
-    return nullptr;
+  bool isP2ad = false;
+  if (!stream->IsEncrypted()) {
+    unsigned char magic[4] = {0u, 0u, 0u, 0u};
+    const size_t got = stream->FillBuffer(magic, sizeof(magic));
+    if (stream->Seek(0, FILE_BEGIN) < 0) {
+      stream->Release();
+      return nullptr;
+    }
+    isP2ad = (got == sizeof(magic) && magic[0] == 'P' && magic[1] == '2' &&
+              magic[2] == 'A' && magic[3] == 'D');
   }
-
-  const bool isP2ad = (got == sizeof(magic) && magic[0] == 'P' &&
-                       magic[1] == '2' && magic[2] == 'A' && magic[3] == 'D');
   CAEStreamingDecoder *decoder =
       isP2ad ? static_cast<CAEStreamingDecoder *>(
                    new (std::nothrow) CAEPS2AdpcmDecoder(stream, false))
@@ -441,6 +443,9 @@ bool CAEStreamThread::IsRequestCancelled(unsigned int gen) {
   EnterCriticalSection(&m_mutex);
   bool cancelled =
       (gen != m_requestGen) || m_bShouldStop || !LoadStreamActive(&m_bActive);
+#ifdef PLATFORM_3DS
+  cancelled = cancelled || PortSuspendExiting();
+#endif
   LeaveCriticalSection(&m_mutex);
   return cancelled;
 }

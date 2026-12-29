@@ -139,7 +139,7 @@ void PortOldLayoutStickAxes(int startX, int startY, int x, int y, int *outX, int
 }
 
 PortOldLayoutControl PortOldLayoutStep(PortOldLayoutLatch *latch, PortOldLayoutControl touched, unsigned nowMs,
-                                       bool keepsLooks)
+                                       bool keepsLooks, bool cancelledBySlide)
 {
     if (!keepsLooks)
         latch->latched = PORT_OLD_LAYOUT_NONE;
@@ -152,9 +152,11 @@ PortOldLayoutControl PortOldLayoutStep(PortOldLayoutLatch *latch, PortOldLayoutC
         latch->latched = PORT_OLD_LAYOUT_NONE;
         return touched;
     }
-    if (keepsLooks && IsButton(latch->touched) && !latch->ending && nowMs - latch->sinceMs <= PORT_OLD_LAYOUT_TAP_MS)
+    if (keepsLooks && !cancelledBySlide && IsButton(latch->touched) && !latch->ending &&
+        nowMs - latch->sinceMs <= PORT_OLD_LAYOUT_TAP_MS)
         latch->latched = latch->touched;
     latch->touched = PORT_OLD_LAYOUT_NONE;
+    latch->ending = false;
     return latch->latched;
 }
 

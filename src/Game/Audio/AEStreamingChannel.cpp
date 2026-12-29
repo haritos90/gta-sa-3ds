@@ -831,6 +831,7 @@ int CAEStreamingChannel::PublishPreparedStream(
 
   m_bLoopTrack = SoundFlags & STREAM_FLAG_LOOP;
 
+  bool lockFailed = false;
   void *pAudio;
   DWORD dwBytes;
   if (m_pDirectSoundBuffer->Lock(0, 0, &pAudio, &dwBytes, NULL, NULL,
@@ -851,6 +852,12 @@ int CAEStreamingChannel::PublishPreparedStream(
     CopyAndMarkStreamSamples(pAudio, predecodedData, copyBytes, dwBytes);
 
     m_pDirectSoundBuffer->Unlock(pAudio, dwBytes, NULL, 0);
+  } else {
+    lockFailed = true;
+    m_bNeedToFinish = true;
+    EnterCriticalSection(&PlayTimeLock);
+    m_lStreamTime = 0;
+    LeaveCriticalSection(&PlayTimeLock);
   }
 
   m_lastSlot = 0;
@@ -872,7 +879,7 @@ int CAEStreamingChannel::PublishPreparedStream(
 
   m_pDirectSoundBuffer->SetCurrentPosition(0);
 
-  if (m_trackStatus != STREAM_STATUS_PLAYING &&
+  if (!lockFailed && m_trackStatus != STREAM_STATUS_PLAYING &&
       m_trackStatus != STREAM_STATUS_STARTING &&
       m_trackStatus != STREAM_STATUS_PAUSED) {
     AE_STREAM_RELEASE();
@@ -903,6 +910,7 @@ void CAEStreamingChannel::Play(Int16 StartOffsetMs, Int8 SoundFlags,
     if (m_trackStatus == STREAM_STATUS_STOPPING) {
       AESmoothFadeThread.CancelFade(m_pDirectSoundBuffer);
       m_pDirectSoundBuffer->Stop();
+      StoreBufferStatus(&m_dwBufferStatus, 0);
       m_trackStatus = STREAM_STATUS_STOPPED;
     }
 
@@ -1036,6 +1044,7 @@ void CAEStreamingChannel::SetReady() {
   if (m_trackStatus == STREAM_STATUS_STOPPING) {
     AESmoothFadeThread.CancelFade(m_pDirectSoundBuffer);
     m_pDirectSoundBuffer->Stop();
+    StoreBufferStatus(&m_dwBufferStatus, 0);
     m_trackStatus = STREAM_STATUS_STOPPED;
   }
   if (m_trackStatus == STREAM_STATUS_STOPPED && m_pCurrentStream) {
@@ -1178,13 +1187,17 @@ void CAEStreamingChannel::Service() {
     } else if (m_trackStatus != STREAM_STATUS_PLAYING &&
              m_trackStatus != STREAM_STATUS_STARVED) {
       if (m_trackStatus == STREAM_STATUS_STOPPING) {
-        if (++m_lStoppingFrameCount > 6)
+        if (++m_lStoppingFrameCount > 6) {
           m_pDirectSoundBuffer->Stop();
+          StoreBufferStatus(&m_dwBufferStatus, 0);
+        }
       } else {
         m_lStoppingFrameCount = 0;
         if (m_trackStatus != STREAM_STATUS_READY &&
-            m_trackStatus == STREAM_STATUS_STOPPED)
+            m_trackStatus == STREAM_STATUS_STOPPED) {
           m_pDirectSoundBuffer->Stop();
+          StoreBufferStatus(&m_dwBufferStatus, 0);
+        }
       }
     }
   } else if (m_trackStatus == STREAM_STATUS_STOPPING)
@@ -1226,6 +1239,7 @@ void CAEStreamingChannel::Service() {
     bStarved = true;
     if (m_bShouldStop) {
       m_pDirectSoundBuffer->Stop();
+      StoreBufferStatus(&m_dwBufferStatus, 0);
       m_trackStatus = STREAM_STATUS_STOPPED;
       m_bShouldStop = false;
       UnlockState();

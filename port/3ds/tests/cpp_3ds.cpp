@@ -361,6 +361,16 @@ void TestRingSnapshotAndWraparound()
     CHECK(!PortCppReadRingSnapshot(NULL, sizeof(sharedWords), maxPackets, &startIdx, &pktCount));
     CHECK(!PortCppReadRingSnapshot(sharedMem, sizeof(sharedWords), maxPackets, NULL, &pktCount));
     CHECK(!PortCppReadRingSnapshot(sharedMem, sizeof(sharedWords), maxPackets, &startIdx, NULL));
+
+    // Unaligned sharedMem exercises the bytewise LoadAcquireU32 fallback path.
+    uint8_t rawUnaligned[0x1000 + 3];
+    memset(rawUnaligned, 0, sizeof(rawUnaligned));
+    uint8_t *unaligned = rawUnaligned + 1;
+    CHECK((((uintptr_t)unaligned) & 3u) != 0u);
+    WriteLe32(unaligned + 0x10u, 3u);
+    WriteLe32(unaligned + 0x18u, 2u);
+    CHECK(PortCppReadRingSnapshot(unaligned, 0x1000u, maxPackets, &startIdx, &pktCount));
+    CHECK(startIdx == 3u && pktCount == 2u);
 }
 
 void TestRingPacketExtraction()
@@ -453,6 +463,26 @@ void TestRingPacketExtraction()
     WriteLe32(sharedMem + 0x20u + 14u * 8u + 4u, 10u);
     WriteRingBytes(dataStart, recvDataSize, 320u, reservedBitPkt, sizeof(reservedBitPkt));
     CHECK(!PortCppReadRingPacket(sharedMem, sizeof(sharedWords), 14u, maxPackets, recvDataSize, out, sizeof(out),
+                                 &outLen));
+
+    // Reject zero-length short header packet even with valid CRC and size 5.
+    uint8_t emptyShort[5];
+    emptyShort[0] = 0xA5u;
+    emptyShort[1] = 0x01u;
+    emptyShort[2] = 0x00u;
+    emptyShort[3] = 0x00u;
+    emptyShort[4] = PortCppCrc8(emptyShort, 4u);
+    WriteLe32(sharedMem + 0x20u + 15u * 8u, 340u);
+    WriteLe32(sharedMem + 0x20u + 15u * 8u + 4u, 5u);
+    WriteRingBytes(dataStart, recvDataSize, 340u, emptyShort, sizeof(emptyShort));
+    CHECK(!PortCppReadRingPacket(sharedMem, sizeof(sharedWords), 15u, maxPackets, recvDataSize, out, sizeof(out),
+                                 &outLen));
+
+    // Reject recvDataSize < 5 and PacketInfo.size > recvDataSize.
+    CHECK(!PortCppReadRingPacket(sharedMem, sizeof(sharedWords), 7u, maxPackets, 4u, out, sizeof(out), &outLen));
+    WriteLe32(sharedMem + 0x20u + 16u * 8u, 0u);
+    WriteLe32(sharedMem + 0x20u + 16u * 8u + 4u, recvDataSize + 1u);
+    CHECK(!PortCppReadRingPacket(sharedMem, sizeof(sharedWords), 16u, maxPackets, recvDataSize, out, sizeof(out),
                                  &outLen));
 
     // Reject small outCapacity.

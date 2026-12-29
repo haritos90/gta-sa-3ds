@@ -1873,8 +1873,9 @@ RwBool NativeTextureRead(void *streamIn, void *textureOut, RwInt32)
             if (palFormat != PORT_PAL_NONE) {
                 const bool wantCrop = PortParticleCropScopeActive() && dstLevel == 0 &&
                                       width == data->texture.width && height == data->texture.height;
+                const size_t pixelCount = (size_t)width * (size_t)height;
                 const bool packed4 =
-                    palFormat == PORT_PAL_4 && (header.depth == 4u || (header.depth == 0u && size < width * height));
+                    palFormat == PORT_PAL_4 && (size < pixelCount || (header.depth == 4u && size != pixelCount));
                 size_t rowPitch = 0u;
                 if (packed4) {
                     const size_t minPacked = PortPaletteLevelMinBytes(width, height, PORT_PAL_4);
@@ -1882,7 +1883,7 @@ RwBool NativeTextureRead(void *streamIn, void *textureOut, RwInt32)
                         rowPitch = size / height;
                 } else {
                     rowPitch = width;
-                    if (height > 0 && size > (size_t)width * height && size % height == 0)
+                    if (height > 0 && size > pixelCount && size % height == 0)
                         rowPitch = size / height;
                 }
                 PortParticleCrop crop;

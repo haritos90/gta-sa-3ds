@@ -20,6 +20,7 @@ static const uint32_t PS2A_CTX_COLS = 8u;
 
 bool AEPS2AudioLoad(const char *path);
 bool AEPS2AudioLoadFromMemory(const uint8_t *data, size_t size);
+// Callers must stop and join audio threads before calling AEPS2AudioShutdown().
 void AEPS2AudioShutdown();
 
 bool AEPS2AudioActive();
@@ -29,6 +30,8 @@ bool AEPS2AudioUsesAdpcmStreams();
 const int32_t *AEPS2ScriptBanksLookup();
 int32_t AEPS2ScriptNullBank();
 int32_t AEPS2ScannerBankBase();
+int16_t AEPS2ResolveScannerBank(int16_t pcFallback);
+int16_t AEPS2ResolveScriptNullBank(int16_t pcFallback);
 
 const uint8_t (*AEPS2GenSpeechLookup())[PS2A_GEN_VOICES][2];
 const int16_t (*AEPS2PlySpeechLookup())[PS2A_PLY_VOICES][2];

@@ -297,7 +297,8 @@ inline bool PortDxtDecodeTiled(void *dst, unsigned int dstWidth, unsigned int ds
                                bool alpha, const unsigned char *source, size_t sourceBytes, unsigned int srcWidth,
                                unsigned int srcHeight, unsigned int dxtFormat, unsigned int cropBounds[5])
 {
-    if (!dst || !source || dstWidth < 8u || dstHeight < 8u || (dstWidth & 7u) != 0u || (dstHeight & 7u) != 0u)
+    if (!dst || !source || dstWidth < 8u || dstHeight < 8u || dstWidth > 4096u || dstHeight > 4096u ||
+        (dstWidth & 7u) != 0u || (dstHeight & 7u) != 0u)
         return false;
     const size_t required = PortDxtLevelBytes(srcWidth, srcHeight, dxtFormat);
     if (required == 0u || sourceBytes < required)

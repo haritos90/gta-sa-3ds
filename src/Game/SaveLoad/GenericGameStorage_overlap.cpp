@@ -44,11 +44,17 @@
 #include <string.h>
 #ifdef PLATFORM_3DS
 #include "../Control/commands.h"
+#include "../Core/Clock.h"
 #include "../Core/Game.h"
+#include "../Core/TimeCycle.h"
+#include "../Renderer/weather.h"
 #include "bottom_ui_3ds.h"
 #include "memory_3ds.h"
 #include "mission_retry_3ds.h"
 #include "paths_public_3ds.h"
+#ifdef __3DS__
+#include "startup_3ds.h"
+#endif
 #include <errno.h>
 #include <unistd.h>
 #endif
@@ -91,7 +97,8 @@ struct ActiveLoadStreamRefs {
 static ActiveLoadStreamRefs s_ActiveLoadStream = {};
 static bool s_HasPreLoadMissionPack = false;
 static uint8 s_PreLoadMissionPack = 0;
-static bool s_ConsumePassedPrecheck = false;
+static bool s_ConsumePrecheckResult = false;
+static int s_CachedPrecheckResult = 0;
 
 static const int PORT_SCRIPT_HEADER_OK = 0;
 static const int PORT_SCRIPT_HEADER_MISSING = 1;
@@ -205,7 +212,11 @@ static bool ReadExactSaveBytes(s_native file, UInt32 offset, void *pDst,
                                int32 size) {
   for (int attempt = 1; attempt <= SAVE_READ_ATTEMPTS; attempt++) {
     if (attempt > 1) {
-      clearerr((FILE *)((u_native)file << 1));
+      FILE *stream = (FILE *)((u_native)file << 1);
+      clearerr(stream);
+#ifdef __3DS__
+      PortReadBufferedClearEof(stream);
+#endif
       usleep(SAVE_READ_RETRY_US);
     }
     if (CFileMgr::Seek(file, (int32)offset, SEEK_SET) != 0)
@@ -226,15 +237,15 @@ struct ExpectedScriptHeader {
   UInt32 largestMissionLocals;
 };
 
-static bool BuildScriptFilePath(uint8 missionPack, char *outPath,
-                                size_t outSize) {
+static int BuildScriptFilePath(uint8 missionPack, char *outPath,
+                               size_t outSize) {
   if (!outPath || outSize == 0)
-    return false;
+    return PORT_SCRIPT_HEADER_IO_ERROR;
   const char *baseDir =
       (missionPack == 0) ? CFileMgr::GetRootDirectory()
                          : PortGameUserDirectory();
   if (!baseDir || !baseDir[0])
-    return false;
+    return PORT_SCRIPT_HEADER_MISSING;
 
   const size_t baseLen = strlen(baseDir);
   const bool hasSep =
@@ -251,7 +262,14 @@ static bool BuildScriptFilePath(uint8 missionPack, char *outPath,
                               : "%s/MPACK/MPACK%u/SCR.SCM",
                        baseDir, (unsigned)missionPack);
   }
-  return written > 0 && (size_t)written < outSize;
+  return (written > 0 && (size_t)written < outSize)
+             ? PORT_SCRIPT_HEADER_OK
+             : PORT_SCRIPT_HEADER_IO_ERROR;
+}
+
+extern "C" int PortBuildScriptFilePath(uint8 missionPack, char *outPath,
+                                       size_t outSize) {
+  return BuildScriptFilePath(missionPack, outPath, outSize);
 }
 
 // Walk a script file's header segments on disk without mutating CTheScripts globals.
@@ -261,8 +279,10 @@ static int ReadMainScriptHeaderFromDisk(uint8 missionPack,
     return PORT_SCRIPT_HEADER_MALFORMED;
 
   char scmPath[FILEMGR_DIR_NAME_SIZE + 48];
-  if (!BuildScriptFilePath(missionPack, scmPath, sizeof(scmPath)))
-    return PORT_SCRIPT_HEADER_MISSING;
+  const int pathStatus =
+      BuildScriptFilePath(missionPack, scmPath, sizeof(scmPath));
+  if (pathStatus != PORT_SCRIPT_HEADER_OK)
+    return pathStatus;
 
   s_native file = 0;
   int lastErrno = 0;
@@ -481,7 +501,11 @@ static ActiveLoadPeekStatus PeekActiveLoadStreamBytes(UInt32 relativeOffset,
 
   const bool readOk = ReadExactSaveBytes(
       file, s_FileBaseOffset + targetLogicalOffset, pDst, (int32)size);
-  clearerr((FILE *)((u_native)file << 1));
+  FILE *stream = (FILE *)((u_native)file << 1);
+  clearerr(stream);
+#ifdef __3DS__
+  PortReadBufferedClearEof(stream);
+#endif
   const bool seekOk =
       CFileMgr::Seek(file, (int32)(s_FileBaseOffset + filePos), SEEK_SET) == 0;
   if (!readOk || !seekOk)
@@ -490,9 +514,9 @@ static ActiveLoadPeekStatus PeekActiveLoadStreamBytes(UInt32 relativeOffset,
 }
 
 extern "C" int PortPrecheckActiveBlockScriptsHeader(uint8 targetMissionPack) {
-  if (s_ConsumePassedPrecheck) {
-    s_ConsumePassedPrecheck = false;
-    return PORT_BLOCK_SCRIPTS_PRECHECK_OK;
+  if (s_ConsumePrecheckResult) {
+    s_ConsumePrecheckResult = false;
+    return s_CachedPrecheckResult;
   }
 
   const uint8 loadedMissionPack =
@@ -553,7 +577,8 @@ static bool CheckSavedScriptMatchesLoaded(const char *fileName) {
   for (int attempt = 1; attempt <= SAVE_READ_ATTEMPTS; attempt++) {
     errno = 0;
     file = CFileMgr::OpenFile(fileName, "rb");
-    if (file != 0 || errno == ENOENT || attempt == SAVE_READ_ATTEMPTS)
+    if (file != 0 || errno == ENOENT || errno == ENOTDIR ||
+        attempt == SAVE_READ_ATTEMPTS)
       break;
     usleep(SAVE_READ_RETRY_US);
   }
@@ -622,7 +647,8 @@ static bool CheckSavedScriptMatchesLoaded(const char *fileName) {
   const uint8 targetMissionPack = simpleVars.m_MissionPackGame;
   const int headerStatus = ResolveExpectedScriptHeader(
       targetMissionPack, CGame::bMissionPackGame, &expected);
-  if (headerStatus == PORT_SCRIPT_HEADER_IO_ERROR) {
+  if (headerStatus == PORT_SCRIPT_HEADER_IO_ERROR ||
+      headerStatus == PORT_SCRIPT_HEADER_MALFORMED) {
     CFileMgr::CloseFile(file);
     PcSaveHelper.SetErrorCode(LOAD_NOT_SUCCESS_READ_ERR);
     return false;
@@ -630,9 +656,7 @@ static bool CheckSavedScriptMatchesLoaded(const char *fileName) {
   if (headerStatus != PORT_SCRIPT_HEADER_OK) {
     CFileMgr::CloseFile(file);
     if (targetMissionPack != 0) {
-      PcSaveHelper.SetErrorCode(headerStatus == PORT_SCRIPT_HEADER_MALFORMED
-                                    ? LOAD_NOT_SUCCESS_READ_ERR
-                                    : LOAD_NOT_SUCCESS_WRONG_DATA_SET);
+      PcSaveHelper.SetErrorCode(LOAD_NOT_SUCCESS_WRONG_DATA_SET);
       return false;
     }
     return true;
@@ -925,7 +949,8 @@ bool CGenericGameStorage::OpenMissionRetryForReading(
   for (int attempt = 1; attempt <= SAVE_READ_ATTEMPTS; attempt++) {
     errno = 0;
     ms_FileHandle = CFileMgr::OpenFile(retryPath, "rb");
-    if (ms_FileHandle != 0 || errno == ENOENT || attempt == SAVE_READ_ATTEMPTS)
+    if (ms_FileHandle != 0 || errno == ENOENT || errno == ENOTDIR ||
+        attempt == SAVE_READ_ATTEMPTS)
       break;
     usleep(SAVE_READ_RETRY_US);
   }
@@ -1274,7 +1299,7 @@ bool CGenericGameStorage::GenericLoad(bool &bWrongVersion) {
                                  : savedMissionPackGame;
       s_PreLoadMissionPack = savedMissionPackGame;
       s_HasPreLoadMissionPack = true;
-      s_ConsumePassedPrecheck = false;
+      s_ConsumePrecheckResult = false;
 
       const int precheck =
           PortPrecheckActiveBlockScriptsHeader(targetMissionPack);
@@ -1297,12 +1322,16 @@ bool CGenericGameStorage::GenericLoad(bool &bWrongVersion) {
         break;
       }
 
-      if (precheck == PORT_BLOCK_SCRIPTS_PRECHECK_OK)
-        s_ConsumePassedPrecheck = true;
+      if (precheck == PORT_BLOCK_SCRIPTS_PRECHECK_OK ||
+          precheck == PORT_BLOCK_SCRIPTS_PRECHECK_MISSING_PACK ||
+          precheck == PORT_BLOCK_SCRIPTS_PRECHECK_SKIPPED) {
+        s_CachedPrecheckResult = precheck;
+        s_ConsumePrecheckResult = true;
+      }
 
       CGame::bMissionPackGame = targetMissionPack;
       CTheScripts::Load();
-      s_ConsumePassedPrecheck = false;
+      s_ConsumePrecheckResult = false;
       s_HasPreLoadMissionPack = false;
 
       if (!ms_bFailed && isMissionRetry &&
@@ -1310,14 +1339,31 @@ bool CGenericGameStorage::GenericLoad(bool &bWrongVersion) {
         ms_bFailed = true;
 
       if (ms_bFailed) {
-        const int err = PcSaveHelper.GetErrorCode();
-        if (err == LOAD_NOT_SUCCESS_WRONG_DATA_SET ||
-            err == LOAD_NOT_SUCCESS_READ_ERR)
+        if (CGame::bMissionPackGame == targetMissionPack)
           CGame::bMissionPackGame = savedMissionPackGame;
         break;
       }
 
       if (haveDeferredSimpleVars) {
+        // Validate simple-variable bounds before clearing live cheats.
+        if (simpleVarsToLoad.m_GameClockHours >= CLOCK_HOURS_PER_DAY ||
+            simpleVarsToLoad.m_GameClockMinutes >= CLOCK_MINUTES_PER_HOUR ||
+            simpleVarsToLoad.m_StoredGameClockHours >= CLOCK_HOURS_PER_DAY ||
+            simpleVarsToLoad.m_StoredGameClockMinutes >=
+                CLOCK_MINUTES_PER_HOUR ||
+            simpleVarsToLoad.m_OldWeatherType >= WEATHER_LAST ||
+            simpleVarsToLoad.m_NewWeatherType >= WEATHER_LAST ||
+            ((Int16)simpleVarsToLoad.m_ForcedWeatherType >= WEATHER_LAST ||
+             (Int16)simpleVarsToLoad.m_ForcedWeatherType < -1) ||
+            (UInt32)simpleVarsToLoad.m_ExtraColour >= NUM_TIMECYCLE_HOURS ||
+            (UInt32)simpleVarsToLoad.m_ExtraColourWeatherType >= WEATHER_LAST ||
+            simpleVarsToLoad.m_PedZoom < ZOOM_ONE ||
+            simpleVarsToLoad.m_PedZoom > ZOOM_THREE) {
+          ms_bFailed = true;
+          if (CGame::bMissionPackGame == targetMissionPack)
+            CGame::bMissionPackGame = savedMissionPackGame;
+          break;
+        }
         CCheat::ResetCheats();
         simpleVarsToLoad.Extract(versionNum);
         haveDeferredSimpleVars = false;
@@ -1749,7 +1795,11 @@ bool CGenericGameStorage::LoadWorkBuffer() {
     bool readOk = false;
     for (int attempt = 1; attempt <= SAVE_READ_ATTEMPTS; attempt++) {
       if (attempt > 1) {
-        clearerr((FILE *)((u_native)ms_FileHandle << 1));
+        FILE *stream = (FILE *)((u_native)ms_FileHandle << 1);
+        clearerr(stream);
+#ifdef __3DS__
+        PortReadBufferedClearEof(stream);
+#endif
         usleep(SAVE_READ_RETRY_US);
         if (CFileMgr::Seek(ms_FileHandle, (int32)(s_FileBaseOffset + ms_FilePos),
                            SEEK_SET))
@@ -1803,7 +1853,8 @@ bool CGenericGameStorage::OpenFileForReading(char *FileName,
   for (int attempt = 1; attempt <= SAVE_READ_ATTEMPTS; attempt++) {
     errno = 0;
     ms_FileHandle = CFileMgr::OpenFile(ms_LoadFileName, "rb");
-    if (ms_FileHandle != 0 || errno == ENOENT || attempt == SAVE_READ_ATTEMPTS)
+    if (ms_FileHandle != 0 || errno == ENOENT || errno == ENOTDIR ||
+        attempt == SAVE_READ_ATTEMPTS)
       break;
     usleep(SAVE_READ_RETRY_US);
   }

@@ -29,9 +29,9 @@
 #include "AEPS2Adpcm.h"
 
 static inline Int16 ResolveScannerBank(Int16 pcBank) {
-  if (AEPS2AudioActive())
-    return (Int16)(AEPS2ScannerBankBase() +
-                   (pcBank - SND_BANK_SCRIPT_SCANNER_AREAS));
+  const Int16 base = AEPS2ResolveScannerBank(-1);
+  if (base >= 0)
+    return (Int16)(base + (pcBank - SND_BANK_SCRIPT_SCANNER_AREAS));
   return pcBank;
 }
 #else

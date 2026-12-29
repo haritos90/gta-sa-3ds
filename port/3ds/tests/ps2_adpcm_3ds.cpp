@@ -288,6 +288,13 @@ void TestAdpcmMonoAndConversions()
     const size_t maxSafeBlocks = SIZE_MAX / 56u;
     CHECK(AEPS2AdpcmToPcmBytes(maxSafeBlocks * 16u) == maxSafeBlocks * 56u);
     CHECK(AEPS2AdpcmToPcmBytes((maxSafeBlocks + 1u) * 16u) == 0u);
+    // 32-bit PCM byte overflow threshold (0x49249240 fits, 0x49249250 exceeds UINT32_MAX).
+    CHECK(AEPS2AdpcmToPcmBytes(0x49249240u) == 0xFFFFFFE0u);
+#if SIZE_MAX > 0xFFFFFFFFu
+    CHECK(AEPS2AdpcmToPcmBytes(0x49249250u) > 0xFFFFFFFFu);
+#else
+    CHECK(AEPS2AdpcmToPcmBytes(0x49249250u) == 0u);
+#endif
 }
 
 void TestAdpcmTerminatorsAndLoops()
@@ -515,6 +522,8 @@ void TestPs2AudioTableLoader()
     CHECK(AEPS2GfdSpeechLookup() == nullptr);
     CHECK(AEPS2SpeechContextLookup() == nullptr);
     CHECK(AEPS2TranslateScriptSpeechContext(200) == 200);
+    CHECK(AEPS2ResolveScannerBank(42) == 42);
+    CHECK(AEPS2ResolveScriptNullBank(77) == 77);
 
     const std::vector<int16_t> gaps = {117, 239, 284, 287, 290};
     const Bytes valid = BuildValidPs2AudioDat(PS2A_FLAG_SFX_ADPCM | PS2A_FLAG_STREAMS_ADPCM, 107u, 116u, 354u, gaps);
@@ -537,6 +546,8 @@ void TestPs2AudioTableLoader()
     CHECK(AEPS2AudioUsesAdpcmStreams());
     CHECK(AEPS2ScriptNullBank() == 159);
     CHECK(AEPS2ScannerBankBase() == 357);
+    CHECK(AEPS2ResolveScannerBank(42) == 357);
+    CHECK(AEPS2ResolveScriptNullBank(77) == 159);
 
     const int32_t *sb = AEPS2ScriptBanksLookup();
     CHECK(sb != nullptr);
@@ -628,7 +639,10 @@ void TestPs2AudioTableLoader()
     CHECK(AEPS2TranslateScriptSpeechContext(285) == 289);
     CHECK(AEPS2TranslateScriptSpeechContext(286) == 291);
     CHECK(AEPS2TranslateScriptSpeechContext(353) == 358);
+    CHECK(AEPS2TranslateScriptSpeechContext(359) == 364);
     CHECK(AEPS2TranslateScriptSpeechContext(360) == 360);
+    CHECK(AEPS2TranslateScriptSpeechContext(INT32_MIN) == INT32_MIN);
+    CHECK(AEPS2TranslateScriptSpeechContext(INT32_MAX) == INT32_MAX);
     CHECK(AEPS2TranslateScriptSpeechContext(65536 + 117) == 65536 + 117);
     CHECK(AEPS2TranslateScriptSpeechContext(-32769) == -32769);
 
@@ -683,6 +697,10 @@ void TestPs2AudioTableLoader()
     {
         Bytes badGfd = BuildValidPs2AudioDat(0x3u, 107u, 121u, 354u, gaps);
         CHECK(!AEPS2AudioLoadFromMemory(badGfd.data(), badGfd.size()));
+    }
+    {
+        Bytes fullCtxSum = BuildValidPs2AudioDat(0x3u, 107u, 116u, 355u, gaps);
+        CHECK(AEPS2AudioLoadFromMemory(fullCtxSum.data(), fullCtxSum.size()));
     }
     {
         Bytes badCtxSum = BuildValidPs2AudioDat(0x3u, 107u, 116u, 356u, gaps);
@@ -895,6 +913,10 @@ void TestPs2AudioTableLoader()
         CHECK(!AEPS2AudioLoadFromMemory(bad.data(), bad.size()));
     }
     AEPS2AudioShutdown();
+    AEPS2AudioShutdown();
+    CHECK(!AEPS2AudioActive());
+    CHECK(AEPS2ResolveScannerBank(-1) == -1);
+    CHECK(AEPS2ResolveScriptNullBank(99) == 99);
 }
 
 Bytes BuildP2adStream(uint16_t sampleRate, uint16_t channels, uint32_t totalFrames, uint32_t chunkAdpcmBytes,

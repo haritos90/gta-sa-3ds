@@ -31,6 +31,7 @@ const int SEEK_FAIL_TRACK = 33;
 const int OOM_TRACK = 34;
 const int SUSPEND_RESUME_TRACK = 35;
 const int SUSPEND_STOP_TRACK = 36;
+const int ENCRYPTED_P2AD_TRACK = 37;
 
 enum DecoderKind {
     DECODER_NONE = 0,
@@ -64,6 +65,8 @@ DecoderKind lastDecoderKind = DECODER_NONE;
 long lastDecoderInitPos = -1;
 int mockStreamsAlive = 0;
 int mockStreamReleases = 0;
+int mockFillBufferCalls = 0;
+int mockSeekCalls = 0;
 bool failNothrowAlloc = false;
 u64 mockTimeMs = 0;
 bool advanceClockOnWaitTimeout = false;
@@ -156,31 +159,57 @@ void GameTurn()
         // Game stream magic sniffing: P2AD selects CAEPS2AdpcmDecoder and restores cursor to 0.
         lastDecoderKind = DECODER_NONE;
         lastDecoderInitPos = -1;
+        mockFillBufferCalls = 0;
+        mockSeekCalls = 0;
         streamThread->PlayTrack(P2AD_TRACK, -1, 0, 0, false, false);
         break;
     case 5:
         CHECK(lastDecoderKind == DECODER_P2AD);
         CHECK(lastDecoderInitPos == 0);
+        CHECK(mockFillBufferCalls == 1);
+        CHECK(mockSeekCalls == 1);
         CHECK(publishedTrack == P2AD_TRACK);
         CHECK(mockStreamsAlive == 0);
-        // Non-P2AD magic falls back to CAEVorbisDecoder with cursor restored to 0.
+        // Encrypted stream skips P2AD magic sniffing and selects CAEVorbisDecoder.
         lastDecoderKind = DECODER_NONE;
         lastDecoderInitPos = -1;
+        mockFillBufferCalls = 0;
+        mockSeekCalls = 0;
         streamThread->PlayTrack(VORBIS_TRACK, -1, 0, 0, false, false);
         break;
     case 6:
         CHECK(lastDecoderKind == DECODER_VORBIS);
         CHECK(lastDecoderInitPos == 0);
+        CHECK(mockFillBufferCalls == 0);
+        CHECK(mockSeekCalls == 0);
         CHECK(publishedTrack == VORBIS_TRACK);
         CHECK(mockStreamsAlive == 0);
-        // Short (< 4 byte) stream falls back to CAEVorbisDecoder with cursor restored to 0.
+        // Encrypted stream with P2AD-like bytes still skips sniffing and selects CAEVorbisDecoder.
         lastDecoderKind = DECODER_NONE;
         lastDecoderInitPos = -1;
-        streamThread->PlayTrack(SHORT_TRACK, -1, 0, 0, false, false);
+        mockFillBufferCalls = 0;
+        mockSeekCalls = 0;
+        streamThread->PlayTrack(ENCRYPTED_P2AD_TRACK, -1, 0, 0, false, false);
         break;
     case 7:
         CHECK(lastDecoderKind == DECODER_VORBIS);
         CHECK(lastDecoderInitPos == 0);
+        CHECK(mockFillBufferCalls == 0);
+        CHECK(mockSeekCalls == 0);
+        CHECK(publishedTrack == ENCRYPTED_P2AD_TRACK);
+        CHECK(mockStreamsAlive == 0);
+        // Short (< 4 byte) unencrypted stream falls back to CAEVorbisDecoder with cursor restored to 0.
+        lastDecoderKind = DECODER_NONE;
+        lastDecoderInitPos = -1;
+        mockFillBufferCalls = 0;
+        mockSeekCalls = 0;
+        streamThread->PlayTrack(SHORT_TRACK, -1, 0, 0, false, false);
+        break;
+    case 8:
+        CHECK(lastDecoderKind == DECODER_VORBIS);
+        CHECK(lastDecoderInitPos == 0);
+        CHECK(mockFillBufferCalls == 1);
+        CHECK(mockSeekCalls == 1);
         CHECK(publishedTrack == SHORT_TRACK);
         CHECK(mockStreamsAlive == 0);
         // Seek(0, FILE_BEGIN) failure in CreateGameStreamDecoder releases the stream cleanly.
@@ -188,7 +217,7 @@ void GameTurn()
         mockStreamReleases = 0;
         streamThread->PlayTrack(SEEK_FAIL_TRACK, -1, 0, 0, false, false);
         break;
-    case 8:
+    case 9:
         CHECK(lastDecoderKind == DECODER_NONE);
         CHECK(mockStreamReleases == 1);
         CHECK(mockStreamsAlive == 0);
@@ -198,7 +227,7 @@ void GameTurn()
         mockStreamReleases = 0;
         streamThread->PlayTrack(OOM_TRACK, -1, 0, 0, false, false);
         break;
-    case 9:
+    case 10:
         CHECK(!failNothrowAlloc);
         CHECK(lastDecoderKind == DECODER_NONE);
         CHECK(mockStreamReleases == 1);
@@ -209,7 +238,7 @@ void GameTurn()
         publishedAtPauseWait = -999;
         streamThread->PlayTrack(SUSPEND_RESUME_TRACK, -1, 0, 0, true, false);
         break;
-    case 10:
+    case 11:
         CHECK(pauseWaitsEntered == 1);
         CHECK(publishedAtPauseWait == SHORT_TRACK);
         CHECK(publishedTrack == SUSPEND_RESUME_TRACK);
@@ -245,6 +274,7 @@ CAEDataStream::CAEDataStream(int ID, char *file, int start, int size, bool encry
 CAEDataStream::~CAEDataStream() { mockStreamsAlive--; }
 size_t CAEDataStream::FillBuffer(void *dest, size_t destSize)
 {
+    mockFillBufferCalls++;
     const MockStreamPayload *payload = reinterpret_cast<const MockStreamPayload *>(m_pFileName);
     if (!payload)
         return 0;
@@ -260,6 +290,7 @@ size_t CAEDataStream::FillBuffer(void *dest, size_t destSize)
 long CAEDataStream::GetCurrentPosition() { return (long)(m_cur - m_start); }
 int CAEDataStream::Seek(long pos, int whence)
 {
+    mockSeekCalls++;
     const MockStreamPayload *payload = reinterpret_cast<const MockStreamPayload *>(m_pFileName);
     if (!payload || payload->failSeek || whence != FILE_BEGIN || pos < 0)
         return -1;
@@ -306,6 +337,9 @@ CAEDataStream *CAETrackLoader::GetDataStream(unsigned int trackId)
                                  4, true);
     if (trackId == SHORT_TRACK)
         return new CAEDataStream((int)trackId, const_cast<char *>(reinterpret_cast<const char *>(&kShortPayload)), 0, 2,
+                                 false);
+    if (trackId == ENCRYPTED_P2AD_TRACK)
+        return new CAEDataStream((int)trackId, const_cast<char *>(reinterpret_cast<const char *>(&kP2adPayload)), 0, 4,
                                  true);
     if (trackId == SEEK_FAIL_TRACK)
         return new CAEDataStream((int)trackId, const_cast<char *>(reinterpret_cast<const char *>(&kSeekFailPayload)), 0,
@@ -462,7 +496,7 @@ int main()
     CHECK(thread.Initialise(&channel));
     thread.Start();
     threadMain(&thread);
-    CHECK(turns == 11);
+    CHECK(turns == 12);
     CHECK(pauseWaitsEntered == 1);
     CHECK(publishedAtPauseWait == SUSPEND_RESUME_TRACK);
     CHECK(publishedTrack == SUSPEND_RESUME_TRACK);

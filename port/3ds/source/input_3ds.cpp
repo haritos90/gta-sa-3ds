@@ -263,6 +263,11 @@ void Port3dsMapInput(const Port3dsInputState &input, Port3dsMappedState *output,
     }
 }
 
+void Port3dsResetSwapState(void)
+{
+    ResetSwapState();
+}
+
 void Port3dsFilterSwappedSelectDpad(Port3dsInputState *input, unsigned *swappedDpadHeld, bool enabled, bool inMenu,
                                     bool dpadTaken, bool yieldGameplay)
 {
@@ -303,7 +308,8 @@ void Port3dsSwapCStickDpad(Port3dsInputState *input, bool enabled, bool inMenu, 
     if ((input->buttons & PORT3DS_BUTTON_SELECT) != 0) {
         const unsigned chordDpad = input->buttons & DPAD_MASK;
         g_chordDpadActive = (g_chordDpadActive & input->buttons) | chordDpad;
-        StepCStickToDpad(physCStickX, physCStickY);
+        if (g_cstickDpadActive != 0)
+            StepCStickToDpad(physCStickX, physCStickY);
         if (chordDpad == 0 && g_selectPanDpad != 0) {
             DpadToStick(g_selectPanDpad, &input->cStickX, &input->cStickY);
         } else {

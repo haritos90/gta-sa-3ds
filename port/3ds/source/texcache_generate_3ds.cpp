@@ -1295,6 +1295,8 @@ PortTexCachePlanResult PortTexCachePlan()
 
 bool PortTexCacheRun()
 {
+    if (__atomic_load_n(&generationActive, __ATOMIC_ACQUIRE))
+        return false;
     if (pendingNotice != NOTICE_NONE) {
         PendingNotice notice = pendingNotice;
         int noticeStatus = pendingNoticeStatus;

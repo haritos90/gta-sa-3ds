@@ -437,6 +437,7 @@ void PortResetInputChordState()
     memset(inputRemapState.active, 0, sizeof(inputRemapState.active));
     memset(&inputRemapState.sideShot, 0, sizeof(inputRemapState.sideShot));
     swappedDpadHeld = 0;
+    Port3dsResetSwapState();
     resetInputChordPending = true;
 }
 
@@ -1391,25 +1392,8 @@ int main(int argc, char **argv)
     const bool detectedPs2 = (PortTexCacheDetectedDataSet() == PORT_TEXCACHE_DATASET_PS2);
     PortVfxSetPs2DataSet(PortDataIsPs2() || detectedPs2);
     // Re-apply full-grant PS2 pool budgets when PS2 data lives in the default folder.
-    if (detectedPs2 && !PortDataIsPs2() && PortHeapGrantMode() == PORT_HEAP_FULL) {
-        PortHeapSplit split = PortHeapSplitForGrant(PortHeapGrantGrantedKib() * 1024u);
-        split.mode = PortHeapGrantMode();
-        split.heap = PortHeapGrantHeapKib() * 1024u;
-        split.linear = PortHeapGrantLinearKib() * 1024u;
-        PortHeapSplitApplyPs2FullGrant(&split);
-        char capsText[32];
-        unsigned texCap = 0u, streamCap = 0u;
-        if (PortReadMemoryCapsFile(capsText, sizeof(capsText)) >= 0 &&
-            sscanf(capsText, "%u %u", &texCap, &streamCap) == 2 &&
-            texCap >= 1u && texCap <= 64u && streamCap >= 1u && streamCap <= 64u) {
-            PortHeapSplitSetCapsForDataSet(&split, texCap * 1024u * 1024u, streamCap * 1024u * 1024u, true);
-        }
-        PortMemorySetBudgets(split.texture, split.streaming);
-        char detail[96];
-        snprintf(detail, sizeof(detail), "ps2 detected texturePool=%lu KiB streaming=%lu KiB",
-                 (unsigned long)(split.texture / 1024u), (unsigned long)(split.streaming / 1024u));
-        PortDiagEvent("memory budget", detail);
-    }
+    if (detectedPs2 && !PortDataIsPs2() && PortHeapGrantMode() == PORT_HEAP_FULL)
+        PortHeapGrantRebalancePs2Full();
     if (texCachePlan == PORT_TEXCACHE_NEEDS_UI)
         PortTexCacheSetSuspended(true);
     // Record the installed version, package mode, and executable path for updates.
