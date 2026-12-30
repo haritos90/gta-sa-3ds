@@ -202,6 +202,7 @@ void CheckReachabilityFromOptions()
         MENUOPT_3DS_STICK_PRESET,
         MENUOPT_3DS_SWAP_CSTICK_DPAD,
         MENUOPT_3DS_CIRCLE_PAD_PRO,
+        MENUOPT_3DS_TOUCH_DEBOUNCE,
         MENUOPT_SLIDER_CPAD_SENS,
         MENUOPT_SLIDER_CSTICK_SENS,
         MENUOPT_SLIDER_CSTICK_DEADZONE,
@@ -249,10 +250,11 @@ void CheckFourPageStructureAndLinks()
     CheckParentLink(SCR_3DS_STICK_MAP, SCR_CONTROLLER_CONFIG_PC, 1);
     CheckParentLink(SCR_CONTROLLER_JOYPADSETTINGS, SCR_CONTROLLER_CONFIG_PC, 2);
     CheckParentLink(SCR_3DS_GYRO, SCR_CONTROLLER_JOYPADSETTINGS, 9);
-    CheckParentLink(SCR_DEFAULT_CONTROLS, SCR_CONTROLLER_CONFIG_PC, 5);
+    CheckParentLink(SCR_DEFAULT_CONTROLS, SCR_CONTROLLER_CONFIG_PC, 6);
     const sMenuScreen *controls = FindOverride(SCR_CONTROLLER_CONFIG_PC);
-    CHECK(controls != NULL && CountActiveEntries(controls) == 7);
+    CHECK(controls != NULL && CountActiveEntries(controls) == 8);
     CHECK(HasOptionOnScreen(controls, MENUOPT_3DS_CIRCLE_PAD_PRO));
+    CHECK(HasOptionOnScreen(controls, MENUOPT_3DS_TOUCH_DEBOUNCE));
 
     // Spot-check grouping placement across the 4 pages.
     CHECK(HasOptionOnScreen(gfx, MENUOPT_3DS_GFX_PRESET));

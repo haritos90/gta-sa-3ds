@@ -663,7 +663,7 @@ bool PortBottomGetAircraftCardRects(PortBottomUiView view, bool diagCompiled, Po
         *outAlt = MakeRect(90, 12, 112, 108);
         *outHorizon = MakeRect(8, 72, 66, 112);
     } else if (view == PORT_BOTTOM_VIEW_OLD_3DS) {
-        *outAlt = MakeRect(109, 86, 131, 228);
+        *outAlt = MakeRect(169, 86, 191, 228);
         *outHorizon = MakeRect(10, 175, 72, 231);
     } else if (view == PORT_BOTTOM_VIEW_OLD_3DS_DPAD) {
         *outAlt = MakeRect(189, 86, 211, 228);
@@ -1953,6 +1953,11 @@ void PortBottomDescribeMenuOption(PortBottomMenuItemId itemId, bool inMainMenu, 
         outDesc->screenTitle = PortLocGet("menu.title.controller_setup");
         outDesc->optionTitle = PortLocGet("menu.opt.circle_pad_pro");
         outDesc->body = PortLocGet("desc.ctrl.circle_pad_pro");
+        break;
+    case PORT_MENU_ITEM_CTRL_TOUCH_DEBOUNCE:
+        outDesc->screenTitle = PortLocGet("menu.title.controller_setup");
+        outDesc->optionTitle = PortLocGet("menu.opt.touch_debounce");
+        outDesc->body = PortLocGet("desc.ctrl.touch_debounce");
         break;
     case PORT_MENU_ITEM_CTRL_DEFAULTS:
         outDesc->screenTitle = PortLocGet("menu.title.controller_setup");

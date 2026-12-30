@@ -598,7 +598,7 @@ void TestBannerStatePersistenceAndPromptGating(const std::string &workDir)
     CHECK(!PortBannerShouldPromptFirstLaunch(false, false, userDir.c_str(), 0));
     CHECK(!PortBannerShouldPromptFirstLaunch(true, true, userDir.c_str(), 0));
     CHECK(!PortBannerShouldPromptFirstLaunch(true, false, userDir.c_str(), 1));
-    CHECK(PortBannerShouldPromptFirstLaunch(true, false, userDir.c_str(), 0));
+    CHECK(!PortBannerShouldPromptFirstLaunch(true, false, userDir.c_str(), 0));
 
     PortBannerState saved;
     std::memset(&saved, 0, sizeof(saved));
@@ -674,7 +674,7 @@ void TestEvaluateLaunchMatrix(const std::string &workDir)
           PORT_BANNER_LAUNCH_NONE);
     CHECK(access(freshState.c_str(), F_OK) != 0);
     CHECK(PortBannerEvaluateLaunch(true, false, readyGame.c_str(), freshUser.c_str(), 0, "0.3.2") ==
-          PORT_BANNER_LAUNCH_PROMPT);
+          PORT_BANNER_LAUNCH_RESUME);
 
     // Saved custom preference without state file resumes once assets exist.
     CHECK(PortBannerEvaluateLaunch(true, false, emptyGame.c_str(), freshUser.c_str(), 1, "0.3.2") ==
@@ -682,7 +682,7 @@ void TestEvaluateLaunchMatrix(const std::string &workDir)
     CHECK(PortBannerEvaluateLaunch(true, false, readyGame.c_str(), freshUser.c_str(), 1, "0.3.2") ==
           PORT_BANNER_LAUNCH_RESUME);
 
-    // Explicit decline suppresses prompt and resume even with stale savedPreset/wantedPreset.
+    // Older declined state still auto-applies when assets exist and current version is unapplied.
     const std::string declinedUser = workDir + "/user_declined";
     mkdir(declinedUser.c_str(), 0755);
     PortBannerState declined;
@@ -693,12 +693,14 @@ void TestEvaluateLaunchMatrix(const std::string &workDir)
     declined.appliedPreset = PORT_BANNER_PRESET_DEFAULT;
     CHECK(PortBannerSaveState(declinedUser.c_str(), declined));
     CHECK(!PortBannerShouldPromptFirstLaunch(true, false, declinedUser.c_str(), 0));
+    CHECK(PortBannerEvaluateLaunch(true, false, emptyGame.c_str(), declinedUser.c_str(), 0, "0.3.2") ==
+          PORT_BANNER_LAUNCH_NONE);
     CHECK(PortBannerEvaluateLaunch(true, false, readyGame.c_str(), declinedUser.c_str(), 0, "0.3.2") ==
-          PORT_BANNER_LAUNCH_NONE);
+          PORT_BANNER_LAUNCH_RESUME);
     CHECK(PortBannerEvaluateLaunch(true, false, readyGame.c_str(), declinedUser.c_str(), 1, "0.3.2") ==
-          PORT_BANNER_LAUNCH_NONE);
+          PORT_BANNER_LAUNCH_RESUME);
     CHECK(PortBannerEvaluateLaunch(true, false, readyGame.c_str(), declinedUser.c_str(), 0, "0.4.0") ==
-          PORT_BANNER_LAUNCH_NONE);
+          PORT_BANNER_LAUNCH_RESUME);
 
     // Interrupted build (no failedAssetSig) defers while assets are missing, then auto-resumes.
     const std::string pendingUser = workDir + "/user_pending";
@@ -781,7 +783,7 @@ void TestEvaluateLaunchMatrix(const std::string &workDir)
     CHECK(PortBannerEvaluateLaunch(true, false, readyGame.c_str(), doneUser.c_str(), 1, "0.3.2") ==
           PORT_BANNER_LAUNCH_RESUME);
 
-    // Legacy state file without declined or wanted_preset infers declined and stays skipped.
+    // Legacy state file without declined or wanted_preset parses declined yet still auto-applies.
     const std::string legacyUser = workDir + "/user_legacy";
     mkdir(legacyUser.c_str(), 0755);
     const char *legacyIni =
@@ -795,9 +797,9 @@ void TestEvaluateLaunchMatrix(const std::string &workDir)
     CHECK(legacyLoaded.prompted && legacyLoaded.declined);
     CHECK(legacyLoaded.wantedPreset == PORT_BANNER_PRESET_DEFAULT);
     CHECK(PortBannerEvaluateLaunch(true, false, readyGame.c_str(), legacyUser.c_str(), 0, "0.3.2") ==
-          PORT_BANNER_LAUNCH_NONE);
+          PORT_BANNER_LAUNCH_RESUME);
     CHECK(PortBannerEvaluateLaunch(true, false, readyGame.c_str(), legacyUser.c_str(), 1, "0.3.2") ==
-          PORT_BANNER_LAUNCH_NONE);
+          PORT_BANNER_LAUNCH_RESUME);
 
     // Legacy state file with wanted_preset=1 and no declined key stays un-declined and resumes.
     const std::string legacyWantedUser = workDir + "/user_legacy_wanted";
@@ -815,6 +817,36 @@ void TestEvaluateLaunchMatrix(const std::string &workDir)
     CHECK(legacyWantedLoaded.wantedPreset == PORT_BANNER_PRESET_GROVE_STREET);
     CHECK(PortBannerEvaluateLaunch(true, false, readyGame.c_str(), legacyWantedUser.c_str(), 0, "0.3.2") ==
           PORT_BANNER_LAUNCH_RESUME);
+
+    // Cross-root sync reuses a banner already built by the other edition for the same CIA version.
+    const std::string pcUser = workDir + "/user_pc_sync";
+    const std::string ps2User = workDir + "/user_ps2_sync";
+    mkdir(pcUser.c_str(), 0755);
+    mkdir(ps2User.c_str(), 0755);
+    PortBannerState pcApplied;
+    std::memset(&pcApplied, 0, sizeof(pcApplied));
+    pcApplied.prompted = true;
+    pcApplied.wantedPreset = PORT_BANNER_PRESET_GROVE_STREET;
+    pcApplied.appliedPreset = PORT_BANNER_PRESET_GROVE_STREET;
+    std::snprintf(pcApplied.appliedVersion, sizeof(pcApplied.appliedVersion), "2.1.0-unstable");
+    pcApplied.appliedHash = 0xCAFEBABEu;
+    CHECK(PortBannerSaveState(pcUser.c_str(), pcApplied));
+
+    int syncedPreset = PORT_BANNER_PRESET_DEFAULT;
+    // Different CIA version does not sync and still requests a rebuild.
+    CHECK(!PortBannerSyncFromOtherRoot(ps2User.c_str(), pcUser.c_str(), "2.2.0-unstable", &syncedPreset));
+    CHECK(syncedPreset == PORT_BANNER_PRESET_DEFAULT);
+    // Matching CIA version copies state and suppresses banner rebuild on the second edition.
+    CHECK(PortBannerSyncFromOtherRoot(ps2User.c_str(), pcUser.c_str(), "2.1.0-unstable", &syncedPreset));
+    CHECK(syncedPreset == PORT_BANNER_PRESET_GROVE_STREET);
+    CHECK(PortBannerEvaluateLaunch(true, false, readyGame.c_str(), ps2User.c_str(), 0, "2.1.0-unstable") ==
+          PORT_BANNER_LAUNCH_NONE);
+
+    // Mirror creates a missing peer user directory and persists identical applied state.
+    const std::string freshPeerUser = workDir + "/user_peer_mirror";
+    CHECK(PortBannerMirrorState(freshPeerUser.c_str(), pcApplied));
+    CHECK(PortBannerEvaluateLaunch(true, false, readyGame.c_str(), freshPeerUser.c_str(), 0, "2.1.0-unstable") ==
+          PORT_BANNER_LAUNCH_NONE);
 }
 
 void TestUpdaterDecisionLogic()

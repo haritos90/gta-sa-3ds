@@ -2,6 +2,7 @@
 #define GTASA_3DS_OLD_LAYOUT_H
 
 #include "bottom_pickers_3ds.h"
+#include "touch_sticks_3ds.h"
 
 // Touch controls standing in for ZL, ZR, and the C-Stick or D-Pad on Old 3DS.
 enum PortOldLayoutControl {
@@ -29,7 +30,7 @@ enum PortOldLayoutPage {
 // Pixel bounds dividing the play screen into button strip, HUD band, map, and lower control zone.
 const int PORT_OLD_LAYOUT_STRIP_BOTTOM = 34;
 const int PORT_OLD_LAYOUT_HUD_BOTTOM = 74;
-const int PORT_OLD_LAYOUT_MAP_SIDE = 140;
+const int PORT_OLD_LAYOUT_MAP_SIDE = 200;
 // Wider minimap used when the bottom-right control switches to the compact touch D-Pad.
 const int PORT_OLD_LAYOUT_DPAD_MAP_WIDTH = 220;
 
@@ -39,15 +40,12 @@ const int PORT_OLD_LAYOUT_DPAD_Y = 157;
 const int PORT_OLD_LAYOUT_DPAD_ARM = 28;
 const int PORT_OLD_LAYOUT_DPAD_SIZE = 84;
 
-// Resting stick circle center and radii; active touches recenter at touchdown.
-const int PORT_OLD_LAYOUT_STICK_X = 248;
+// Fixed virtual stick circle matching the Touch Sticks view geometry and knob travel.
+const int PORT_OLD_LAYOUT_STICK_X = PORT_TOUCH_STICK_RIGHT_CENTER_X;
 const int PORT_OLD_LAYOUT_STICK_Y = 157;
-const int PORT_OLD_LAYOUT_STICK_RADIUS = 54;
-const int PORT_OLD_LAYOUT_KNOB_RADIUS = 20;
-// Thumb travel in pixels that yields full stick deflection.
-const int PORT_OLD_LAYOUT_STICK_TRAVEL = 36;
-// Minimum travel distance kept when touchdown happens near a screen edge.
-const int PORT_OLD_LAYOUT_STICK_TRAVEL_LEAST = 12;
+const int PORT_OLD_LAYOUT_STICK_RADIUS = PORT_TOUCH_STICK_BASE_RADIUS;
+const int PORT_OLD_LAYOUT_KNOB_RADIUS = PORT_TOUCH_STICK_KNOB_RADIUS;
+const int PORT_OLD_LAYOUT_STICK_TRAVEL = PORT_TOUCH_STICK_TRAVEL;
 
 // Pause Map touch zoom strip bounds beneath the controls card and waypoint bar.
 const int PORT_OLD_LAYOUT_PAUSE_ZOOM_X0 = 10;
@@ -66,10 +64,12 @@ PortOldLayoutControl PortOldLayoutAt(PortOldLayoutPage page, int x, int y);
 // Return the native D-Pad button bit for a touch D-Pad control, or zero.
 unsigned PortOldLayoutDpadButton(PortOldLayoutControl control);
 
-// Normalized stick deflection from touchdown, right and down positive, clamped to radius one.
-void PortOldLayoutDeflection(int startX, int startY, int x, int y, float *outX, float *outY);
-// Raw C-Stick axis values from touchdown, right and up positive.
-void PortOldLayoutStickAxes(int startX, int startY, int x, int y, int *outX, int *outY);
+// Knob offset in screen pixels from the fixed center, clamped to the travel circle.
+void PortOldLayoutStickKnob(int x, int y, int *outDx, int *outDy);
+// Normalized stick deflection from the fixed center, right and down positive, clamped to radius one.
+void PortOldLayoutDeflection(int x, int y, float *outX, float *outY);
+// Raw C-Stick axis values from the fixed center, right and up positive.
+void PortOldLayoutStickAxes(int x, int y, int *outX, int *outY);
 
 // State tracking a vehicle look latched by a short tap.
 struct PortOldLayoutLatch {

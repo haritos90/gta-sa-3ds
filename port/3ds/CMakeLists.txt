@@ -416,6 +416,7 @@ add_library(gtasa_platform OBJECT
   source/bottom_ui_state_3ds.cpp
   source/old_layout_3ds.cpp
   source/touch_sticks_3ds.cpp
+  source/touch_debounce_3ds.cpp
   source/pool_touch_3ds.cpp
   source/cheat_keyboard_3ds.cpp
   source/mission_retry_3ds.cpp

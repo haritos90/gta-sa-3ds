@@ -501,6 +501,8 @@ const UserSettingsKey UserSettingsKeys[] = {
     {"Controls", "CirclePadPro",
      "1 polls an Old 3DS Circle Pad Pro over IR for C-Stick, ZL, ZR, and R, 0 "
      "off (the default)"},
+    {"Controls", "TouchDebounce",
+     "Touchscreen drop hold delay step: 0 off, 1 0.10 s, 2 0.15 s (the default), 3 0.20 s, 4..11 0.30..1.00 s"},
     {"Controls", "GyroAim",
      "0 off (New 3DS default), 1 on foot and in turret vehicles, 2 on foot only (Old 3DS default)"},
     {"Controls", "GyroSensitivityPercent",
@@ -773,8 +775,6 @@ const UserSettingsKey UserSettingsKeys[] = {
     {"Port", "BannerPreset",
      "HOME Menu banner preset: 0 default (the default), 1 Grove Drive-By, 2 "
      "Grove vs Ballas, 3 LSPD Chase, 4 Iconic Ride"},
-    {"Port", "UpdateChannel",
-     "Update track: 0 stable (the default), 1 unstable"},
 #endif
     {"Port", "RendererNote", nullptr},
     {"Port", "RendererStarting", nullptr},
@@ -1628,6 +1628,8 @@ const NamedKey NamedKeys[] = {
      1, "0"},
     {"CirclePadPro", "Controls", "CirclePadPro", false, NamedKey::BOOL, 0, 1,
      "0"},
+    {"TouchDebounce", "Controls", "TouchDebounce", false, NamedKey::NUMBER, 0,
+     11, "2"},
     {"GyroAim", "Controls", "GyroAim", false, NamedKey::NUMBER, 0, 2, nullptr},
     {"GyroSensitivityPercent", "Controls", "GyroSensitivityPercent", false,
      NamedKey::CLAMPED, 10, 300, "50"},
@@ -1724,8 +1726,6 @@ const NamedKey NamedKeys[] = {
      0, 16, "16"},
     {"FpsCounter", "Port", "FpsCounter", false, NamedKey::BOOL, 0, 1, "0"},
     {"BannerPreset", "Port", "BannerPreset", false, NamedKey::NUMBER, 0, 4,
-     "0"},
-    {"UpdateChannel", "Port", "UpdateChannel", false, NamedKey::NUMBER, 0, 1,
      "0"},
 #endif
     {"RendererNote", "Port", "RendererNote", false, NamedKey::TEXT, 0, 0,

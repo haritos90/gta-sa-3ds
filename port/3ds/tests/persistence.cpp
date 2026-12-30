@@ -168,6 +168,7 @@ int SettingsChild(const char *mode)
         PortSettingsSetInt("GTA:San Andreas", "FootCamera", PORT_FOOT_CAMERA_FREE);
         PortSettingsSetInt("GTA:San Andreas", "SwapCStickDpad", 1);
         PortSettingsSetInt("GTA:San Andreas", "CirclePadPro", 1);
+        PortSettingsSetInt("GTA:San Andreas", "TouchDebounce", 5);
         PortSettingsSetInt("GTA:San Andreas", "GyroAim", PORT_GYRO_ON_FOOT);
         PortSettingsSetInt("GTA:San Andreas", "GyroSensitivityPercent", 150);
         PortSettingsSetInt("GTA:San Andreas", "GyroLockBreak", PORT_GYRO_LOCK_BREAK_LARGE);
@@ -202,8 +203,10 @@ int SettingsChild(const char *mode)
         ok = PortSettingsGetInt("GTA:San Andreas", "SwapCStickDpad", &swapCStickDpad) && ok;
         int circlePadPro = -1;
         ok = PortSettingsGetInt("GTA:San Andreas", "CirclePadPro", &circlePadPro) && ok;
+        int touchDebounce = -1;
+        ok = PortSettingsGetInt("GTA:San Andreas", "TouchDebounce", &touchDebounce) && ok;
         ok = vehicleCamera == PORT_VEHICLE_CAMERA_FREE_TURRET && footCamera == PORT_FOOT_CAMERA_FREE &&
-             swapCStickDpad == 1 && circlePadPro == 1 && ok;
+             swapCStickDpad == 1 && circlePadPro == 1 && touchDebounce == 5 && ok;
         char gyroBias[48] = {0};
         ok = PortSettingsGetString("GTA:San Andreas", "GyroBias", gyroBias, sizeof(gyroBias)) && ok;
         if (!ok || cpadSens != 75 || cstickSens != 280 || cstickDeadzone != 25 ||
@@ -671,7 +674,7 @@ void CheckGalleryAndControlsSettings(const char *program)
     const char *controlKeys[] = {
         "CirclePadSensitivity", "CStickSensitivity", "CStickDeadzone", "StickCurve", "GyroAim",
         "GyroSensitivityPercent", "GyroLockBreak", "GyroBias", "VehicleCamera", "FootCamera",
-        "SwapCStickDpad", "CirclePadPro", "ControlMap",
+        "SwapCStickDpad", "CirclePadPro", "TouchDebounce", "ControlMap",
     };
     for (size_t i = 0; i < sizeof(controlKeys) / sizeof(controlKeys[0]); i++) {
         const char *section = NULL;
@@ -710,6 +713,7 @@ void CheckGalleryAndControlsSettings(const char *program)
         CHECK(doc.Get("Controls", "FootCamera", &val) && val == "0");
         CHECK(doc.Get("Controls", "SwapCStickDpad", &val) && val == "0");
         CHECK(doc.Get("Controls", "CirclePadPro", &val) && val == "0");
+        CHECK(doc.Get("Controls", "TouchDebounce", &val) && val == "2");
         // Model-dependent defaults remain absent until the user chooses a value.
         CHECK(!doc.Has("Controls", "GyroAim"));
         CHECK(doc.Get("Controls", "GyroSensitivityPercent", &val) && val == "50");
@@ -886,7 +890,7 @@ void CheckPortSettingsAndComments(const char *program)
         {"Lighting", "0"},       {"Bloom", "1"},          {"Shadows", "1"},          {"RealTimeShadow", "1"},
         {"StencilShadows", "0"}, {"FragLighting", "1"},   {"MatFxEnv", "1"},         {"HqTextures", "0"},
         {"GpuSkinning", "1"},    {"Stereo3D", "0"},       {"Top2DMode", "0"},        {"TopHud", "0"},
-        {"BottomBrightness", "16"}, {"FpsCounter", "0"},  {"BannerPreset", "0"},     {"UpdateChannel", "0"},
+        {"BottomBrightness", "16"}, {"FpsCounter", "0"},  {"BannerPreset", "0"},
     };
     for (size_t i = 0; i < sizeof(portDefaults) / sizeof(portDefaults[0]); i++) {
         const char *section = NULL;
@@ -950,7 +954,6 @@ void CheckPortSettingsAndComments(const char *program)
         {"StencilShadows", "1"}, {"FragLighting", "0"},    {"MatFxEnv", "0"},      {"HqTextures", "1"},
         {"GpuSkinning", "0"},    {"Stereo3D", "1"},        {"Top2DMode", "2"},     {"TopHud", "2"},
         {"BottomScreen", "4"},   {"BottomBrightness", "9"}, {"FpsCounter", "1"},  {"BannerPreset", "3"},
-        {"UpdateChannel", "1"},
     };
     std::string oldIni = "[Port]\n";
     for (size_t i = 0; i < sizeof(existingPort) / sizeof(existingPort[0]); i++)
@@ -977,8 +980,7 @@ void CheckPortSettingsAndComments(const char *program)
 
     // Clamping and range checks match frontend_3ds.cpp validation rules.
     const char rangeIni[] =
-        "[Port]\nBottomBrightness=99\nBottomScreen=9\nTopHud=5\nTop2DMode=7\nLighting=3\nBannerPreset=9\n"
-        "UpdateChannel=9\n";
+        "[Port]\nBottomBrightness=99\nBottomScreen=9\nTopHud=5\nTop2DMode=7\nLighting=3\nBannerPreset=9\n";
     CHECK(WriteWholeFile(target, rangeIni, sizeof(rangeIni) - 1));
     CHECK(RunChild(program, "--settings-choice=BottomBrightness=16"));
     CHECK(RunChild(program, "--settings-choice=BottomScreen=none"));
@@ -986,7 +988,6 @@ void CheckPortSettingsAndComments(const char *program)
     CHECK(RunChild(program, "--settings-choice=Top2DMode=none"));
     CHECK(RunChild(program, "--settings-choice=Lighting=none"));
     CHECK(RunChild(program, "--settings-choice=BannerPreset=none"));
-    CHECK(RunChild(program, "--settings-choice=UpdateChannel=none"));
 
     const char old3dsBottomIni[] = "[Port]\nBottomScreen=5\n";
     CHECK(WriteWholeFile(target, old3dsBottomIni, sizeof(old3dsBottomIni) - 1));
@@ -1009,18 +1010,11 @@ void CheckPortSettingsAndComments(const char *program)
     CHECK(WriteWholeFile(target, lowBrightIni, sizeof(lowBrightIni) - 1));
     CHECK(RunChild(program, "--settings-choice=BottomBrightness=0"));
 
-    const char stableUpdateIni[] = "[Port]\nUpdateChannel=0\n";
-    CHECK(WriteWholeFile(target, stableUpdateIni, sizeof(stableUpdateIni) - 1));
-    CHECK(RunChild(program, "--settings-choice=UpdateChannel=0"));
-    const char unstableUpdateIni[] = "[Port]\nUpdateChannel=1\n";
-    CHECK(WriteWholeFile(target, unstableUpdateIni, sizeof(unstableUpdateIni) - 1));
-    CHECK(RunChild(program, "--settings-choice=UpdateChannel=1"));
-    const char highUpdateIni[] = "[Port]\nUpdateChannel=2\n";
-    CHECK(WriteWholeFile(target, highUpdateIni, sizeof(highUpdateIni) - 1));
-    CHECK(RunChild(program, "--settings-choice=UpdateChannel=none"));
-    const char lowUpdateIni[] = "[Port]\nUpdateChannel=-1\n";
-    CHECK(WriteWholeFile(target, lowUpdateIni, sizeof(lowUpdateIni) - 1));
-    CHECK(RunChild(program, "--settings-choice=UpdateChannel=none"));
+    // Legacy UpdateChannel lines from older sa.ini files are ignored cleanly without breaking load.
+    const char legacyUpdateIni[] = "[Port]\nUpdateChannel=0\nFpsCounter=1\n";
+    CHECK(WriteWholeFile(target, legacyUpdateIni, sizeof(legacyUpdateIni) - 1));
+    CHECK(RunChild(program, "--settings-start"));
+    CHECK(RunChild(program, "--settings-choice=FpsCounter=1"));
 
     const char cppOnIni[] = "[Controls]\nCirclePadPro=1\n";
     CHECK(WriteWholeFile(target, cppOnIni, sizeof(cppOnIni) - 1));
@@ -1029,6 +1023,15 @@ void CheckPortSettingsAndComments(const char *program)
     const char cppBadIni[] = "[Controls]\nCirclePadPro=on\n";
     CHECK(WriteWholeFile(target, cppBadIni, sizeof(cppBadIni) - 1));
     CHECK(RunChild(program, "--settings-choice=CirclePadPro=none"));
+
+    static const char *const touchDebounceValues[][2] = {
+        {"0", "0"}, {"2", "2"}, {"11", "11"}, {"12", "none"}, {"-1", "none"}, {"on", "none"}, {"", "none"},
+    };
+    for (size_t i = 0; i < sizeof(touchDebounceValues) / sizeof(touchDebounceValues[0]); i++) {
+        const std::string ini = std::string("[Controls]\nTouchDebounce=") + touchDebounceValues[i][0] + "\n";
+        CHECK(WriteWholeFile(target, ini.c_str(), ini.size()));
+        CHECK(RunChild(program, (std::string("--settings-choice=TouchDebounce=") + touchDebounceValues[i][1]).c_str()));
+    }
 
     unlink(target.c_str());
 }

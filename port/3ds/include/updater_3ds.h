@@ -70,6 +70,7 @@ extern "C" {
 #endif
 
 void PortUpdateInit(int argc, char **argv, bool installedCia);
+PortUpdateChannel PortUpdateDefaultChannel();
 PortUpdateChannel PortUpdateGetChannel();
 void PortUpdateSetChannel(PortUpdateChannel channel);
 void PortUpdateSetBannerInstallHook(PortUpdateBannerInstallFn hook);

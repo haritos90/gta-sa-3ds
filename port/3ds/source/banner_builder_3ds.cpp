@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <sys/stat.h>
 #include <string>
 #include <vector>
 
@@ -23,12 +24,17 @@ bool PortBannerBuildSceneCbmdCancelable(
     bool (*shouldCancel)(void *), void *cancelUser);
 
 #ifdef __3DS__
+#include "data_root_3ds.h"
 #include "diagnostics_3ds.h"
 #include "frontend_3ds.h"
 #include "loc_3ds.h"
 #include "platform/platform.h"
 #include "updater_3ds.h"
 #include "updater_net_3ds.h"
+
+#ifndef GTASA_3DS_CUSTOM_BRANDING
+#define GTASA_3DS_CUSTOM_BRANDING 0
+#endif
 
 char *getDvdGamePath();
 extern "C" void PortUpdateRecordAppliedBannerPreset(int preset);
@@ -37,6 +43,9 @@ extern "C" void PortUpdateRecordDeferredBanner();
 
 #ifdef fopen
 #undef fopen
+#endif
+#ifdef mkdir
+#undef mkdir
 #endif
 
 #ifndef GTASA_CIA_NAME
@@ -494,32 +503,14 @@ bool CancelRequested(bool (*shouldCancel)(void *), void *cancelUser)
     return shouldCancel && shouldCancel(cancelUser);
 }
 
-bool IsGroveStreetWanted(const PortBannerState &state, bool hasState, int savedPreset)
-{
-    if (hasState && state.declined)
-        return false;
-    if (PortBannerClampPreset(savedPreset) != PORT_BANNER_PRESET_DEFAULT)
-        return true;
-    if (hasState) {
-        return PortBannerClampPreset(state.wantedPreset) != PORT_BANNER_PRESET_DEFAULT ||
-               PortBannerClampPreset(state.appliedPreset) != PORT_BANNER_PRESET_DEFAULT;
-    }
-    return false;
-}
-
 PortBannerLaunchAction EvaluateLaunchPolicy(bool installedCia, bool customBrandingBuild,
                                             const PortBannerState &state, bool hasState,
                                             int savedPreset, const char *currentVersion)
 {
+    (void)savedPreset;
     if (!installedCia || customBrandingBuild)
         return PORT_BANNER_LAUNCH_NONE;
-    if (hasState && state.declined)
-        return PORT_BANNER_LAUNCH_NONE;
-
-    const bool userWanted = IsGroveStreetWanted(state, hasState, savedPreset);
     if (hasState) {
-        if (!userWanted && state.prompted)
-            return PORT_BANNER_LAUNCH_NONE;
         const bool alreadyApplied =
             (PortBannerClampPreset(state.appliedPreset) != PORT_BANNER_PRESET_DEFAULT &&
              state.appliedHash != 0u &&
@@ -528,7 +519,7 @@ PortBannerLaunchAction EvaluateLaunchPolicy(bool installedCia, bool customBrandi
         if (alreadyApplied)
             return PORT_BANNER_LAUNCH_NONE;
     }
-    return userWanted ? PORT_BANNER_LAUNCH_RESUME : PORT_BANNER_LAUNCH_PROMPT;
+    return PORT_BANNER_LAUNCH_RESUME;
 }
 
 }  // namespace
@@ -1044,6 +1035,34 @@ bool PortBannerSaveState(const char *userDir, const PortBannerState &state)
     return true;
 }
 
+bool PortBannerMirrorState(const char *otherUserDir, const PortBannerState &state)
+{
+    if (!otherUserDir || !otherUserDir[0])
+        return false;
+    mkdir(otherUserDir, 0755);
+    return PortBannerSaveState(otherUserDir, state);
+}
+
+bool PortBannerSyncFromOtherRoot(const char *activeUserDir, const char *otherUserDir,
+                                 const char *currentVersion, int *outAppliedPreset)
+{
+    if (!activeUserDir || !activeUserDir[0] || !otherUserDir || !otherUserDir[0] ||
+        !currentVersion || !currentVersion[0])
+        return false;
+    PortBannerState otherState;
+    if (!PortBannerLoadState(otherUserDir, &otherState))
+        return false;
+    const int appliedPreset = PortBannerClampPreset(otherState.appliedPreset);
+    if (appliedPreset == PORT_BANNER_PRESET_DEFAULT || otherState.appliedHash == 0u ||
+        std::strcmp(otherState.appliedVersion, currentVersion) != 0)
+        return false;
+    otherState.appliedPreset = appliedPreset;
+    PortBannerSaveState(activeUserDir, otherState);
+    if (outAppliedPreset)
+        *outAppliedPreset = appliedPreset;
+    return true;
+}
+
 bool PortBannerShouldPromptFirstLaunch(bool installedCia, bool customBrandingBuild,
                                        const char *userDir, int savedPreset)
 {
@@ -1284,12 +1303,10 @@ extern "C" PortUpdateBannerResult PortBannerDefaultUpdaterHook(
         errorOut[0] = '\0';
 
     const uint64_t titleId = 0x0004000000000000ULL | (static_cast<uint64_t>(GTASA_3DS_CIA_UNIQUE_ID) << 8);
-    // Keep coerced preset local so the worker never writes UI settings.
-    PortBannerState existingState;
-    const bool hasState = PortBannerLoadState(PortGameUserDirectory(), &existingState);
-    const int preset = IsGroveStreetWanted(existingState, hasState, GetBannerPreset())
-                           ? PORT_BANNER_PRESET_GROVE_STREET
-                           : PORT_BANNER_PRESET_DEFAULT;
+    // Always apply the default 3D banner on updates unless the build carries custom branding.
+    const int preset = (GTASA_3DS_CUSTOM_BRANDING != 0)
+                           ? PORT_BANNER_PRESET_DEFAULT
+                           : PORT_BANNER_PRESET_GROVE_STREET;
 
     uint16_t installedVer = 0u;
     const bool haveInstalledVer = PortBannerSysQueryTmdVersion(titleId, &installedVer);
@@ -1371,6 +1388,12 @@ extern "C" PortUpdateBannerResult PortBannerDefaultUpdaterHook(
             state.appliedHash = payloadHash;
             if (!PortBannerSaveState(PortGameUserDirectory(), state))
                 PortDiagEvent("banner state save failed", "updater applied");
+#ifndef GTASA_3DS_SEPARATE_ROOT
+            if (PortDataBothAvailable()) {
+                const char *otherUserDir = PortDataIsPs2() ? GTASA_3DS_USER_PATH : GTASA_3DS_PS2_USER_PATH;
+                PortBannerMirrorState(otherUserDir, state);
+            }
+#endif
             PortUpdateRecordAppliedBannerPreset(preset);
         }
         return PORT_UPDATE_BANNER_INSTALLED;

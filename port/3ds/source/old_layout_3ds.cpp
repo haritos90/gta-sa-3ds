@@ -8,9 +8,6 @@
 
 namespace {
 
-// Outer screen margin that a thumb normally cannot press reliably.
-const int EDGE = 4;
-
 PortBottomRect Rect(int x0, int y0, int x1, int y1)
 {
     PortBottomRect rect;
@@ -26,18 +23,14 @@ bool IsButton(PortOldLayoutControl control)
     return control == PORT_OLD_LAYOUT_ZL || control == PORT_OLD_LAYOUT_BACK || control == PORT_OLD_LAYOUT_ZR;
 }
 
-// Compute travel fraction, shortening travel when touchdown sits close to a screen edge.
-float Share(int distance, int toEdge)
+int RoundToInt(float value)
 {
-    int travel = PORT_OLD_LAYOUT_STICK_TRAVEL;
-    if (distance > 0 && toEdge < travel)
-        travel = toEdge > PORT_OLD_LAYOUT_STICK_TRAVEL_LEAST ? toEdge : PORT_OLD_LAYOUT_STICK_TRAVEL_LEAST;
-    return (float)distance / (float)travel;
+    return (int)floorf(value + 0.5f);
 }
 
 int ToRaw(float share)
 {
-    return (int)floorf(share * (float)PORT_TOUCH_STICK_RAW_MAX + 0.5f);
+    return RoundToInt(share * (float)PORT_TOUCH_STICK_RAW_MAX);
 }
 
 }  // namespace
@@ -116,24 +109,41 @@ unsigned PortOldLayoutDpadButton(PortOldLayoutControl control)
     }
 }
 
-void PortOldLayoutDeflection(int startX, int startY, int x, int y, float *outX, float *outY)
+void PortOldLayoutStickKnob(int x, int y, int *outDx, int *outDy)
 {
-    float shareX = Share(x - startX, PORT_BOTTOM_SCREEN_WIDTH - 1 - EDGE - startX);
-    float shareY = Share(y - startY, PORT_BOTTOM_SCREEN_HEIGHT - 1 - EDGE - startY);
-    const float length = sqrtf(shareX * shareX + shareY * shareY);
-    if (length > 1.0f) {
-        shareX /= length;
-        shareY /= length;
-    }
-    *outX = shareX;
-    *outY = shareY;
+    const float dx = (float)(x - PORT_OLD_LAYOUT_STICK_X);
+    const float dy = (float)(y - PORT_OLD_LAYOUT_STICK_Y);
+    const float length = sqrtf(dx * dx + dy * dy);
+    const float scale =
+        length > (float)PORT_OLD_LAYOUT_STICK_TRAVEL ? (float)PORT_OLD_LAYOUT_STICK_TRAVEL / length : 1.0f;
+    *outDx = RoundToInt(dx * scale);
+    *outDy = RoundToInt(dy * scale);
 }
 
-void PortOldLayoutStickAxes(int startX, int startY, int x, int y, int *outX, int *outY)
+void PortOldLayoutDeflection(int x, int y, float *outX, float *outY)
+{
+    const float dx = (float)(x - PORT_OLD_LAYOUT_STICK_X);
+    const float dy = (float)(y - PORT_OLD_LAYOUT_STICK_Y);
+    const float dist = sqrtf(dx * dx + dy * dy);
+    const float dead = (float)PORT_TOUCH_STICK_DEAD_CENTER;
+    if (dist <= dead) {
+        *outX = 0.0f;
+        *outY = 0.0f;
+        return;
+    }
+    float share = (dist - dead) / ((float)PORT_OLD_LAYOUT_STICK_TRAVEL - dead);
+    if (share > 1.0f)
+        share = 1.0f;
+    const float scale = share / dist;
+    *outX = dx * scale;
+    *outY = dy * scale;
+}
+
+void PortOldLayoutStickAxes(int x, int y, int *outX, int *outY)
 {
     float shareX = 0.0f;
     float shareY = 0.0f;
-    PortOldLayoutDeflection(startX, startY, x, y, &shareX, &shareY);
+    PortOldLayoutDeflection(x, y, &shareX, &shareY);
     *outX = ToRaw(shareX);
     *outY = ToRaw(-shareY);
 }

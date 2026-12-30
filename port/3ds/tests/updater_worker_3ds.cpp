@@ -556,6 +556,7 @@ void TestBackgroundCheckRetriesAfterSuspendOnly()
 void TestChannelEndpointsAndSelection()
 {
     PortUpdateInit(0, NULL, true);
+    CHECK(PortUpdateDefaultChannel() == PORT_UPDATE_CHANNEL_STABLE);
     CHECK(PortUpdateGetChannel() == PORT_UPDATE_CHANNEL_STABLE);
     PortUpdateStatus status;
     PortUpdateGetStatus(&status);
@@ -806,15 +807,37 @@ void TestUnstableDowngradeStagesStableCia()
     const char *stablePath = "sdmc:/cias/gtasa-3ds-1.9.0.cia";
     unlink(stablePath);
     PortUpdateInit(0, NULL, true);
+    // Prerelease binaries default to Unstable so startup never nags to downgrade to Stable.
+    CHECK(PortUpdateDefaultChannel() == PORT_UPDATE_CHANNEL_UNSTABLE);
+    CHECK(PortUpdateGetChannel() == PORT_UPDATE_CHANNEL_UNSTABLE);
     SetMockFeeds(ReleaseJsonForVersion("1.9.0", false, false),
                  "[" + ReleaseJsonForVersion("1.9.0", false, false) + "," +
                      ReleaseJsonForVersion("2.0.0-unstable", false, true) + "]");
 
-    // Unstable build on Stable track offers staging the lower Stable CIA.
     int freed = threadsFreed;
+    PortUpdateStartBackgroundCheck();
+    CHECK(WaitForFreedThread(freed));
+    CHECK(GetLastRequestPath() == "/repos/haritos90/gta-sa-3ds/releases?per_page=10");
+    PortUpdateStatus status;
+    PortUpdateGetStatus(&status);
+    CHECK(status.channel == PORT_UPDATE_CHANNEL_UNSTABLE);
+    CHECK(status.state == PORT_UPDATE_UP_TO_DATE);
+    CHECK(!status.isDowngrade);
+
+    // Even a silent startup check on Stable never surfaces a downgrade nag automatically.
+    PortUpdateInit(0, NULL, true);
+    PortUpdateSetChannel(PORT_UPDATE_CHANNEL_STABLE);
+    freed = threadsFreed;
+    PortUpdateStartBackgroundCheck();
+    CHECK(WaitForFreedThread(freed));
+    PortUpdateGetStatus(&status);
+    CHECK(status.state == PORT_UPDATE_UP_TO_DATE);
+    CHECK(!status.isDowngrade);
+
+    // Explicitly checking Stable inside Check for Updates offers staging the lower Stable CIA.
+    freed = threadsFreed;
     PortUpdateCheckNow();
     CHECK(WaitForFreedThread(freed));
-    PortUpdateStatus status;
     PortUpdateGetStatus(&status);
     CHECK(status.state == PORT_UPDATE_AVAILABLE);
     CHECK(status.isDowngrade);

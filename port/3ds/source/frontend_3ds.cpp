@@ -34,6 +34,7 @@
 #include "settings_presets_3ds.h"
 #include "stream_counters_3ds.h"
 #include "test_harness_3ds.h"
+#include "touch_debounce_3ds.h"
 #include "ui_typography_3ds.h"
 #include "updater_3ds.h"
 #include "updater_core_3ds.h"
@@ -114,6 +115,7 @@ int8 gChosenVehicleCamera = -1;
 int8 gChosenFootCamera = -1;
 int8 gChosenSwapCStickDpad = -1;
 int8 gChosenCirclePadPro = -1;
+int8 gChosenTouchDebounce = -1;
 int8 gChosenGyroAimMode = -1;
 int32 gChosenGyroSensitivity = -1;
 int8 gChosenGyroLockBreak = -1;
@@ -277,18 +279,19 @@ static const PortScreenOverride kScreenOverrides[] = {
       SCR_OPTIONS,
       0,
       {
-          {MENUOPT_3DS_BUTTON_MAP, "3DS_BTM", TI_ENTER, SCR_3DS_BUTTON_MAP, 320, 124, MENU_ALIGN_CENTRE},
-          {MENUOPT_JUMP, "3DS_STM", TI_ENTER, SCR_3DS_STICK_MAP, 320, 158, MENU_ALIGN_CENTRE},
-          {MENUOPT_JUMP, "FEJ_TIT", TI_ENTER, SCR_CONTROLLER_JOYPADSETTINGS, 320, 192, MENU_ALIGN_CENTRE},
-          {MENUOPT_3DS_SWAP_CSTICK_DPAD, "3DS_SCD", TI_OPTION, SCR_CONTROLLER_CONFIG_PC, 57, 228, MENU_ALIGN_LEFT},
-          {MENUOPT_3DS_CIRCLE_PAD_PRO, "3DS_CPP", TI_OPTION, SCR_CONTROLLER_CONFIG_PC, 57, 262, MENU_ALIGN_LEFT},
-          {MENUOPT_JUMP, "FET_DEF", TI_ENTER, SCR_DEFAULT_CONTROLS, 320, 308, MENU_ALIGN_CENTRE},
-          {MENUOPT_BACK, "FEDS_TB", TI_ENTER, 0, 320, 352, MENU_ALIGN_CENTRE},
+          {MENUOPT_3DS_BUTTON_MAP, "3DS_BTM", TI_ENTER, SCR_3DS_BUTTON_MAP, 320, 104, MENU_ALIGN_CENTRE},
+          {MENUOPT_JUMP, "3DS_STM", TI_ENTER, SCR_3DS_STICK_MAP, 320, 136, MENU_ALIGN_CENTRE},
+          {MENUOPT_JUMP, "FEJ_TIT", TI_ENTER, SCR_CONTROLLER_JOYPADSETTINGS, 320, 168, MENU_ALIGN_CENTRE},
+          {MENUOPT_3DS_SWAP_CSTICK_DPAD, "3DS_SCD", TI_OPTION, SCR_CONTROLLER_CONFIG_PC, 57, 202, MENU_ALIGN_LEFT},
+          {MENUOPT_3DS_CIRCLE_PAD_PRO, "3DS_CPP", TI_OPTION, SCR_CONTROLLER_CONFIG_PC, 57, 234, MENU_ALIGN_LEFT},
+          {MENUOPT_3DS_TOUCH_DEBOUNCE, "3DS_TDB", TI_OPTION, SCR_CONTROLLER_CONFIG_PC, 57, 266, MENU_ALIGN_LEFT},
+          {MENUOPT_JUMP, "FET_DEF", TI_ENTER, SCR_DEFAULT_CONTROLS, 320, 312, MENU_ALIGN_CENTRE},
+          {MENUOPT_BACK, "FEDS_TB", TI_ENTER, 0, 320, 354, MENU_ALIGN_CENTRE},
       }}},
     {SCR_DEFAULT_CONTROLS,
      {"FET_CTL",
       SCR_CONTROLLER_CONFIG_PC,
-      5,
+      6,
       {
           {MENU_SUBTITLE, "FED_RDP", TI_STRING, 0, 0, 0, 0},
           {MENUOPT_JUMP, "FEM_NO", TI_ENTER, SCR_CONTROLLER_CONFIG_PC, 320, 225, MENU_ALIGN_CENTRE},
@@ -1427,12 +1430,7 @@ int32 GetUpdateChannel()
     int8 cached = __atomic_load_n(&gChosenUpdateChannel, __ATOMIC_ACQUIRE);
     if (cached < 0)
     {
-        int32 value = PORT_UPDATE_CHANNEL_STABLE;
-        if (ReadRegistryNumber("UpdateChannel", &value))
-            value = value == PORT_UPDATE_CHANNEL_UNSTABLE ? PORT_UPDATE_CHANNEL_UNSTABLE : PORT_UPDATE_CHANNEL_STABLE;
-        else
-            value = PORT_UPDATE_CHANNEL_STABLE;
-        cached = (int8)value;
+        cached = (int8)PortUpdateDefaultChannel();
         __atomic_store_n(&gChosenUpdateChannel, cached, __ATOMIC_RELEASE);
     }
     return cached;
@@ -1442,9 +1440,6 @@ void SetUpdateChannel(int32 channel)
 {
     int32 clean = channel == PORT_UPDATE_CHANNEL_UNSTABLE ? PORT_UPDATE_CHANNEL_UNSTABLE : PORT_UPDATE_CHANNEL_STABLE;
     __atomic_store_n(&gChosenUpdateChannel, (int8)clean, __ATOMIC_RELEASE);
-    char value[16];
-    sprintf(value, "%d", (int)clean);
-    WriteRegistryString("UpdateChannel", value);
     PortBottomUiMarkDirty();
 }
 
@@ -1625,6 +1620,28 @@ void SetCirclePadPro(bool enabled)
 #ifdef __3DS__
     PortCppSetEnabled(enabled);
 #endif
+}
+
+int32 GetTouchDebounce()
+{
+    if (gChosenTouchDebounce < 0)
+    {
+        int32 value = PORT_TOUCH_DEBOUNCE_DEFAULT;
+        if (ReadRegistryNumber("TouchDebounce", &value))
+            value = PortTouchDebounceClampStep(value);
+        else
+            value = PORT_TOUCH_DEBOUNCE_DEFAULT;
+        gChosenTouchDebounce = (int8)value;
+    }
+    return gChosenTouchDebounce;
+}
+
+void SetTouchDebounce(int32 step)
+{
+    gChosenTouchDebounce = (int8)PortTouchDebounceClampStep(step);
+    char text[16];
+    sprintf(text, "%d", (int)gChosenTouchDebounce);
+    WriteRegistryString("TouchDebounce", text);
 }
 
 int32 GetGyroAimMode()
@@ -2150,6 +2167,7 @@ void PortFrontendResetControlsDefaults()
     SetFootCamera(PORT_FOOT_CAMERA_AUTO);
     SetSwapCStickDpad(false);
     SetCirclePadPro(false);
+    SetTouchDebounce(PORT_TOUCH_DEBOUNCE_DEFAULT);
     SetGyroAimMode(PortOldLayoutDefaultGyroMode(PortFrontendConsoleModel() == PORT_CONSOLE_OLD_3DS));
     SetGyroSensitivity(PORT_GYRO_SENS_DEFAULT);
     SetGyroLockBreak(PORT_GYRO_LOCK_BREAK_DEFAULT);
@@ -2314,6 +2332,7 @@ void PortFrontendOnLoadSettings(CMenuManager *menu)
     GetFootCamera();
     GetSwapCStickDpad();
     GetCirclePadPro();
+    GetTouchDebounce();
     PortGyroSetMode(GetGyroAimMode());
     PortGyroSetSensitivity(GetGyroSensitivity());
     PortGyroSetLockBreak(GetGyroLockBreak());
@@ -2520,6 +2539,10 @@ bool PortFrontendHandleOption(CMenuManager *menu, uint8 action, int8 leftRight)
     case MENUOPT_3DS_CIRCLE_PAD_PRO:
         SetCirclePadPro(!GetCirclePadPro());
         return true;
+    case MENUOPT_3DS_TOUCH_DEBOUNCE:
+        SetTouchDebounce((GetTouchDebounce() + (leftRight < 0 ? PORT_TOUCH_DEBOUNCE_COUNT - 1 : 1)) %
+                         PORT_TOUCH_DEBOUNCE_COUNT);
+        return true;
     case MENUOPT_GYRO_AIM:
         SetGyroAimMode(PortGyroNextMode(GetGyroAimMode(), leftRight));
         return true;
@@ -2630,6 +2653,17 @@ bool PortFrontendHandleOption(CMenuManager *menu, uint8 action, int8 leftRight)
                 PortUpdateCurrentVersion(), false, &sysResult);
             if (status == PORT_BANNER_OK)
             {
+#ifndef GTASA_3DS_SEPARATE_ROOT
+                if (PortDataBothAvailable())
+                {
+                    PortBannerState appliedState;
+                    if (PortBannerLoadState(PortGameUserDirectory(), &appliedState))
+                    {
+                        const char *otherUserDir = PortDataIsPs2() ? GTASA_3DS_USER_PATH : GTASA_3DS_PS2_USER_PATH;
+                        PortBannerMirrorState(otherUserDir, appliedState);
+                    }
+                }
+#endif
                 if (GetBannerPreset() != PORT_BANNER_PRESET_DEFAULT)
                     SetBannerPreset(PORT_BANNER_PRESET_GROVE_STREET);
                 UserSettingsSave();
@@ -2937,6 +2971,7 @@ bool PortFrontendDrawHelperText(CMenuManager *menu, char *passedHelper)
             case MENUOPT_3DS_FONT_OUTLINE:
             case MENUOPT_3DS_VEHICLE_CAMERA:
             case MENUOPT_3DS_FOOT_CAMERA:
+            case MENUOPT_3DS_TOUCH_DEBOUNCE:
             case MENUOPT_STICK_CURVE:
             case MENUOPT_GYRO_AIM:
             case MENUOPT_GYRO_LOCK_BREAK:
@@ -3324,6 +3359,7 @@ bool PortFrontendGetEntryLabel(const CMenuManager *menu, Int32 optionIndex, char
         {"3DS_FCM", "menu.opt.foot_camera"},
         {"3DS_SCD", "menu.opt.swap_cstick_dpad"},
         {"3DS_CPP", "menu.opt.circle_pad_pro"},
+        {"3DS_TDB", "menu.opt.touch_debounce"},
         {"3DS_GYR", "menu.opt.gyro_aim"},
         {"3DS_GYS", "menu.opt.gyro_sens"},
         {"3DS_GYL", "menu.opt.gyro_lock_break"},
@@ -3556,6 +3592,12 @@ char *PortFrontendGetOptionValue(uint8 action, char *printBuf)
         return TheText.Get(GetSwapCStickDpad() ? "FEM_ON" : "FEM_OFF");
     case MENUOPT_3DS_CIRCLE_PAD_PRO:
         return TheText.Get(GetCirclePadPro() ? "FEM_ON" : "FEM_OFF");
+    case MENUOPT_3DS_TOUCH_DEBOUNCE:
+    {
+        const char *label = PortTouchDebounceStepLabel(GetTouchDebounce());
+        AsciiToGxtChar(label ? label : PortLocGet("common.off"), printBuf);
+        return printBuf;
+    }
     case MENUOPT_GYRO_AIM:
     {
         // Indexed by the stored value.

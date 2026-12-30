@@ -2279,16 +2279,8 @@ void DrawDisc(float centerX, float centerY, float radius, const CRGBA &color)
     DrawConvexPoly2D(pts, kMaxPolyPoints, color);
 }
 
-void DrawTouchStick(PortTouchStick stick, const char *label)
+void DrawFixedTouchStick(float cx, float cy, int dx, int dy, bool held, const char *label)
 {
-    const bool held = PortBottomActiveTouchStick(g_uiState) == stick;
-    int dx = 0;
-    int dy = 0;
-    if (held)
-        PortTouchStickKnob(stick, g_uiState.lastX, g_uiState.lastY, &dx, &dy);
-
-    const float cx = (float)PortTouchStickCenterX(stick);
-    const float cy = (float)PORT_TOUCH_STICK_CENTER_Y;
     const float base = (float)PORT_TOUCH_STICK_BASE_RADIUS;
     const float knob = (float)PORT_TOUCH_STICK_KNOB_RADIUS;
     DrawDisc(cx, cy, base, held ? COL_GOLD : COL_TRACK_DIVIDER);
@@ -2297,6 +2289,16 @@ void DrawTouchStick(PortTouchStick stick, const char *label)
     DrawDisc(cx + (float)dx, cy + (float)dy, knob - 2.0f, COL_PRESSED_FILL);
     PrintAsciiFit(cx + (float)dx, cy + (float)dy - 7.0f, 0.32f, 0.60f, FO_FONT_STYLE_STANDARD, FO_CENTRE, true, 0,
                   held ? COL_GOLD : COL_TEXT_PRIMARY, label, 2.0f * knob);
+}
+
+void DrawTouchStick(PortTouchStick stick, const char *label)
+{
+    const bool held = PortBottomActiveTouchStick(g_uiState) == stick;
+    int dx = 0;
+    int dy = 0;
+    if (held)
+        PortTouchStickKnob(stick, g_uiState.lastX, g_uiState.lastY, &dx, &dy);
+    DrawFixedTouchStick((float)PortTouchStickCenterX(stick), (float)PORT_TOUCH_STICK_CENTER_Y, dx, dy, held, label);
 }
 
 void DrawTouchSticksView(const PortBottomLayout &layout, CPlayerPed *ped)
@@ -2409,25 +2411,11 @@ void DrawOldLayoutWeapon(const PortBottomLayout &layout, CPlayerPed *ped)
 void DrawOldLayoutStick()
 {
     const bool held = g_oldLayoutActing == PORT_OLD_LAYOUT_STICK;
-    float cx = (float)PORT_OLD_LAYOUT_STICK_X;
-    float cy = (float)PORT_OLD_LAYOUT_STICK_Y;
-    float shareX = 0.0f;
-    float shareY = 0.0f;
-    if (held) {
-        cx = (float)g_uiState.startX;
-        cy = (float)g_uiState.startY;
-        PortOldLayoutDeflection(g_uiState.startX, g_uiState.startY, g_uiState.lastX, g_uiState.lastY, &shareX, &shareY);
-    }
-    const float knobX = cx + shareX * (float)PORT_OLD_LAYOUT_STICK_TRAVEL;
-    const float knobY = cy + shareY * (float)PORT_OLD_LAYOUT_STICK_TRAVEL;
-    const float base = (float)PORT_OLD_LAYOUT_STICK_RADIUS;
-    const float knob = (float)PORT_OLD_LAYOUT_KNOB_RADIUS;
-    DrawDisc(cx, cy, base, held ? COL_GOLD : COL_TRACK_DIVIDER);
-    DrawDisc(cx, cy, base - 2.0f, COL_MENU_CARD_BG);
-    DrawDisc(knobX, knobY, knob, held ? COL_GOLD : COL_TEXT_MUTED);
-    DrawDisc(knobX, knobY, knob - 2.0f, COL_PRESSED_FILL);
-    PrintAsciiFit(knobX, knobY - 7.0f, 0.32f, 0.60f, FO_FONT_STYLE_STANDARD, FO_CENTRE, true, 0,
-                  held ? COL_GOLD : COL_TEXT_PRIMARY, "C", 2.0f * knob);
+    int dx = 0;
+    int dy = 0;
+    if (held)
+        PortOldLayoutStickKnob(g_uiState.lastX, g_uiState.lastY, &dx, &dy);
+    DrawFixedTouchStick((float)PORT_OLD_LAYOUT_STICK_X, (float)PORT_OLD_LAYOUT_STICK_Y, dx, dy, held, "C");
 }
 
 void DrawOldLayoutDpadArrow(const PortBottomRect &r, PortOldLayoutControl control, const CRGBA &color)
@@ -2511,17 +2499,7 @@ void DrawOldLayoutView(const PortBottomLayout &layout, CPlayerPed *ped)
                                                                    : PORT_OLD_LAYOUT_PAGE_PLAY);
     AircraftTelemetry telemetry;
     SampleAircraftTelemetry(ped, &telemetry);
-    if (!dpadMode && !shoulderMapMode) {
-        // Draw the HUD band and map after the stick so edge rings stay clipped.
-        DrawOldLayoutStick();
-        // Flush the stick rings and label before drawing the HUD band and map.
-        FlushBottomRects();
-        CSprite2d::RenderVertexBuffer();
-        CFont::RenderFontBuffer();
-        CSprite::FlushSpriteBuffer();
-        DrawSolidRect(layout.mapViewport.x0, layout.mapViewport.y0, layout.mapViewport.x1, layout.mapViewport.y1,
-                      COL_BG_WARM_BLACK);
-    } else if (dpadMode) {
+    if (!shoulderMapMode) {
         DrawSolidRect(layout.mapViewport.x1, PORT_OLD_LAYOUT_HUD_BOTTOM, PORT_BOTTOM_SCREEN_WIDTH,
                       PORT_BOTTOM_SCREEN_HEIGHT, COL_BG_WARM_BLACK);
     }
@@ -2564,6 +2542,8 @@ void DrawOldLayoutView(const PortBottomLayout &layout, CPlayerPed *ped)
     DrawHudElements(layout, ped);
     if (dpadMode)
         DrawOldLayoutDpad();
+    else if (!shoulderMapMode)
+        DrawOldLayoutStick();
 }
 
 void DrawExpandedMapView(const PortBottomLayout &layout, CPlayerPed *ped)
@@ -2962,6 +2942,8 @@ PortBottomMenuItemId ResolveActiveMenuItem(const char **outFallbackScreen)
         return PORT_MENU_ITEM_CTRL_SWAP_CSTICK_DPAD;
     case MENUOPT_3DS_CIRCLE_PAD_PRO:
         return PORT_MENU_ITEM_CTRL_CIRCLE_PAD_PRO;
+    case MENUOPT_3DS_TOUCH_DEBOUNCE:
+        return PORT_MENU_ITEM_CTRL_TOUCH_DEBOUNCE;
     case MENUOPT_GYRO_AIM:
         return PORT_MENU_ITEM_CTRL_GYRO_AIM;
     case MENUOPT_SLIDER_GYRO_SENS:
@@ -4291,7 +4273,7 @@ unsigned PortBottomUiOldLayoutInput(Port3dsInputState *input)
     if (g_oldLayoutActing == PORT_OLD_LAYOUT_STICK) {
         int stickX = 0;
         int stickY = 0;
-        PortOldLayoutStickAxes(g_uiState.startX, g_uiState.startY, g_uiState.lastX, g_uiState.lastY, &stickX, &stickY);
+        PortOldLayoutStickAxes(g_uiState.lastX, g_uiState.lastY, &stickX, &stickY);
         PortTouchStickMerge(stickX, stickY, &input->cStickX, &input->cStickY);
     } else if (g_oldLayoutActing == PORT_OLD_LAYOUT_ZL) {
         input->buttons |= PORT3DS_BUTTON_ZL;

@@ -1068,6 +1068,12 @@ set_property(TARGET touch_sticks_3ds_test PROPERTY CXX_STANDARD 98)
 target_include_directories(touch_sticks_3ds_test PRIVATE ../include)
 add_test(NAME touch_sticks_3ds COMMAND touch_sticks_3ds_test)
 
+add_executable(touch_debounce_3ds_test touch_debounce_3ds.cpp ../source/touch_debounce_3ds.cpp)
+set_property(TARGET touch_debounce_3ds_test PROPERTY CXX_STANDARD 98)
+target_compile_options(touch_debounce_3ds_test PRIVATE -Wall -Wextra)
+target_include_directories(touch_debounce_3ds_test PRIVATE ../include)
+add_test(NAME touch_debounce_3ds COMMAND touch_debounce_3ds_test)
+
 # Verify radar tile names, DXT1 decoding, 2x upscaling, and the tile budget
 add_executable(radar_upscale_3ds_test radar_upscale_3ds.cpp ../source/radar_upscale_3ds.cpp)
 set_property(TARGET radar_upscale_3ds_test PROPERTY CXX_STANDARD 98)

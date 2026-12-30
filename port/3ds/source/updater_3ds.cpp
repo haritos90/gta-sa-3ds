@@ -618,7 +618,9 @@ void RunCheck(bool silentOffline, PortUpdateChannel channel, uint32_t checkGen)
         return;
     }
     const bool isNewer = PortUpdateIsNewer(GTASA_3DS_VERSION, rel.version);
-    const bool isTrackDowngrade = !isNewer &&
+    // Offer switching down to Stable only on an explicit manual check, never on startup checks.
+    const bool isTrackDowngrade = !silentOffline &&
+                                  !isNewer &&
                                   channel == PORT_UPDATE_CHANNEL_STABLE &&
                                   PortUpdateVersionIsPrerelease(GTASA_3DS_VERSION) &&
                                   PortUpdateIsNewer(rel.version, GTASA_3DS_VERSION);
@@ -1218,7 +1220,7 @@ extern "C" void PortUpdateInit(int argc, char **argv, bool installedCia)
     memset(&currentRelease, 0, sizeof(currentRelease));
     currentReleaseIsDowngrade = false;
     currentStatus.state = PORT_UPDATE_IDLE;
-    currentStatus.channel = PORT_UPDATE_CHANNEL_STABLE;
+    currentStatus.channel = PortUpdateDefaultChannel();
     currentStatus.isCia = installedCia;
     currentStatus.customBranding = (GTASA_3DS_CUSTOM_BRANDING != 0);
     snprintf(currentStatus.currentVersion, sizeof(currentStatus.currentVersion), "%s", GTASA_3DS_VERSION);
@@ -1227,7 +1229,7 @@ extern "C" void PortUpdateInit(int argc, char **argv, bool installedCia)
     LockState();
     backgroundCheckStarted = false;
     checkGeneration = 0;
-    workerChannel = PORT_UPDATE_CHANNEL_STABLE;
+    workerChannel = currentStatus.channel;
     workerCheckGen = 0;
     pendingManualCheck = false;
     recordedBannerPreset = -1;
@@ -1249,10 +1251,19 @@ extern "C" void PortUpdateInit(int argc, char **argv, bool installedCia)
 #endif
 }
 
+extern "C" PortUpdateChannel PortUpdateDefaultChannel()
+{
+#ifdef GTASA_3DS_SEPARATE_ROOT
+    return PORT_UPDATE_CHANNEL_STABLE;
+#else
+    return PortUpdateVersionIsPrerelease(GTASA_3DS_VERSION) ? PORT_UPDATE_CHANNEL_UNSTABLE : PORT_UPDATE_CHANNEL_STABLE;
+#endif
+}
+
 extern "C" PortUpdateChannel PortUpdateGetChannel()
 {
     if (!stateInitialized)
-        return PORT_UPDATE_CHANNEL_STABLE;
+        return PortUpdateDefaultChannel();
     LockState();
     const PortUpdateChannel channel = currentStatus.channel;
     UnlockState();

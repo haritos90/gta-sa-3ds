@@ -83,9 +83,9 @@ void CheckZones()
     CHECK(PortOldLayoutAt(play, 213, 0) == PORT_OLD_LAYOUT_ZR);
     CHECK(PortOldLayoutAt(play, 319, 33) == PORT_OLD_LAYOUT_ZR);
     CHECK(PortOldLayoutAt(play, 160, 34) == PORT_OLD_LAYOUT_NONE);
-    CHECK(PortOldLayoutAt(play, 140, 73) == PORT_OLD_LAYOUT_NONE);
-    CHECK(PortOldLayoutAt(play, 139, 157) == PORT_OLD_LAYOUT_NONE);
-    CHECK(PortOldLayoutAt(play, 140, 74) == PORT_OLD_LAYOUT_STICK);
+    CHECK(PortOldLayoutAt(play, 200, 73) == PORT_OLD_LAYOUT_NONE);
+    CHECK(PortOldLayoutAt(play, 199, 157) == PORT_OLD_LAYOUT_NONE);
+    CHECK(PortOldLayoutAt(play, 200, 74) == PORT_OLD_LAYOUT_STICK);
     CHECK(PortOldLayoutAt(play, 319, 239) == PORT_OLD_LAYOUT_STICK);
     CHECK(PortOldLayoutAt(play, 320, 157) == PORT_OLD_LAYOUT_NONE);
     CHECK(PortOldLayoutAt(PORT_OLD_LAYOUT_PAGE_NONE, 10, 10) == PORT_OLD_LAYOUT_NONE);
@@ -101,13 +101,23 @@ void CheckZones()
     CHECK(PORT_OLD_LAYOUT_PAUSE_ZOOM_Y0 > 187);
     CHECK(PORT_OLD_LAYOUT_PAUSE_ZOOM_Y1 <= PORT_BOTTOM_SCREEN_HEIGHT);
 
-    // The resting stick ring lies inside the stick zone beneath the compacted HUD band.
+    // The fixed stick matches the Touch Sticks dimensions and keeps its full knob sweep inside the right panel.
     CHECK(PORT_OLD_LAYOUT_STRIP_BOTTOM == 34 && PORT_OLD_LAYOUT_HUD_BOTTOM == 74);
-    CHECK(PORT_OLD_LAYOUT_STICK_Y == 157);
+    CHECK(PORT_OLD_LAYOUT_MAP_SIDE == 200);
+    CHECK(PORT_OLD_LAYOUT_STICK_X == PORT_TOUCH_STICK_RIGHT_CENTER_X && PORT_OLD_LAYOUT_STICK_Y == 157);
+    CHECK(PORT_OLD_LAYOUT_STICK_RADIUS == PORT_TOUCH_STICK_BASE_RADIUS &&
+          PORT_OLD_LAYOUT_KNOB_RADIUS == PORT_TOUCH_STICK_KNOB_RADIUS &&
+          PORT_OLD_LAYOUT_STICK_TRAVEL == PORT_TOUCH_STICK_TRAVEL);
     CHECK(PORT_OLD_LAYOUT_STICK_X - PORT_OLD_LAYOUT_STICK_RADIUS > PORT_OLD_LAYOUT_MAP_SIDE);
     CHECK(PORT_OLD_LAYOUT_STICK_X + PORT_OLD_LAYOUT_STICK_RADIUS < PORT_BOTTOM_SCREEN_WIDTH);
-    CHECK(PORT_OLD_LAYOUT_STICK_Y - PORT_OLD_LAYOUT_STICK_RADIUS > PORT_OLD_LAYOUT_HUD_BOTTOM);
-    CHECK(PORT_OLD_LAYOUT_STICK_Y + PORT_OLD_LAYOUT_STICK_RADIUS < PORT_BOTTOM_SCREEN_HEIGHT);
+    CHECK(PORT_OLD_LAYOUT_STICK_X - PORT_OLD_LAYOUT_STICK_TRAVEL - PORT_OLD_LAYOUT_KNOB_RADIUS >=
+          PORT_OLD_LAYOUT_MAP_SIDE);
+    CHECK(PORT_OLD_LAYOUT_STICK_X + PORT_OLD_LAYOUT_STICK_TRAVEL + PORT_OLD_LAYOUT_KNOB_RADIUS <=
+          PORT_BOTTOM_SCREEN_WIDTH);
+    CHECK(PORT_OLD_LAYOUT_STICK_Y - PORT_OLD_LAYOUT_STICK_TRAVEL - PORT_OLD_LAYOUT_KNOB_RADIUS >=
+          PORT_OLD_LAYOUT_HUD_BOTTOM);
+    CHECK(PORT_OLD_LAYOUT_STICK_Y + PORT_OLD_LAYOUT_STICK_TRAVEL + PORT_OLD_LAYOUT_KNOB_RADIUS <=
+          PORT_BOTTOM_SCREEN_HEIGHT);
     CHECK(PORT_BOTTOM_SCREEN_HEIGHT - PORT_OLD_LAYOUT_HUD_BOTTOM == 166);
 
     // No button in the play layout overlaps any Old 3DS touch control, and every HUD item stays clear.
@@ -115,7 +125,7 @@ void CheckZones()
     PortBottomGetLayout(PORT_BOTTOM_VIEW_OLD_3DS, true, true, true, &layout);
     CHECK(layout.hasMap && layout.hasHud && layout.buttonCount == 2);
     CHECK(layout.starsPerRow == PORT_BOTTOM_WANTED_STARS);
-    CHECK(layout.mapViewport.x0 == 0 && layout.mapViewport.y0 == 74 && layout.mapViewport.x1 == 140 &&
+    CHECK(layout.mapViewport.x0 == 0 && layout.mapViewport.y0 == 74 && layout.mapViewport.x1 == 200 &&
           layout.mapViewport.y1 == 240);
     CHECK(layout.weaponIconRect.x0 == 4 && layout.weaponIconRect.y0 == 35 && layout.weaponIconRect.x1 == 40 &&
           layout.weaponIconRect.y1 == 71);
@@ -159,7 +169,7 @@ void CheckZones()
     PortBottomRect alt;
     PortBottomRect horizon;
     CHECK(PortBottomGetAircraftCardRects(PORT_BOTTOM_VIEW_OLD_3DS, true, &alt, &horizon));
-    CHECK(alt.x0 == 109 && alt.y0 == 86 && alt.x1 == 131 && alt.y1 == 228);
+    CHECK(alt.x0 == 169 && alt.y0 == 86 && alt.x1 == 191 && alt.y1 == 228);
     CHECK(horizon.x0 == 10 && horizon.y0 == 175 && horizon.x1 == 72 && horizon.y1 == 231);
     CHECK(alt.x0 >= layout.mapViewport.x0 && alt.y0 >= layout.mapViewport.y0 && alt.x1 <= layout.mapViewport.x1 &&
           alt.y1 <= layout.mapViewport.y1);
@@ -176,46 +186,81 @@ void CheckZones()
 
 void CheckStick()
 {
+    const int cx = PORT_OLD_LAYOUT_STICK_X;
+    const int cy = PORT_OLD_LAYOUT_STICK_Y;
+    const int travel = PORT_OLD_LAYOUT_STICK_TRAVEL;
+    const int dead = PORT_TOUCH_STICK_DEAD_CENTER;
     int x = 0;
     int y = 0;
-    // The floating stick centers at touchdown, so initial contact reports zero deflection.
-    PortOldLayoutStickAxes(150, 110, 150, 110, &x, &y);
+    float shareX = 0.0f;
+    float shareY = 0.0f;
+
+    // Deflection measures from the fixed center and keeps a dead zone around rest.
+    PortOldLayoutStickAxes(cx, cy, &x, &y);
     CHECK(x == 0 && y == 0);
-    PortOldLayoutStickAxes(230, 170, 230 + PORT_OLD_LAYOUT_STICK_TRAVEL, 170, &x, &y);
+    PortOldLayoutStickAxes(cx + dead, cy, &x, &y);
+    CHECK(x == 0 && y == 0);
+    PortOldLayoutStickAxes(cx, cy - dead, &x, &y);
+    CHECK(x == 0 && y == 0);
+    PortOldLayoutStickAxes(cx + 2, cy + 2, &x, &y);
+    CHECK(x == 0 && y == 0);
+
+    // Just outside the dead zone yields a small directional output without jumping.
+    PortOldLayoutDeflection(cx + dead + 1, cy, &shareX, &shareY);
+    CHECK(shareX > 0.0f && shareX < 0.1f && shareY == 0.0f);
+
+    // Deflection reaches full range at knob travel and stays clamped past the rim.
+    PortOldLayoutStickAxes(cx + travel, cy, &x, &y);
     CHECK(x == RAW_MAX && y == 0);
-    PortOldLayoutStickAxes(230, 170, 230, 170 - PORT_OLD_LAYOUT_STICK_TRAVEL, &x, &y);
-    CHECK(x == 0 && y == RAW_MAX);
-    PortOldLayoutStickAxes(230, 170, 230 - PORT_OLD_LAYOUT_STICK_TRAVEL / 2, 170, &x, &y);
-    CHECK(x == -RAW_MAX / 2 && y == 0);
-    PortOldLayoutStickAxes(230, 170, 0, 170, &x, &y);
+    PortOldLayoutStickAxes(cx - travel, cy, &x, &y);
     CHECK(x == -RAW_MAX && y == 0);
+    PortOldLayoutStickAxes(cx, cy - travel, &x, &y);
+    CHECK(x == 0 && y == RAW_MAX);
+    PortOldLayoutStickAxes(cx, cy + travel, &x, &y);
+    CHECK(x == 0 && y == -RAW_MAX);
+    PortOldLayoutStickAxes(0, cy, &x, &y);
+    CHECK(x == -RAW_MAX && y == 0);
+    PortOldLayoutStickAxes(319, cy, &x, &y);
+    CHECK(x == RAW_MAX && y == 0);
+    PortOldLayoutStickAxes(cx, 0, &x, &y);
+    CHECK(x == 0 && y == RAW_MAX);
+    PortOldLayoutStickAxes(cx, 239, &x, &y);
+    CHECK(x == 0 && y == -RAW_MAX);
 
     // Physical C-Stick and touch stick coexist cleanly with the larger deflection winning.
     int mergedX = 120;
     int mergedY = 0;
-    PortOldLayoutStickAxes(230, 170, 230 + 10, 170, &x, &y);
+    PortOldLayoutStickAxes(cx + 10, cy, &x, &y);
     PortTouchStickMerge(x, y, &mergedX, &mergedY);
     CHECK(mergedX == 120 && mergedY == 0);
-    PortOldLayoutStickAxes(230, 170, 230, 170 - PORT_OLD_LAYOUT_STICK_TRAVEL, &x, &y);
+    PortOldLayoutStickAxes(cx, cy - travel, &x, &y);
     PortTouchStickMerge(x, y, &mergedX, &mergedY);
     CHECK(mergedX == 0 && mergedY == RAW_MAX);
 
-    // Every landing point can reach full deflection before the screen edge.
-    for (int startX = PORT_OLD_LAYOUT_MAP_SIDE; startX <= 303; startX++) {
-        for (int startY = PORT_OLD_LAYOUT_HUD_BOTTOM; startY <= 223; startY++) {
-            PortOldLayoutStickAxes(startX, startY, 315, startY, &x, &y);
-            const bool right = x == RAW_MAX && y == 0;
-            PortOldLayoutStickAxes(startX, startY, startX, 235, &x, &y);
-            if (!right || x != 0 || y != -RAW_MAX) {
-                CHECK(!"full deflection out of reach");
-                return;
-            }
-        }
-    }
+    // Knob offset matches Touch Sticks smooth center-pill drag clamped to travel radius.
+    int knobDx = 99;
+    int knobDy = 99;
+    PortOldLayoutStickKnob(cx, cy, &knobDx, &knobDy);
+    CHECK(knobDx == 0 && knobDy == 0);
+    PortOldLayoutStickKnob(cx + 3, cy - 2, &knobDx, &knobDy);
+    CHECK(knobDx == 3 && knobDy == -2);
+    PortOldLayoutStickKnob(cx + 100, cy, &knobDx, &knobDy);
+    CHECK(knobDx == travel && knobDy == 0);
+    PortOldLayoutStickKnob(cx, cy - 100, &knobDx, &knobDy);
+    CHECK(knobDx == 0 && knobDy == -travel);
+    int touchDx = 0;
+    int touchDy = 0;
+    PortOldLayoutStickKnob(cx + 25, cy - 15, &knobDx, &knobDy);
+    PortTouchStickKnob(PORT_TOUCH_STICK_RIGHT, PORT_TOUCH_STICK_RIGHT_CENTER_X + 25,
+                       PORT_TOUCH_STICK_CENTER_Y - 15, &touchDx, &touchDy);
+    CHECK(knobDx == touchDx && knobDy == touchDy);
 
-    // Diagonal deflections stay clamped to the circular stick range.
+    // Diagonal deflections stay clamped to the circular stick range and keep the knob inside the travel circle.
     for (int d = 0; d <= 80; d += 4) {
-        PortOldLayoutStickAxes(230, 170, 230 + d, 170 - d, &x, &y);
+        PortOldLayoutDeflection(cx + d, cy - d, &shareX, &shareY);
+        const float magSq = shareX * shareX + shareY * shareY;
+        CHECK(magSq <= 1.0001f);
+        PortOldLayoutStickAxes(cx + d, cy - d, &x, &y);
         CHECK(x == y && x * x + y * y <= (RAW_MAX + 1) * (RAW_MAX + 1));
     }
 }
@@ -288,10 +333,10 @@ void CheckViews()
     state.topHudMode = PORT_TOP_HUD_AUTO;
 
     // Active stick touches keep ownership until release even if dragged outside their zone.
-    PortBottomTouchDown(state, 230, 170, 0.0f, 1.0f);
+    PortBottomTouchDown(state, 250, 170, 0.0f, 1.0f);
     CHECK(PortBottomActiveOldControl(state) == PORT_OLD_LAYOUT_STICK);
     PortBottomTouchMove(state, 20, 20, 0.0f, 1.0f);
-    CHECK(PortBottomActiveOldControl(state) == PORT_OLD_LAYOUT_STICK && state.lastX == 20 && state.startX == 230);
+    CHECK(PortBottomActiveOldControl(state) == PORT_OLD_LAYOUT_STICK && state.lastX == 20 && state.startX == 250);
     CHECK(PortBottomTouchUp(state, 20, 20) == PORT_BOTTOM_ACT_NONE);
     CHECK(PortBottomActiveOldControl(state) == PORT_OLD_LAYOUT_NONE);
 
@@ -364,7 +409,7 @@ void CheckViews()
 
     // An active touch never transfers onto a different Old 3DS page after a transition.
     state = Playing();
-    PortBottomTouchDown(state, 200, 200, 0.0f, 1.0f);
+    PortBottomTouchDown(state, 240, 200, 0.0f, 1.0f);
     CHECK(PortBottomActiveOldControl(state) == PORT_OLD_LAYOUT_STICK);
     state.inMenu = true;
     state.oldLayoutPauseMap = true;
@@ -372,7 +417,7 @@ void CheckViews()
     CHECK(PortBottomActiveOldControl(state) == PORT_OLD_LAYOUT_NONE);
     PortBottomTouchCancel(state);
     CHECK(state.oldLayoutStartPage == PORT_OLD_LAYOUT_PAGE_NONE);
-    PortBottomTouchDown(state, 200, 200, 0.0f, 1.0f);
+    PortBottomTouchDown(state, 240, 200, 0.0f, 1.0f);
     CHECK(PortBottomActiveOldControl(state) == PORT_OLD_LAYOUT_ZR);
     state.inMenu = false;
     state.oldLayoutPauseMap = false;
@@ -417,30 +462,26 @@ void CheckSwappedDpadAutoAdjust()
     PortBottomGetLayout(PORT_BOTTOM_VIEW_OLD_3DS, true, true, true, &stickLayout);
     PortBottomGetLayout(PORT_BOTTOM_VIEW_OLD_3DS_DPAD, true, true, true, &dpadLayout);
 
-    // Compact touch D-Pad bounding box and right panel are strictly smaller than the virtual stick.
+    // Compact touch D-Pad uses a narrower panel than the virtual stick, widening the minimap further.
     PortBottomRect stickZone;
     CHECK(PortOldLayoutRect(PORT_OLD_LAYOUT_PAGE_PLAY, PORT_OLD_LAYOUT_STICK, &stickZone));
     const int stickZoneW = stickZone.x1 - stickZone.x0;
     const int stickZoneH = stickZone.y1 - stickZone.y0;
-    const int stickDiscSide = 2 * PORT_OLD_LAYOUT_STICK_RADIUS;
     const int dpadPanelW = PORT_BOTTOM_SCREEN_WIDTH - PORT_OLD_LAYOUT_DPAD_MAP_WIDTH;
     const int dpadPanelH = PORT_BOTTOM_SCREEN_HEIGHT - PORT_OLD_LAYOUT_HUD_BOTTOM;
     CHECK(PORT_OLD_LAYOUT_DPAD_MAP_WIDTH == 220 && dpadPanelW == 100);
     CHECK(PORT_OLD_LAYOUT_DPAD_X == 270 && PORT_OLD_LAYOUT_DPAD_Y == 157);
     CHECK(PORT_OLD_LAYOUT_DPAD_ARM == 28 && PORT_OLD_LAYOUT_DPAD_SIZE == 84);
-    CHECK(PORT_OLD_LAYOUT_DPAD_SIZE < stickDiscSide);
-    CHECK(PORT_OLD_LAYOUT_DPAD_SIZE * PORT_OLD_LAYOUT_DPAD_SIZE < stickDiscSide * stickDiscSide);
-    CHECK(dpadPanelW < stickZoneW);
-    CHECK(dpadPanelW * dpadPanelH < stickZoneW * stickZoneH);
+    CHECK(dpadPanelW < stickZoneW && dpadPanelH == stickZoneH);
 
-    // Bottom-left minimap expands into the freed horizontal space with larger width and area.
+    // Bottom-left minimap widens from 200x166 to 220x166 when switching to the compact touch D-Pad.
     const int stickMapW = stickLayout.mapViewport.x1 - stickLayout.mapViewport.x0;
     const int stickMapH = stickLayout.mapViewport.y1 - stickLayout.mapViewport.y0;
     const int dpadMapW = dpadLayout.mapViewport.x1 - dpadLayout.mapViewport.x0;
     const int dpadMapH = dpadLayout.mapViewport.y1 - dpadLayout.mapViewport.y0;
+    CHECK(stickMapW == 200 && stickMapH == 166);
     CHECK(dpadMapW == 220 && dpadMapH == 166);
     CHECK(dpadMapW > stickMapW && dpadMapH == stickMapH);
-    CHECK(dpadMapW * dpadMapH > stickMapW * stickMapH);
     CHECK(dpadLayout.mapViewport.x0 == 0 && dpadLayout.mapViewport.y0 == PORT_OLD_LAYOUT_HUD_BOTTOM);
     CHECK(dpadLayout.mapViewport.x1 == PORT_OLD_LAYOUT_DPAD_MAP_WIDTH &&
           dpadLayout.mapViewport.y1 == PORT_BOTTOM_SCREEN_HEIGHT);
@@ -646,16 +687,16 @@ void CheckSwappedDpadAutoAdjust()
     CHECK(PortBottomActiveOldControl(state) == PORT_OLD_LAYOUT_ZL);
     PortBottomTouchCancel(state);
 
-    // Virtual camera stick drags keep requesting redraws so the floating knob tracks thumb motion.
+    // Virtual camera stick drags keep requesting redraws so the knob tracks thumb motion.
     PortBottomUiState stickState = Playing();
-    PortBottomTouchDown(stickState, 230, 170, 0.0f, 1.0f);
+    PortBottomTouchDown(stickState, 270, 157, 0.0f, 1.0f);
     CHECK(PortBottomActiveOldControl(stickState) == PORT_OLD_LAYOUT_STICK);
     const uint32_t beforeStickDrag = stickState.touchActionCounter;
-    PortBottomTouchMove(stickState, 230, 170, 0.0f, 1.0f);
+    PortBottomTouchMove(stickState, 270, 157, 0.0f, 1.0f);
     CHECK(stickState.touchActionCounter == beforeStickDrag);
-    PortBottomTouchMove(stickState, 231, 170, 0.0f, 1.0f);
+    PortBottomTouchMove(stickState, 271, 157, 0.0f, 1.0f);
     CHECK(stickState.touchActionCounter == beforeStickDrag + 1);
-    PortBottomTouchMove(stickState, 240, 165, 0.0f, 1.0f);
+    PortBottomTouchMove(stickState, 280, 152, 0.0f, 1.0f);
     CHECK(stickState.touchActionCounter == beforeStickDrag + 2);
     PortBottomTouchCancel(stickState);
 

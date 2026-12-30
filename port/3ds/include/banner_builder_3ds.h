@@ -38,6 +38,9 @@ bool PortBannerBuildPayload(const char *gameRootDir, int preset,
 // Read and atomically persist <userDir>/banner-state.ini via PortPersistReplace/Recover.
 bool PortBannerLoadState(const char *userDir, PortBannerState *outState);
 bool PortBannerSaveState(const char *userDir, const PortBannerState &state);
+bool PortBannerMirrorState(const char *otherUserDir, const PortBannerState &state);
+bool PortBannerSyncFromOtherRoot(const char *activeUserDir, const char *otherUserDir,
+                                 const char *currentVersion, int *outAppliedPreset);
 bool PortBannerShouldPromptFirstLaunch(bool installedCia, bool customBrandingBuild,
                                        const char *userDir, int savedPreset);
 PortBannerLaunchAction PortBannerEvaluateLaunch(bool installedCia, bool customBrandingBuild,

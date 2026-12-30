@@ -58,6 +58,7 @@
 #include "test_queue_3ds.h"
 #include "texcache_3ds.h"
 #include "texcache_generate_3ds.h"
+#include "touch_debounce_3ds.h"
 #include "update_stage_3ds.h"
 #include "vfx_settings_3ds.h"
 #include "Audio/AECutsceneTrackManager.h"
@@ -144,7 +145,7 @@ const char *exitReason;
 bool resumedFromSuspend;
 bool suppressCheatEdgesOnResume;
 uint32_t lastSeenResumeGen;
-bool touchActive;
+PortTouchDebounceState touchDebounceState = {};
 bool diagTouchPass;
 bool retryChordTriggered;
 bool holdSettingsForExitDiscard;
@@ -438,6 +439,8 @@ void PortResetInputChordState()
     memset(&inputRemapState.sideShot, 0, sizeof(inputRemapState.sideShot));
     swappedDpadHeld = 0;
     Port3dsResetSwapState();
+    PortTouchDebounceReset(&touchDebounceState);
+    diagTouchPass = false;
     resetInputChordPending = true;
 }
 
@@ -730,7 +733,7 @@ bool UserSettingsHeld()
 
 void CancelBottomUiTouch()
 {
-    touchActive = false;
+    PortTouchDebounceReset(&touchDebounceState);
     diagTouchPass = false;
     PortBottomUiTouchCancel();
 }
@@ -1057,7 +1060,6 @@ void MessageLoop()
     if (inMenu)
         PortFrontendStoreGyroBias();
 
-    static touchPosition lastTouch = {0, 0};
     u32 touchKeysDown = hidKeysDown();
     u32 touchKeysHeld = hidKeysHeld();
     u32 touchKeysUp = hidKeysUp();
@@ -1096,41 +1098,46 @@ void MessageLoop()
     const bool scriptTouch = PortTestHarnessApplyTouch(&scriptTouchX, &scriptTouchY, KEY_TOUCH, &touchKeysDown,
                                                        &touchKeysHeld, &touchKeysUp);
 
-    if (touchKeysDown & KEY_TOUCH) {
-        hidTouchRead(&lastTouch);
+    const bool rawDown = ((touchKeysHeld | touchKeysDown) & KEY_TOUCH) != 0;
+    uint16_t rawX = 0u;
+    uint16_t rawY = 0u;
+    if (rawDown) {
         if (scriptTouch) {
-            lastTouch.px = (u16)scriptTouchX;
-            lastTouch.py = (u16)scriptTouchY;
+            rawX = (uint16_t)scriptTouchX;
+            rawY = (uint16_t)scriptTouchY;
+        } else {
+            touchPosition rawTouch = {0, 0};
+            hidTouchRead(&rawTouch);
+            rawX = rawTouch.px;
+            rawY = rawTouch.py;
         }
-        touchActive = true;
+    }
+    const unsigned delayMs = scriptTouch ? 0u : PortTouchDebounceStepMs(GetTouchDebounce());
+    uint16_t evX = 0u;
+    uint16_t evY = 0u;
+    const PortTouchDebounceEvent touchEvent =
+        PortTouchDebounceStep(&touchDebounceState, rawDown, rawX, rawY, MonotonicMs(), delayMs, &evX, &evY);
+
+    if (touchEvent == PORT_TOUCH_EVENT_DOWN) {
         if (PortBottomUiIsDiagActive()) {
             if ((gGameState == GS_PLAYING_GAME || gGameState == GS_FRONTEND) &&
-                PortBottomRectContains(PortBottomDiagExitRect(), lastTouch.px, lastTouch.py)) {
+                PortBottomRectContains(PortBottomDiagExitRect(), evX, evY)) {
                 diagTouchPass = false;
-                PortBottomUiTouchDown(lastTouch.px, lastTouch.py);
+                PortBottomUiTouchDown(evX, evY);
             } else {
                 diagTouchPass = true;
-                PortDiagScreenTouch(lastTouch.px, lastTouch.py);
+                PortDiagScreenTouch(evX, evY);
             }
         } else {
             diagTouchPass = false;
-            PortBottomUiTouchDown(lastTouch.px, lastTouch.py);
+            PortBottomUiTouchDown(evX, evY);
         }
-    } else if ((touchKeysHeld & KEY_TOUCH) && touchActive) {
-        hidTouchRead(&lastTouch);
-        if (scriptTouch) {
-            lastTouch.px = (u16)scriptTouchX;
-            lastTouch.py = (u16)scriptTouchY;
-        }
+    } else if (touchEvent == PORT_TOUCH_EVENT_MOVE) {
         if (!diagTouchPass)
-            PortBottomUiTouchMove(lastTouch.px, lastTouch.py);
-    }
-
-    if ((touchKeysUp & KEY_TOUCH) && touchActive) {
-        // Use the last held coordinate because libctru zeros touchPosition on release.
-        touchActive = false;
+            PortBottomUiTouchMove(evX, evY);
+    } else if (touchEvent == PORT_TOUCH_EVENT_UP) {
         if (!diagTouchPass)
-            PortBottomUiTouchUp(lastTouch.px, lastTouch.py);
+            PortBottomUiTouchUp(evX, evY);
         diagTouchPass = false;
     }
 }
@@ -1531,117 +1538,86 @@ int main(int argc, char **argv)
             PortBannerLaunchAction bannerAction = PortBannerEvaluateLaunch(
                 bannerCia, GTASA_3DS_CUSTOM_BRANDING != 0, getDvdGamePath(),
                 PortGameUserDirectory(), GetBannerPreset(), PortUpdateCurrentVersion());
-            // Avoid prompting twice on dual-edition cards when the other edition already handled the banner.
-            if (bannerAction == PORT_BANNER_LAUNCH_PROMPT && PortDataBothAvailable()) {
+            // Treat PC and PS2 banners as identical and skip rebuilding when the other edition already built it.
+#ifndef GTASA_3DS_SEPARATE_ROOT
+            if (bannerAction != PORT_BANNER_LAUNCH_NONE) {
                 const char *otherUserDir = PortDataIsPs2() ? GTASA_3DS_USER_PATH : GTASA_3DS_PS2_USER_PATH;
-                PortBannerState otherState;
-                if (PortBannerLoadState(otherUserDir, &otherState) && otherState.prompted &&
-                    (otherState.declined ||
-                     strcmp(otherState.appliedVersion, PortUpdateCurrentVersion()) == 0)) {
+                int syncedPreset = PORT_BANNER_PRESET_DEFAULT;
+                if (PortBannerSyncFromOtherRoot(PortGameUserDirectory(), otherUserDir,
+                                                PortUpdateCurrentVersion(), &syncedPreset)) {
+                    SetBannerPreset(syncedPreset);
+                    UserSettingsSave();
                     bannerAction = PORT_BANNER_LAUNCH_NONE;
                 }
             }
+#endif
             if (bannerAction != PORT_BANNER_LAUNCH_NONE) {
-                bool apply = (bannerAction == PORT_BANNER_LAUNCH_RESUME);
-                int chosenPreset = PORT_BANNER_PRESET_GROVE_STREET;
-                if (bannerAction == PORT_BANNER_LAUNCH_PROMPT) {
-                    apply = PortProgressScreenShowBannerChoice(&chosenPreset);
-                    if (PortSuspendExiting()) {
-                        RsEventHandler(rsRWTERMINATE, NULL);
-                        RsEventHandler(rsTERMINATE, NULL);
-                        PortGpuReleaseShutdown();
-                        CMemoryMgr::Shutdown();
-                        PortDiagEvent("clean exit", "Home");
-                        PortDiagScreenShutdown();
-                        PortTestQueueFinish("Home");
-                        return 0;
-                    }
-                    if (!apply || chosenPreset == PORT_BANNER_PRESET_DEFAULT) {
-                        PortBannerState state;
-                        memset(&state, 0, sizeof(state));
-                        state.prompted = true;
-                        state.declined = true;
-                        state.wantedPreset = PORT_BANNER_PRESET_DEFAULT;
-                        state.appliedPreset = PORT_BANNER_PRESET_DEFAULT;
-                        PortBannerSaveState(PortGameUserDirectory(), state);
-                        apply = false;
-                    }
-                }
-                if (apply) {
-                    if (chosenPreset != PORT_BANNER_PRESET_DEFAULT)
-                        chosenPreset = PORT_BANNER_PRESET_GROVE_STREET;
-                    // Preserve prior applied metadata and clear stale failure markers before building.
-                    PortBannerState pending;
-                    PortBannerLoadState(PortGameUserDirectory(), &pending);
-                    pending.prompted = false;
-                    pending.declined = false;
-                    pending.wantedPreset = chosenPreset;
-                    pending.failedVersion[0] = '\0';
-                    pending.failedAssetSig = 0u;
-                    PortBannerSaveState(PortGameUserDirectory(), pending);
+                const int chosenPreset = PORT_BANNER_PRESET_GROVE_STREET;
+                // Preserve prior applied metadata and clear stale failure markers before building.
+                PortBannerState pending;
+                PortBannerLoadState(PortGameUserDirectory(), &pending);
+                pending.prompted = false;
+                pending.declined = false;
+                pending.wantedPreset = chosenPreset;
+                pending.failedVersion[0] = '\0';
+                pending.failedAssetSig = 0u;
+                PortBannerSaveState(PortGameUserDirectory(), pending);
 
-                    uint32_t sysResult = 0u;
-                    int32_t status = PortProgressScreenApplyBanner(
-                        titleId, getDvdGamePath(), PortGameUserDirectory(), chosenPreset,
-                        PortUpdateCurrentVersion(), true, &sysResult);
-                    if (status == PORT_BANNER_OK) {
-                        SetBannerPreset(chosenPreset);
-                        UserSettingsSave();
-                        PortDiagEvent("banner",
-                                      bannerAction == PORT_BANNER_LAUNCH_RESUME
-                                          ? "resume applied"
-                                          : "first launch applied");
-                        PortUpdateRequestRestart();
-                        RsEventHandler(rsRWTERMINATE, NULL);
-                        RsEventHandler(rsTERMINATE, NULL);
-                        PortGpuReleaseShutdown();
-                        CMemoryMgr::Shutdown();
-                        PortDiagEvent("clean exit", "Banner");
-                        PortDiagFlush();
-                        PortDiagScreenShutdown();
-                        PortUpdateFinishRestart(titleId);
-                        return 0;
-                    }
-                    char detail[96];
-                    snprintf(detail, sizeof(detail), "preset=%d status=%d result=0x%08lX",
-                             chosenPreset, (int)status, (unsigned long)sysResult);
-                    PortDiagEvent("banner apply deferred", detail);
-                    if (PortSuspendExiting()) {
-                        PortBannerSaveState(PortGameUserDirectory(), pending);
-                        RsEventHandler(rsRWTERMINATE, NULL);
-                        RsEventHandler(rsTERMINATE, NULL);
-                        PortGpuReleaseShutdown();
-                        CMemoryMgr::Shutdown();
-                        PortDiagEvent("clean exit", "Home");
-                        PortDiagScreenShutdown();
-                        PortTestQueueFinish("Home");
-                        return 0;
-                    }
-                    PortBannerState reloaded;
-                    if (PortBannerLoadState(PortGameUserDirectory(), &reloaded))
-                        pending = reloaded;
-                    pending.declined = false;
-                    pending.wantedPreset = PORT_BANNER_PRESET_GROVE_STREET;
-                    snprintf(pending.failedVersion, sizeof(pending.failedVersion), "%s",
-                             PortUpdateCurrentVersion());
-                    pending.failedAssetSig = PortBannerComputeAssetsSignature(getDvdGamePath());
-                    PortBannerSaveState(PortGameUserDirectory(), pending);
-                    if (bannerAction == PORT_BANNER_LAUNCH_PROMPT) {
-                        const char *failLines[1] = {PortLocGet("prog.banner.failed_body")};
-                        PortProgressScreenShowNotice(PortLocGet("prog.banner.failed_title"), failLines, 1,
-                                                     PortLocGet("prog.press_continue"), 0);
-                        if (PortSuspendExiting()) {
-                            RsEventHandler(rsRWTERMINATE, NULL);
-                            RsEventHandler(rsTERMINATE, NULL);
-                            PortGpuReleaseShutdown();
-                            CMemoryMgr::Shutdown();
-                            PortDiagEvent("clean exit", "Home");
-                            PortDiagScreenShutdown();
-                            PortTestQueueFinish("Home");
-                            return 0;
+                uint32_t sysResult = 0u;
+                int32_t status = PortProgressScreenApplyBanner(
+                    titleId, getDvdGamePath(), PortGameUserDirectory(), chosenPreset,
+                    PortUpdateCurrentVersion(), true, &sysResult);
+                if (status == PORT_BANNER_OK) {
+#ifndef GTASA_3DS_SEPARATE_ROOT
+                    if (PortDataBothAvailable()) {
+                        PortBannerState appliedState;
+                        if (PortBannerLoadState(PortGameUserDirectory(), &appliedState)) {
+                            const char *otherUserDir = PortDataIsPs2() ? GTASA_3DS_USER_PATH : GTASA_3DS_PS2_USER_PATH;
+                            PortBannerMirrorState(otherUserDir, appliedState);
                         }
                     }
+#endif
+                    SetBannerPreset(chosenPreset);
+                    UserSettingsSave();
+                    PortDiagEvent("banner",
+                                  bannerAction == PORT_BANNER_LAUNCH_RESUME
+                                      ? "resume applied"
+                                      : "auto applied");
+                    PortUpdateRequestRestart();
+                    RsEventHandler(rsRWTERMINATE, NULL);
+                    RsEventHandler(rsTERMINATE, NULL);
+                    PortGpuReleaseShutdown();
+                    CMemoryMgr::Shutdown();
+                    PortDiagEvent("clean exit", "Banner");
+                    PortDiagFlush();
+                    PortDiagScreenShutdown();
+                    PortUpdateFinishRestart(titleId);
+                    return 0;
                 }
+                char detail[96];
+                snprintf(detail, sizeof(detail), "preset=%d status=%d result=0x%08lX",
+                         chosenPreset, (int)status, (unsigned long)sysResult);
+                PortDiagEvent("banner apply deferred", detail);
+                if (PortSuspendExiting()) {
+                    PortBannerSaveState(PortGameUserDirectory(), pending);
+                    RsEventHandler(rsRWTERMINATE, NULL);
+                    RsEventHandler(rsTERMINATE, NULL);
+                    PortGpuReleaseShutdown();
+                    CMemoryMgr::Shutdown();
+                    PortDiagEvent("clean exit", "Home");
+                    PortDiagScreenShutdown();
+                    PortTestQueueFinish("Home");
+                    return 0;
+                }
+                PortBannerState reloaded;
+                if (PortBannerLoadState(PortGameUserDirectory(), &reloaded))
+                    pending = reloaded;
+                pending.declined = false;
+                pending.wantedPreset = PORT_BANNER_PRESET_GROVE_STREET;
+                snprintf(pending.failedVersion, sizeof(pending.failedVersion), "%s",
+                         PortUpdateCurrentVersion());
+                pending.failedAssetSig = PortBannerComputeAssetsSignature(getDvdGamePath());
+                PortBannerSaveState(PortGameUserDirectory(), pending);
             }
         }
     }

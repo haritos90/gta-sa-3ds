@@ -277,11 +277,11 @@ void CheckLayouts()
     const PortBottomRect oldMapBadge = {10, 84, 44, 102};
     PortBottomLayout oldStickLayout;
     PortBottomGetLayout(PORT_BOTTOM_VIEW_OLD_3DS, true, true, true, &oldStickLayout);
-    CHECK(RectEquals(oldStickLayout.mapViewport, 0, 74, 140, 240));
+    CHECK(RectEquals(oldStickLayout.mapViewport, 0, 74, 200, 240));
     PortBottomRect oldStickAlt;
     PortBottomRect oldStickHorizon;
     CHECK(PortBottomGetAircraftCardRects(PORT_BOTTOM_VIEW_OLD_3DS, true, &oldStickAlt, &oldStickHorizon));
-    CHECK(RectEquals(oldStickAlt, 109, 86, 131, 228));
+    CHECK(RectEquals(oldStickAlt, 169, 86, 191, 228));
     CHECK(RectEquals(oldStickHorizon, 10, 175, 72, 231));
     CHECK(RectContainsRect(oldStickLayout.mapViewport, oldStickAlt));
     CHECK(RectContainsRect(oldStickLayout.mapViewport, oldStickHorizon));
@@ -293,7 +293,7 @@ void CheckLayouts()
     CHECK(RectInsideRoundedBezel(PORT_BOTTOM_VIEW_OLD_3DS, oldStickLayout.mapViewport, oldStickHorizon));
     CHECK(!RectsOverlap(oldStickAlt, oldStickHorizon));
     CHECK(!RectsOverlap(oldMapBadge, oldStickAlt) && !RectsOverlap(oldMapBadge, oldStickHorizon));
-    PortBottomRect oldStickArrow = {64, 151, 76, 163};
+    PortBottomRect oldStickArrow = {94, 151, 106, 163};
     CHECK(!RectsOverlap(oldStickArrow, oldStickAlt) && !RectsOverlap(oldStickArrow, oldStickHorizon));
 
     PortBottomLayout dpadLayout;
@@ -1818,6 +1818,10 @@ void CheckMenuDescriptionsAndWrap()
     CHECK(desc.hasContent && strcmp(desc.screenTitle, "CONTROLLER SETUP") == 0);
     CHECK(strcmp(desc.optionTitle, "CIRCLE PAD PRO") == 0);
     CHECK(strstr(desc.body, "Old 3DS") != NULL && strstr(desc.body, "IR") != NULL);
+    PortBottomDescribeMenuOption(PORT_MENU_ITEM_CTRL_TOUCH_DEBOUNCE, true, false, &desc);
+    CHECK(desc.hasContent && strcmp(desc.screenTitle, "CONTROLLER SETUP") == 0);
+    CHECK(strcmp(desc.optionTitle, "TOUCH DEBOUNCE") == 0);
+    CHECK(strstr(desc.body, "0.15 s") != NULL && desc.warning[0] == '\0');
     // Every built-in Old 3DS and shoulder-map mode note stays concise enough for the 4-line warning box.
     for (int lang = 0; lang < PORT_LOC_LANGUAGE_COUNT; lang++) {
         const char *note = PortLocBuiltInByKey((PortLocLanguage)lang, "desc.mode_old_3ds_note");

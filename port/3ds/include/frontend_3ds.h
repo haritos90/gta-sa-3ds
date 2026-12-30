@@ -109,6 +109,8 @@ bool GetSwapCStickDpad();
 void SetSwapCStickDpad(bool enabled);
 bool GetCirclePadPro();
 void SetCirclePadPro(bool enabled);
+int32 GetTouchDebounce();
+void SetTouchDebounce(int32 step);
 int32 GetGyroAimMode();
 void SetGyroAimMode(int32 mode);
 int32 GetGyroSensitivity();
